@@ -143,9 +143,11 @@ def test_export_writes_paired_files_and_a_chimerax_script(tmp_path: Path) -> Non
     # its control and never appears in the Tomograms list.
     assert f"artiax open tomo {export.tomogram_path.name}" in script
     # ArtiaX registers both a RELION 3.1 and a RELION5 reader for .star, so the
-    # format has to be pinned or ChimeraX may pick the wrong coordinate convention.
-    assert f"open {export.picks_path.name} format relion\n" in script
-    assert "format relion5" not in script
+    # format has to be named or ChimeraX may pick the wrong coordinate convention.
+    # 'star', the RELION 3.1 reader's first nickname: 'relion' failed on a laptop
+    # at the Stockholm course, November 2026.
+    assert f"open {export.picks_path.name} format star\n" in script
+    assert "format relion" not in script
     # Coordinates are in tomogram voxels and ArtiaX scales them by a factor that
     # defaults to one, so without this the picks collapse into a corner.
     assert f"originScaleFactor {_VOXEL_SIZE:.6f}" in script

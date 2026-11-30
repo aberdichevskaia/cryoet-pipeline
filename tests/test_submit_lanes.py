@@ -856,16 +856,31 @@ def test_the_lab_rules_own_lane_sets_nothing_against_them():
     assert submit_lanes.set_against_rules(cfg) == []
 
 
-def test_the_course_lane_sets_the_three_the_tutorials_name():
+def test_the_course_lane_sets_the_four_the_tutorials_name():
     cfg = tomllib.loads(
         (ROOT / "docs" / "tutorials" / "ryr1" / "ryr1-tutorial-stockholm.toml").read_text())
     keys = [line.split(" = ", 1)[0] for line in submit_lanes.set_against_rules(cfg)]
     assert keys == ["[ctf] defocus_search_window_angstrom", "[ctf] max_excluded_views",
-                    "[extract] pad_edges"]
+                    "[extract] pad_edges", "[mra] global_step_deg"]
     for name in ("ryr1-stockholm-with-assistant.md", "ryr1-stockholm-without-assistant.md"):
         text = re.sub(r"\s+", " ", (ROOT / "docs" / "tutorials" / name).read_text())
-        assert ("`[ctf] defocus_search_window_angstrom`, `[ctf] max_excluded_views` and "
-                "`[extract] pad_edges`") in text, name
+        assert ("`[ctf] defocus_search_window_angstrom`, `[ctf] max_excluded_views`, "
+                "`[extract] pad_edges` and `[mra] global_step_deg`") in text, name
+
+
+def test_the_course_lane_names_the_mra_run_the_tutorials_name():
+    # Its 17 deg grid is not the rule's, so the run cannot take the rule's folder,
+    # bin8-ssn, which the course's results hold; the tutorials' paths follow it.
+    from cryoet_pipeline.mra_lane import lane_mra
+
+    cfg = tomllib.loads(
+        (ROOT / "docs" / "tutorials" / "ryr1" / "ryr1-tutorial-stockholm.toml").read_text())
+    mra = lane_mra(cfg)
+    assert mra.name == "bin8-ssn-g17"
+    assert mra.values["global_step"].value == 17.0
+    for name in ("ryr1-stockholm-with-assistant.md", "ryr1-stockholm-without-assistant.md"):
+        text = (ROOT / "docs" / "tutorials" / name).read_text()
+        assert "mra/bin8-ssn-g17" in text and "bin8-ssn-g17-class" in text, name
 
 
 def test_ryr1_bin8_carries_the_pick_counts_the_assistant_copied():

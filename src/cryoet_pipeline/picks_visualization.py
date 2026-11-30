@@ -16,11 +16,20 @@ both disagreements are silent — nothing errors, the picks are simply in the
 wrong places:
 
 ArtiaX registers two readers for `.star`: "RELION STAR file" (RELION 3.1
-conventions, `rlnCoordinateX/Y/Z` in pixels) and "RELION5 STAR file" (centered
-coordinates in Angstrom). Both claim the `.star` suffix and both answer to the
-nickname `star`, so the generated ChimeraX script names the format explicitly.
-pytom-match-pick writes the RELION 3.1 flavour, and letting ChimeraX guess can
-put every particle in the wrong place without any error.
+conventions, `rlnCoordinateX/Y/Z` in pixels; nicknames `star` and `relion`) and
+"RELION5 STAR file" (centered coordinates in Angstrom; `star` and `relion5`).
+pytom-match-pick writes the RELION 3.1 flavour. Both readers claim the suffix,
+so a script that names no format stops, or takes the format a person once
+chose for `.star`, which may be the RELION5 one: the script names it. It names
+`star`, not `relion`: at the Stockholm course in November 2026, `format
+relion` stopped with an error on a participant's laptop and `format star`
+opened the picks in place (the error and the versions were not recorded). Read
+in ChimeraX 1.12 and ArtiaX 0.1 to 0.7.0, the two should not differ: ChimeraX
+gives a nickname two formats share to the one registered first, which is
+ArtiaX's RELION 3.1 reader, and since ArtiaX 0.5 that reader turns to RELION 5
+by itself when a file has `rlnCenteredCoordinateZAngst`, which pytom's has not.
+Had the RELION5 reader taken the file, it would have asked for the tomogram's
+size.
 
 IMOD model coordinates run from 0 to NX in X and Y, but from -0.5 to NZ - 0.5 in
 Z, so the centre of voxel i sits at i + 0.5 in X and Y and at i in Z. Picks are
@@ -55,8 +64,8 @@ from cryoet_pipeline.backends.protocols import BackendContext
 from cryoet_pipeline.models import Artifact, ArtifactKind
 from cryoet_pipeline.particles import read_star_loop
 
-CHIMERAX_STAR_FORMAT = "relion"
-"""ArtiaX nickname for the RELION 3.1 star reader, as opposed to `relion5`."""
+CHIMERAX_STAR_FORMAT = "star"
+"""The nickname ChimeraX gives to ArtiaX's RELION 3.1 star reader (module docstring)."""
 
 IMOD_XY_VOXEL_CENTRE_OFFSET = 0.5
 """Half a voxel, added to X and Y but not Z, to reach an IMOD model coordinate.
@@ -463,8 +472,9 @@ def _chimerax_script(
         "# Through ArtiaX rather than as a plain volume, so the tomogram is under",
         "# its control and appears in the Tomograms list.",
         f"artiax open tomo {tomogram_name}",
-        "# Two readers claim .star; the RELION5 one expects centred coordinates",
-        "# in Angstrom, which these are not.",
+        "# Two readers claim .star; 'star' names the RELION 3.1 one, registered",
+        "# first. The RELION5 one expects centred coordinates in Angstrom, which",
+        "# these are not, and would ask for the tomogram's size.",
         f"open {picks_name} format {CHIMERAX_STAR_FORMAT}",
         "# Coordinates are in tomogram voxels, and ArtiaX scales them by this",
         "# factor, which defaults to one.",

@@ -120,8 +120,10 @@ where (an environment, a module, a folder), best first.
 
 ## 6. The install, in order
 
-Follow `setup.md`, "Order of installation". The commands are in the README
-("0. One-time setup", and at MDC its list "At MDC (max)") and in
+Follow `setup.md`, "Order of installation". Its steps 3 and 4 give the
+commands for the pipeline's environment and the `pytom_tm` environment, which
+hold on any site with micromamba. The other commands are in the README ("0.
+One-time setup", and at MDC its list "At MDC (max)") and in
 `docs/tutorials/ryr1-without-assistant.md`, step 1, from after its clone. For
 each step:
 

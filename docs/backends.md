@@ -497,7 +497,13 @@ viewer pick it:
   RELION 3.1 (`rlnCoordinateX/Y/Z` in pixels, which is what pytom-match-pick
   writes) and RELION 5 (centered coordinates in Ångström). Both claim the suffix
   and both answer to the nickname `star`, so the script written by
-  `visualize-picks` pins `format relion` rather than letting ChimeraX choose.
+  `visualize-picks` names the format rather than letting ChimeraX choose. It
+  names `star`: ChimeraX gives a nickname two formats share to the one
+  registered first, ArtiaX's RELION 3.1 reader (read in ChimeraX 1.12 and
+  ArtiaX 0.1 to 0.7.0). Until 30 November 2026 it named `relion`, the same
+  reader's other nickname, which failed on a participant's laptop at the
+  Stockholm course, while `star` opened the picks in place there; why is not
+  known.
 - **Half a voxel in the IMOD model.** IMOD model coordinates run from 0 to NX in
   X and 0 to NY in Y, but from -0.5 to NZ - 0.5 in Z, so the centre of voxel `i`
   is at `i + 0.5` in X and Y and at `i` in Z. pytom-match-pick writes picks as
