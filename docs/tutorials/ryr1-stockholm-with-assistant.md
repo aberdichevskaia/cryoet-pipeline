@@ -72,9 +72,11 @@ minutes, with the reason you gave, and the project's journal records it.
 > November. That run's results are the course's results of step 10. A course
 > account was installed on 26 November as yours was, in about ten minutes, and
 > its check on an A5000 found no problem; `session.sh` ran there, and another
-> account installed as yours picked with it as well. Not run there yet: Codex,
-> going on from a copy of the course's results (a copy was made on
-> one account on 26 November, and nothing has been submitted from it), and the
+> account installed as yours picked with it as well. On 30 November a course
+> account went on from a copy of the course's results: the MRA, submitted from
+> the copy, read its 2,278 particles there and ran the first of its five
+> iterations in 24 minutes, and the export's dry run of the copied MRA passed
+> (step 15). Not run there yet: Codex and the
 > tilt preview of step 6 on these TIFF frames. At MDC the same lane ran
 > through the MRA on four of the series on 19–20 November, and through fine
 > alignment on all five on 23 November. Tell Anna what happened.
@@ -781,7 +783,9 @@ shows you what it printed:
 **From a copy of the course's results** (step 10), tell it so: the export
 needs `--project outputs/ryr1-tutorial`. The MRA run names the folder it ran
 in, the course's, where you cannot write, and the export writes into that
-project unless told otherwise.
+project unless told otherwise. Class 1 of `bin8-ssn` was exported in the
+course's run, so the copy holds `relion/bin8-ssn-class1` already, and an export
+is never written over: for that class, ask for a new folder (`--out`).
 
 **For these data, no dose.** If it offers `--dose-per-tilt`, say no: with the
 order unknown, a dose would weight the wrong tilts if they were taken
@@ -851,5 +855,6 @@ export's folder; the assistant can read it for you.
   | `… already exists but has no manifest for …` | the project lacks that series: run the `cryoet init … --add-series` it prints, yourself |
   | a series is busy, naming a job | one of your jobs works on that series; wait until it has ended |
   | `the MRA reads the particles extracted under 'bin8', and cannot` | a series has no particles yet: wait for its `gpu` job, or ask why it failed |
+  | `… is there already; an export is never written over` | that class was exported into that folder before, as class 1 of the copied `bin8-ssn` was: ask for a new folder (`--out`) |
   | CTFFIND 4 refused | `$CTFFIND5` is not set: the two lines of step 1, as above |
   | a stage of yours failed and cannot be fixed in time | go on from the course's results: step 10 |

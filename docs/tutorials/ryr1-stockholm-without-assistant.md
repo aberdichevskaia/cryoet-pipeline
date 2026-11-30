@@ -36,9 +36,11 @@ pipeline's own steps: step 13 hands a class to RELION 5 for one.
 > November. That run's results are the course's results of step 8. A course
 > account was installed on 26 November as yours was, in about ten minutes, and
 > its check on an A5000 found no problem; `session.sh` ran there, and another
-> account installed as yours picked with it as well. Not run there
-> yet: going on from a copy of the course's results (a copy was made on one
-> account on 26 November, and nothing has been submitted from it), and the
+> account installed as yours picked with it as well. On 30 November a course
+> account went on from a copy of the course's results as step 8 says: the MRA,
+> submitted from the copy, read its 2,278 particles there and ran the first of
+> its five iterations in 24 minutes, and the export's dry run of the copied MRA
+> passed (step 13). Not run there yet: the
 > tilt preview of step 4 on these TIFF frames. At MDC the same lane ran
 > through the MRA on four of the series on 19–20 November, and through fine
 > alignment on all five on 23 November. If something fails, the log says why;
@@ -683,7 +685,10 @@ python3 scripts/export_relion.py --run outputs/ryr1-tutorial/mra/bin8-ssn-g17 \
 the copy of the course's from step 8, add `--project outputs/ryr1-tutorial`
 to every export command: the MRA run names the folder it ran in, the
 course's, where you cannot write, and the export writes into that project
-unless told otherwise. For these data the
+unless told otherwise. Class 1 of `bin8-ssn` was exported in the course's run,
+so the copy holds `relion/bin8-ssn-class1` already, and an export is never
+written over: for that class, add `--out` and a new folder, such as
+`--out outputs/ryr1-tutorial/relion/bin8-ssn-class1-mine`. For these data the
 notes will say that the acquisition order comes from the tilt order and that
 there is no dose. Here the tilt order is the angle order, not the order the
 tilts were taken in. **Do not give `--dose-per-tilt` for these data:** with the
@@ -764,6 +769,7 @@ export's folder.
 | `OVERWRITE is set in the environment` | `unset OVERWRITE`; give `--overwrite` to the one submission that needs it |
 | `the MRA reads the particles extracted under 'bin8', and cannot` | a series has no particles yet: wait for its `gpu` job, or check why it failed |
 | an existing MRA run with other settings | that name is taken: give the copy its own `[mra] name` |
+| `… is there already; an export is never written over` | that class was exported into that folder before, as class 1 of the copied `bin8-ssn` was: add `--out` and a new folder |
 | CTFFIND 4 refused | `$CTFFIND5` is not set: the two lines of step 1 |
 | `show_tilts.py`: tifffile needs the imagecodecs package | `python -m pip install imagecodecs` in the pipeline's environment |
 | `micromamba: command not found`, or `cryoet: command not found` | the two lines of step 1 were not run in this terminal, or one of them failed: run them and read what they print |
