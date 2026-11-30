@@ -605,8 +605,10 @@ places.
 ArtiaX registers **two** readers for `.star` — "RELION STAR file" (RELION 3.1
 conventions, `rlnCoordinateX/Y/Z` in pixels, which is what pytom-match-pick
 writes) and "RELION5 STAR file" (centered coordinates in Angstrom). Both claim
-the suffix and both answer to the nickname `star`, so the generated script pins
-`format relion` explicitly rather than letting ChimeraX choose.
+the suffix and both answer to the nickname `star`, so the generated script names
+the format rather than letting ChimeraX choose: `format star`, which ChimeraX
+gives to the reader registered first, the RELION 3.1 one. It named `format
+relion` until 30 November 2026, which failed on a laptop at the Stockholm course.
 
 IMOD model coordinates run from 0 to NX in X and Y but from **-0.5 to NZ - 0.5
 in Z**, so the centre of voxel `i` is at `i + 0.5` in X and Y and at `i` in Z,

@@ -23,16 +23,20 @@ their membranes, and an MRA classification of the picks: a few class averages
 and a noise class that collects the false picks. A resolution is not part of the
 pipeline's own steps: step 13 hands a class to RELION 5 for one.
 
-> **Status, 26 November 2026.** On cryoem.se, this tutorial's lane ran through
+> **Status, 30 November 2026.** On cryoem.se, this tutorial's lane ran through
 > the MRA on all five series on 25–26 November: motion correction, alignment
 > and the tomograms in 30 minutes, picking and particles in 1 hour 28 minutes,
-> and the MRA in 8 hours on one A5000. Picking had first failed at its first
+> and the MRA in 8 hours on one A5000. Since then the lane's MRA searches its
+> first two rounds on a coarser grid (step 11); so set, it took 1 hour 20
+> minutes on one A5000 there. The course's results hold the MRA of 25–26
+> November, under the old name (step 8). Picking had first failed at its first
 > angle: pytom-match-pick's CuPy cannot compile one of its kernels there
 > (playbook entry I-9). `session.sh` now turns that part of CuPy off, and the
 > run above picked with it off. The branch of step 10 ran on 161 on 24
 > November. That run's results are the course's results of step 8. A course
 > account was installed on 26 November as yours was, in about ten minutes, and
-> its check on an A5000 found no problem; `session.sh` ran there. Not run there
+> its check on an A5000 found no problem; `session.sh` ran there, and another
+> account installed as yours picked with it as well. Not run there
 > yet: going on from a copy of the course's results (a copy was made on one
 > account on 26 November, and nothing has been submitted from it), and the
 > tilt preview of step 4 on these TIFF frames. At MDC the same lane ran
@@ -329,8 +333,12 @@ came from. The parts to understand before you submit:
 - **`[pick]`** searches for RyR1 only near membranes (`use_segmentation_mask`),
   with a 340 Å particle, and keeps twice as many picks as pytom recommends, so
   that the MRA's noise class has false picks to take.
-- **There is no `[mra]` section.** The MRA then follows the lab's rules, which
-  the dry run in step 11 prints with the source of every value.
+- **`[mra]`** changes one of the lab's rules, for the course's time. The MRA's
+  first two rounds search every orientation, and the lane has them search on a
+  17° grid, where the rule takes 9.0° and 7.8° for these particles; the three
+  rounds after them keep the rule's steps. On one A5000 that took 1 hour 20
+  minutes instead of 8 hours, and the classes did not look worse. It names the
+  run `bin8-ssn-g17`. The dry run in step 11 prints every value with its source.
 
 For your own data, start from
 [`configs/lanes/example.toml`](../../configs/lanes/example.toml) instead; the
@@ -357,10 +365,11 @@ at the picks first. The dry run should show:
   (`--dependency=afterok`), and their chain: `motion -> align -> cpu -> gpu`;
 - what Slurm said of each stage: when and where it would start, each stage
   judged alone, without waiting for the one before;
-- three values under *set where the lab's rules leave the key unset*: `[ctf]
-  defocus_search_window_angstrom`, `[ctf] max_excluded_views` and `[extract]
-  pad_edges`. The lane's comments give the reason for each. Any other line
-  there is a value someone added to the lane: find out why before you submit;
+- four values under *set where the lab's rules leave the key unset*: `[ctf]
+  defocus_search_window_angstrom`, `[ctf] max_excluded_views`, `[extract]
+  pad_edges` and `[mra] global_step_deg`. The lane's comments give the reason
+  for each. Any other line there is a value someone added to the lane: find out
+  why before you submit;
 - no line that starts with `would refuse:`. If there is one, it names what to
   fix; a stage Slurm refuses comes with Slurm's own reason, for example a
   reservation or partition your account may not use.
@@ -432,9 +441,13 @@ clone without an `outputs` folder, `cp` would make `outputs` itself the copy,
 and the pipeline would not find the project (one course account, 26 November).
 
 It holds the results of every stage, the MRA's too, so you can read them right
-away, from step 9 on. To run the rest yourself, submit from the stage after the
-one that failed; its results and those after it are replaced by yours, which
-is why `--overwrite` is needed. After a failed `cpu` job, for example:
+away, from step 9 on. Its MRA ran by the lab's rules alone, before the lane had
+its `[mra]`, so its folder is `mra/bin8-ssn`: in steps 11 to 13, read
+`bin8-ssn` where they say `bin8-ssn-g17`, or submit the MRA yourself (step 11),
+which writes `bin8-ssn-g17` beside it. To run the rest yourself, submit from
+the stage after the one that failed; its results and those after it are
+replaced by yours, which is why `--overwrite` is needed. After a failed `cpu`
+job, for example:
 
 ```bash
 python3 scripts/submit_lanes.py docs/tutorials/ryr1/ryr1-tutorial-stockholm.toml \
@@ -495,8 +508,11 @@ ArtiaX did not start in ChimeraX 1.12 for one of the organizers (a NumPy
 conflict, ArtiaX issue #56). Their fix, in the course's
 [setup guide](https://cryoem-sweden.github.io/sta-workshop/2612/setup-guide.html): after
 `toolshed install ArtiaX`, run `pip install pandas==3.0.5` in ChimeraX's
-command line. 3dmod shows the same picks. Open one or two series: do the picks
-sit on density at the membranes?
+command line. A `.cxc` written before 30 November 2026, such as those in the
+course's results, opens the picks with `format relion`, which stopped with an
+error on a laptop at this course; if ChimeraX stops at that line, write
+`format star` in its place. 3dmod shows the same picks. Open one or two series:
+do the picks sit on density at the membranes?
 
 ## 10. A branch: 161 aligned by AreTomo2 (optional)
 
@@ -579,19 +595,21 @@ python3 scripts/submit_lanes.py docs/tutorials/ryr1/ryr1-tutorial-stockholm.toml
     --from-stage mra --dry-run
 ```
 
-The dry run prints the run's folder, `outputs/ryr1-tutorial/mra/bin8-ssn`, and
-every setting with where it came from: the seeds, the five rounds and their
-low-pass in Å, the diameter from `[pick]`, the mask and the shifts. It refuses
+The dry run prints the run's folder, `outputs/ryr1-tutorial/mra/bin8-ssn-g17`,
+and every setting with where it came from: the seeds, the five rounds and their
+low-pass in Å, the diameter from `[pick]`, the mask and the shifts, and the 17°
+grid of the two global rounds as the lane's. It refuses
 an MRA while a series has no particles yet, and while one of your jobs still
 works on the series. When it shows no `would refuse:` line, submit the same
 command without `--dry-run`.
 
-The job runs on one A5000, and takes hours. At MDC, on four A40s and four of
-the series, its first two iterations took 40 and 83 minutes and the last three
-about 2 minutes together. On one A5000 here, the course's run of the five
-series took 8 hours, on 25–26 November. Its time limit is two days. If it
-stops on that limit,
-submitting it again carries the run on from its last finished iteration.
+The job runs on one A5000: with the lane's `[mra]`, the five series took
+1 hour 20 minutes here. By the lab's rules alone, with their finer grid for the
+first two iterations, which search every orientation, the same MRA took 8 hours
+here; at MDC, by the rules, on four A40s and four of the series, those two
+iterations took 40 and 83 minutes and the last three about 2 minutes together.
+Its time limit is two days. If it stops on that limit, submitting it again
+carries the run on from its last finished iteration.
 
 **Following it.** The job's log in the clone's root,
 `slurm-ryr1-tutorial-mra-<id>.log`, gets a line for the setup, with the number
@@ -602,12 +620,12 @@ each class and the iteration's minutes:
 ite_0001: class 1 …, class 2 …, class 3 …; … min, … of it searching
 ```
 
-Within an iteration nothing new appears, for hours on one A5000. The run's
+Within an iteration nothing new appears for a long while. The run's
 folder shows where it is: `ite_0001` and the others like it are finished, and
 the one named `ite_000N.tmp-…` is being computed.
 
 ```bash
-ls outputs/ryr1-tutorial/mra/bin8-ssn
+ls outputs/ryr1-tutorial/mra/bin8-ssn-g17
 ```
 
 Beside the log, `slurm-ryr1-tutorial-mra-<id>-gpus.csv` gets a line every
@@ -616,7 +634,7 @@ minute; its fifth column is how busy the card is, in percent.
 ## 12. Read the classification report
 
 The job writes its report beside the run:
-`outputs/ryr1-tutorial/mra/bin8-ssn_classification_report.pdf`. Its pages, in
+`outputs/ryr1-tutorial/mra/bin8-ssn-g17_classification_report.pdf`. Its pages, in
 order:
 
 1. the parameters: the data per series, the starting references, the masks,
@@ -642,7 +660,8 @@ refinement, a class that looks like RyR1 can go to RELION 5.
 submits nothing.
 
 > **Status, 26 November 2026.** The export is new. On cryoem.se, with the
-> module `relion/5.1`, a first export of class 1 of this lane stopped at
+> module `relion/5.1`, a first export of class 1 of the course's MRA
+> (`bin8-ssn`, by the lab's rules) stopped at
 > Refine3D's first iteration ("subtomo multiplicity correction only applies to
 > ctf_premultiplied data"): RELION 5.1.1 refuses its own 3D
 > pseudo-subtomograms. The export now has Extract write 2D stacks, and the same
@@ -656,7 +675,7 @@ finished iteration, the duplicates it leaves out, the two halves and a note per
 series:
 
 ```bash
-python3 scripts/export_relion.py --run outputs/ryr1-tutorial/mra/bin8-ssn \
+python3 scripts/export_relion.py --run outputs/ryr1-tutorial/mra/bin8-ssn-g17 \
     --class <C> --dry-run
 ```
 
@@ -676,7 +695,7 @@ one group of neighbours holds a large part of the class; the dry run names the
 largest group.
 
 **Then the export**, the same command without `--dry-run`. It writes
-`outputs/ryr1-tutorial/relion/bin8-ssn-class<C>/`:
+`outputs/ryr1-tutorial/relion/bin8-ssn-g17-class<C>/`:
 
 - the tilt series, tomograms and particles as RELION 5 reads them;
 - the class average and the MRA's mask, in RELION's frame;

@@ -61,15 +61,19 @@ minutes, with the reason you gave, and the project's journal records it.
 > between, and wrote a lane for these data. The course's lane then ran through
 > the MRA on all five series on 25–26 November: motion correction, alignment
 > and the tomograms in 30 minutes, picking and particles in 1 hour 28 minutes,
-> and the MRA in 8 hours on one A5000. Picking had first failed at its first
+> and the MRA in 8 hours on one A5000. Since then the course's MRA searches its
+> first two rounds on a coarser grid (step 8); so set, it took 1 hour 20
+> minutes on one A5000 there. The course's results hold the MRA of 25–26
+> November, under the old name (step 10). Picking had first failed at its first
 > angle: pytom-match-pick's CuPy cannot compile one of its kernels there. The
 > assistant found it in the playbook, entry I-9, and narrowed it down with
 > tests on a GPU node; `session.sh` now turns that part of CuPy off, and the
 > run above picked with it off. The branch of step 12 ran on 161 on 24
 > November. That run's results are the course's results of step 10. A course
 > account was installed on 26 November as yours was, in about ten minutes, and
-> its check on an A5000 found no problem; `session.sh` ran there. Not run there
-> yet: Codex, going on from a copy of the course's results (a copy was made on
+> its check on an A5000 found no problem; `session.sh` ran there, and another
+> account installed as yours picked with it as well. Not run there yet: Codex,
+> going on from a copy of the course's results (a copy was made on
 > one account on 26 November, and nothing has been submitted from it), and the
 > tilt preview of step 6 on these TIFF frames. At MDC the same lane ran
 > through the MRA on four of the series on 19–20 November, and through fine
@@ -473,6 +477,13 @@ What it does, following its `lane-config` skill:
    `[ctf] defocus_search_window_angstrom = 10000`, as in the tutorial's lane,
    and a first-fit defocus range of 1-8 µm. The frames' super-resolution
    binning, `[motion] ftbin = 2`, it sets itself from the frame size.
+
+   And one the course needs for its time: the MRA's search grid. The MRA's
+   first two rounds search every orientation, by the lab's rules on a 9.0° and
+   a 7.8° grid for these particles, which took 8 hours on one A5000 here. On a
+   17° grid it took 1 hour 20 minutes, and the classes did not look worse. Tell
+   it: `[mra] global_step_deg = 17` and `name = "bin8-ssn-g17"`, as in the
+   tutorial's lane, and why.
 3. **Writes the lane** into `configs/lanes/`, with the source of every value in
    a comment (you, a header, a rule, or a guess, labelled as one). The client
    shows you the file and asks before writing it. Read it, then approve it
@@ -501,9 +512,10 @@ said you would look at the picks first.
 
 The dry run also lists, under *set where the lab's rules leave the key unset*,
 every value the lane sets that a rule would leave out, with the rule. The
-course's lane sets three, each with its reason in a comment: `[ctf]
-defocus_search_window_angstrom`, `[ctf] max_excluded_views` and `[extract]
-pad_edges`. Ask where any other one came from. A count such as `[pick]
+course's lane sets four, each with its reason in a comment: `[ctf]
+defocus_search_window_angstrom`, `[ctf] max_excluded_views`, `[extract]
+pad_edges` and `[mra] global_step_deg`. Ask where any other one came from. A
+count such as `[pick]
 number_of_particles` changes how many picks you get and whether pick QC
 passes: on 26 November 2026 a lane that had copied 2000 from another lane
 picked 755 on series 125, where the rule gave 632.
@@ -566,7 +578,11 @@ clone without an `outputs` folder, `cp` would make `outputs` itself the copy,
 and the pipeline would not find the project (one course account, 26 November).
 
 It holds the results of every stage, the MRA's too, so you can read them right
-away, from step 11 on. To run the rest yourself, tell the assistant which stage
+away, from step 11 on. Its MRA ran by the lab's rules alone, before the
+course's lane had its `[mra]`, so its run is `bin8-ssn`: in steps 13 to 15,
+read `bin8-ssn` where they say `bin8-ssn-g17`, or have the assistant submit the
+MRA (step 13), which writes `bin8-ssn-g17` beside it. To run the rest
+yourself, tell the assistant which stage
 failed and that the project is now the course's copy: it submits from the stage
 after, with its dry run and your yes, and with `--overwrite`, since that stage's
 results and those after it are replaced by yours.
@@ -627,8 +643,11 @@ ArtiaX did not start in ChimeraX 1.12 for one of the organizers (a NumPy
 conflict, ArtiaX issue #56). Their fix, in the course's
 [setup guide](https://cryoem-sweden.github.io/sta-workshop/2612/setup-guide.html): after
 `toolshed install ArtiaX`, run `pip install pandas==3.0.5` in ChimeraX's
-command line. 3dmod shows the same picks. Open one or two series: do the picks
-sit on density at the membranes?
+command line. A `.cxc` written before 30 November 2026, such as those in the
+course's results, opens the picks with `format relion`, which stopped with an
+error on a laptop at this course; if ChimeraX stops at that line, write
+`format star` in its place. 3dmod shows the same picks. Open one or two series:
+do the picks sit on density at the membranes?
 
 ## 12. A branch: 161 aligned by AreTomo2 (optional)
 
@@ -684,24 +703,26 @@ classes. When you are satisfied with the picks:
 > Run the MRA on the particles of the five series.
 
 It submits the lane's `mra` stage with `--from-stage mra`. The dry run shows
-the run's folder and every setting with its source; with no `[mra]` section
-they are the lab's rules: three references (two averages of 300 particles, one
-of noise, which collects the particles that resemble nothing), five rounds from
+the run's folder, `outputs/ryr1-tutorial/mra/bin8-ssn-g17`, and every setting
+with its source: the lab's rules but for the 17° grid of step 8, which it marks
+as the lane's. That is three references (two averages of 300 particles, one of
+noise, which collects the particles that resemble nothing), five rounds from
 coarse to fine, the 340 Å diameter from `[pick]`, the mask from it. It refuses
 while a series has no particles, or while one of your jobs still works on the
 series.
 
-The job runs on one A5000, for hours. At MDC, on four A40s and four of the
-series, its first two iterations took 40 and 83 minutes and the last three
-about 2 minutes together. On one A5000 here, the course's run of the five
-series took 8 hours, on 25–26 November. If it stops on its time limit, the
-same submission
-carries the run on from its last finished iteration.
+The job runs on one A5000: with the 17° grid, the five series took 1 hour 20
+minutes here. By the lab's rules alone, with their finer grid for the first two
+iterations, which search every orientation, the same MRA took 8 hours here; at
+MDC, by the rules, on four A40s and four of the series, those two iterations
+took 40 and 83 minutes and the last three about 2 minutes together. If it stops
+on its time limit, the same submission carries the run on from its last
+finished iteration.
 
 ## 14. Read the classification report
 
 The job writes `outputs/ryr1-tutorial/mra/<run name>_classification_report.pdf`,
-by the lab's rules `bin8-ssn_classification_report.pdf`. Its pages, in order:
+here `bin8-ssn-g17_classification_report.pdf`. Its pages, in order:
 
 1. the parameters: the data per series, the starting references, the masks,
    every round's search and how long it took;
@@ -731,10 +752,11 @@ It writes a copy of the lane whose `[mra]` names the run and the class
 The MRA sorts the particles; it does not give a resolution. For a gold-standard
 refinement, a class that looks like RyR1 can go to RELION 5:
 
-> Export class 2 of bin8-ssn to RELION.
+> Export class 2 of bin8-ssn-g17 to RELION.
 
 > **Status, 26 November 2026.** The export is new. On cryoem.se, with the
-> module `relion/5.1`, a first export of class 1 of this lane stopped at
+> module `relion/5.1`, a first export of class 1 of the course's MRA
+> (`bin8-ssn`, by the lab's rules) stopped at
 > Refine3D's first iteration ("subtomo multiplicity correction only applies to
 > ctf_premultiplied data"): RELION 5.1.1 refuses its own 3D
 > pseudo-subtomograms. The export now has Extract write 2D stacks, and the same
@@ -765,7 +787,8 @@ project unless told otherwise.
 order unknown, a dose would weight the wrong tilts if they were taken
 dose-symmetrically. Without a dose, RELION weights no tilt by dose.
 
-After your yes it exports, to `outputs/ryr1-tutorial/relion/bin8-ssn-class2/`:
+After your yes it exports, to
+`outputs/ryr1-tutorial/relion/bin8-ssn-g17-class2/`:
 
 - `relion_commands.sh`: an Extract, then a gold-standard Refine3D with local
   searches from the MRA's poses, without symmetry, both at the MRA's pixel

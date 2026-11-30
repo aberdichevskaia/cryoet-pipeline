@@ -55,8 +55,9 @@ naming them still works.
 
 ## Order of installation
 
-The commands are in the README, "0. One-time setup" (at MDC its list "At MDC
-(max)"), and in
+The commands for the two environments are below, in steps 3 and 4, and hold on
+any site with micromamba. The rest are in the README, "0. One-time setup" (at
+MDC its list "At MDC (max)"), and in
 [the tutorial without the assistant](../tutorials/ryr1-without-assistant.md),
 step 1. The clone comes first there. Whoever reads this through the assistant
 has one already: the assistant runs from it. In order:
@@ -71,9 +72,33 @@ has one already: the assistant runs from it. In order:
    (below, "Room"). Open a new terminal, and check before installing anything.
 3. **The pipeline's environment**, with `pip install -e ".[io,viz,gpu,library]"`
    from the clone. `--resume-retries 10` lets pip resume a broken download
-   itself (I-2).
+   itself (I-2). From the clone:
+
+   ```bash
+   micromamba create -n cryoet-pipeline -c conda-forge python=3.13
+   micromamba activate cryoet-pipeline
+   python -m pip install --resume-retries 10 -e ".[io,viz,gpu,library]"
+   ```
+
 4. **The `pytom_tm` environment**: CuPy from conda-forge first, then
-   pytom-match-pick with pip (I-5).
+   pytom-match-pick with pip (I-5). Python 3.12, since a newer one may find no
+   CuPy build, and pytom-match-pick 0.14.0, the version of the library's
+   manuals. These two commands hold on any site with micromamba:
+
+   ```bash
+   micromamba create -n pytom_tm -c conda-forge python=3.12 cupy "cuda-version=12.*"
+   micromamba run -n pytom_tm python -m pip install "pytom-match-pick[plotting]==0.14.0"
+   ```
+
+   Its `bin` folder, which holds the `pytom_*.py` scripts, is what
+   `PYTOMO_MP_DIR` names (step 5):
+   `export PYTOMO_MP_DIR=$MAMBA_ROOT_PREFIX/envs/pytom_tm/bin`. On cryoem.se
+   the course's accounts pinned `cupy=14.2.0 cuda-version=12.9`, the versions
+   that had run there; that CuPy picks only with its CUB kernels off in the
+   shell that submits (I-9). In a test of the course's install, reported on 30
+   November 2026, the assistant on cryoem.se gave no command for this step:
+   until then the commands stood only in MDC's list in the README and in MDC's
+   tutorial.
 5. **The tools.** Many are installed already somewhere on a cluster: look with
    `--find` before installing one (below, "Tools that are installed but not
    found"). Name each by its variable, in `~/.bashrc` or in a setup file it
@@ -262,7 +287,7 @@ work: run one series first, and tell the maintainers what happened.
 | Python, pipeline's environment | 3.11 or later (`pyproject.toml`) | 3.13 (MDC) |
 | PyTorch | 2.2 or later (`pyproject.toml`), a CUDA build that the GPU nodes' driver supports (below) | 2.14.1 for CUDA 13.0 (MDC, October 2026). pip takes the newest: 2.15.0 for CUDA 13.2 on 16 November 2026 |
 | Python, `pytom_tm` | | 3.12. A 3.15 environment got no CuPy wheel, and pip tried to build CuPy (I-5) |
-| CuPy | from conda-forge with `cuda-version=12.*` (README) | 14.2.0 (MDC) |
+| CuPy | from conda-forge with `cuda-version=12.*` (README, and step 4 above) | 14.2.0 (MDC); 14.2.0 for CUDA 12.9 with its CUB kernels off (cryoem.se, I-9) |
 | pytom-match-pick | | 0.14.0, the version of the library's manuals |
 | IMOD | | 5.1.12 |
 | CTFFIND | 5; `estimate-ctf` refuses CTFFIND 4 (C-2) | 5.0.2 |
