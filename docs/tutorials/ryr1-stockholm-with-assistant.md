@@ -733,13 +733,15 @@ refinement, a class that looks like RyR1 can go to RELION 5:
 
 > Export class 2 of bin8-ssn to RELION.
 
-> **Status, 26 November 2026.** The export is new. On cryoem.se on 26 November
-> 2026, with the module `relion/5.1`, RELION's Extract ran on a class of this
-> lane and Refine3D stopped at its first iteration ("subtomo multiplicity
-> correction only applies to ctf_premultiplied data"): RELION 5.1.1 refuses its
-> own 3D pseudo-subtomograms. The export now has Extract write 2D stacks, which
-> has not run yet. An export whose `relion_commands.sh` lacks `--stack2d` has
-> to be written again. Tell Anna what happens.
+> **Status, 26 November 2026.** The export is new. On cryoem.se, with the
+> module `relion/5.1`, a first export of class 1 of this lane stopped at
+> Refine3D's first iteration ("subtomo multiplicity correction only applies to
+> ctf_premultiplied data"): RELION 5.1.1 refuses its own 3D
+> pseudo-subtomograms. The export now has Extract write 2D stacks, and the same
+> class, exported again, ran through Extract and Refine3D in 9 minutes on one
+> A5000 (job 628711). An export written before that has no `--stack2d` in its
+> `relion_commands.sh`: ask for it again into a new folder (`--out`),
+> since an export is never written over. Tell Anna what happens.
 
 Its `relion-export` skill runs `scripts/export_relion.py` as a dry run and
 shows you what it printed:

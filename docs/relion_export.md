@@ -122,8 +122,12 @@ premultiplied, so 5.1.1 refuses its own 3D extraction. An export run by RELION 5
 
 relion_commands.sh now extracts with `--stack2d`, the format RELION's GUI writes by
 default since 4.1 (5.1.1: "Subtomogram format: 2D stacks"), which 5.0 and 5.1.1
-both mark premultiplied. The step's version is 3. Not run yet: Refine3D on 2D
-stacks of an export, in 5.0 or 5.1.1.
+both mark premultiplied. The step's version is 3. On cryoem.se on 26 November
+2026 the same class, exported again into a new folder, ran through in 5.1.1:
+Extract wrote 2D stacks (`rlnTomoSubTomosAre2DStacks` 1 in its particles.star;
+a particle of series 125 is 26 views of 52 x 52 pixels) and Refine3D ran to its
+end, 9 minutes in all on one A5000 (job 628711). Not run yet: 2D stacks of an
+export in 5.0.
 
 ### The assistant (10 November 2026)
 
