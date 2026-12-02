@@ -12,9 +12,10 @@ subunit, can then treat the four subunits of one channel apart.
 
 ## What it does
 
-`--symmetry-expansion N` (`SYMMETRY_EXPANSION=N` in `scripts/mra_port_run.sbatch`)
-reads every particle of a registry or of a split N times
-(`RegistryParticles.expanded`, `cryoet_pipeline.symmetry_expansion`):
+`[mra] symmetry_expansion = N` in a lane, `--symmetry-expansion N` by hand, or
+`SYMMETRY_EXPANSION=N` in `scripts/mra_port_run.sbatch` reads every particle of a
+registry or of a split N times (`RegistryParticles.expanded`,
+`cryoet_pipeline.symmetry_expansion`):
 
 - **Tags.** Copy k of tag t is tag t + k * stride, the stride being the power of ten
   above every tag (10,000 for up to 9,999 particles). Copy 0 keeps the particle's tag;
@@ -55,10 +56,35 @@ particle stay in its half, because a split is expanded half by half.
   cone range plus one step for the refinement) is at least 180 / N deg is refused
   (45 deg for C4). Fewer `CONE_STEPS` fixes it.
 - **Export folders.** Only registry particles and splits are expanded.
-- **Lanes.** `--config` and `CONFIG` refuse it; a lane's `[mra]` has no key for it yet.
+- **In a lane, without `global_rounds = 0`.** The rule gives a lane two global
+  rounds, so the key has to be said; the dry run refuses cones that reach a
+  neighbour's turn. In a lane it comes from `[mra]` alone: `--config` refuses
+  `--symmetry-expansion`, and `submit_lanes.py` keeps `SYMMETRY_EXPANSION` and
+  `SYMMETRY_AXIS_OFFSET` out of a lane's MRA job.
 - **A run on the classes of an expanded run** (`class_selection`). The registry does
   not hold the copies' tags.
 - **`consensus_halves.py maps` on two halves expanded differently.**
+
+## In a lane: one class, locally
+
+The course's way, through the assistant (added 2 December 2026). A copy of the lane
+whose `[mra]` refines one class of a finished run locally:
+
+```toml
+[mra]
+from_run = "bin8-ssn-g17"
+from_classes = [2]
+seeds = ["map"]
+reference = "outputs/ryr1-tutorial/mra/bin8-ssn-g17/ite_0005/average_2.mrc"
+global_rounds = 0
+symmetry_expansion = 4
+```
+
+Without `symmetry_expansion` it is the plain local run, which is the control. Its
+default name is `bin8-ssn-g17-c2-m`, and with the key `bin8-ssn-g17-c2-m-x4`. A
+run with a mask without the membrane (`mask_file`, made by
+`scripts/make_mra_mask.py`) needs a name of its own. The dry run shows the copies'
+number, and the map seed averaged over the turns.
 
 ## On max: RyR1 bin4
 
@@ -106,3 +132,7 @@ moving voxels (`np.rot90` and a roll), not by the module's own resampling:
 tests/test_halves_from_runs.py refines an expanded half of a split, both from Python
 and through `mra_port_run.py`. It checks the tags, poses, voxels, start and record,
 and the refusals above.
+
+In lanes, tests/test_mra_lane.py checks the keys, the names, the refusals and the
+reach check. tests/test_mra_class_runs.py runs an expanded local class run of a
+lane through `mra_port_run.py --config`.

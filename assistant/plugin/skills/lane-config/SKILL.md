@@ -170,6 +170,9 @@ A lane with an `mra` stage:
 | look at the picks first | `--until-stage <the stage that ends at extract-particles>`; later, when the person asks for the MRA, `--from-stage mra` |
 | another MRA of the same particles | a config copy with another `[mra] name` and the changed keys, `--from-stage mra` |
 | "class x looks good: run only its particles again", with other settings or not | a config copy with `[mra] from_run` (the earlier run's name), `from_classes` (its class numbers, from its report), a new `name` if the default does not suit, and the changed keys; `--from-stage mra` |
+| "refine class x locally", "align class x against its own average", one class without classifying | a class run as above with `seeds = ["map"]`, `reference` = that run's average of class x after the iteration the particles come from (`<project>/mra/<run>/ite_<NNNN>/average_<x>.mrc`), and `global_rounds = 0`; the shift limit stays the rule's 3 px unless the person names another (`shift_limit_px`); `--from-stage mra` |
+| "a mask without the membrane", "mask the membrane out" | first the mask: `python3 scripts/make_mra_mask.py --box <the particles' box> --pixel <their A/px> --diameter <[pick] particle_diameter_angstrom> --z-from <px> --z-to <px> --average <the class average> --out <project>/masks/<name>.mrc`. Show the person the PNG it writes beside the mask, and change `--z-from` and `--z-to` until the bilayer lies outside the contour and the protein inside. Then the run's config copy names it in `[mra] mask_file` |
+| "symmetry expansion", "C4 expansion", "each subunit on its own" | the local class run above with `symmetry_expansion = <N>` (4 for RyR1); `global_rounds = 0` is required. `symmetry_axis_offset_px = [ox, oy]` only from a measurement the person has, `scripts/rotational_symmetry.py --order <N>` on the class average; otherwise leave it out |
 
 For a class run again, name the earlier run and its iteration as the report
 shows them. `from_iteration` is its last unless the person names another, and the
@@ -177,6 +180,16 @@ particles start at the poses that iteration gave them unless `start_poses =
 "picked"`. The dry run says how many particles the classes hold. A class smaller
 than two subsets of 300 needs `subset_particles`, or other seeds: say so when
 the dry run refuses it.
+
+A local run of one class is the control of the same run with a mask or with
+symmetry expansion: when the person asks for one of those and the plain run of
+that class is not there, offer it first, and give each run its own `name` (the
+dry run refuses a second run under one name with other settings). Before an
+expanded run, tell the person two things. The copies are the same particles
+turned, so their average at the start is the N-fold symmetrised map by
+construction, and a fourfold average afterwards shows nothing by itself. After
+the run, `python3 scripts/symmetry_copies.py <the run's folder>` says whether
+the copies kept their own turns (docs/symmetry_expansion.md).
 
 A recipe, which is one of the experiments written in advance:
 

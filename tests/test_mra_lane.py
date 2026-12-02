@@ -90,6 +90,12 @@ def test_a_fixed_schedule_has_no_low_pass_and_no_global_round():
     ({"from_run": "x", "from_classes": [2, 2]}, "each once"),
     ({"from_run": "x", "from_classes": 2, "decoy_label": "null"}, "leave out decoy_label"),
     ({"from_run": "x", "from_classes": 2, "name": "x"}, "name the new one otherwise"),
+    ({"symmetry_expansion": 4}, "set global_rounds = 0"),
+    ({"symmetry_expansion": 4, "global_rounds": 1}, "set global_rounds = 0"),
+    ({"symmetry_expansion": 1, "global_rounds": 0}, "greater than or equal to 2"),
+    ({"symmetry_axis_offset_px": [0.5, -0.5]}, "give that too"),
+    ({"symmetry_expansion": 4, "global_rounds": 0, "symmetry_axis_offset_px": [1.0]},
+     "two numbers"),
 ])
 def test_what_cannot_run_is_refused_with_the_key(mra, words):
     with pytest.raises(LaneMraError, match=r"\[mra\]") as refused:
@@ -139,3 +145,39 @@ def test_the_request_records_the_lane_file_and_every_source(tmp_path):
     assert request["series"] == ["039", "096"] and request["selection"]["iteration"] == 5
     assert request["resolved"]["first_lowpass_resolved_angstrom"] == pytest.approx(53.76)
     assert request["sources"]["seeds"].startswith("rule")
+
+
+def test_a_symmetry_expanded_class_run_is_local_and_named_apart():
+    """docs/symmetry_expansion.md, "In a lane": the keys reach make_plan as a
+    SymmetryExpansion, the run gets a name of its own, and the dry run shows the copies."""
+    from cryoet_pipeline.symmetry_expansion import SymmetryExpansion
+
+    local = {"from_run": "bin8-ssn-g17", "from_classes": [2], "seeds": ["map"],
+             "reference": "outputs/ryr1/mra/bin8-ssn-g17/ite_0005/average_2.mrc",
+             "global_rounds": 0}
+    plain = lane_mra(_ryr1(local))
+    assert plain.name == "bin8-ssn-g17-c2-m" and plain.expansion is None
+    assert "symmetry_expansion" not in plain.options(13.44)
+    # A run asked for before these keys records none of them; None compares the same.
+    assert plain.resolved(13.44)["symmetry_expansion"] is None
+    assert plain.resolved(13.44)["symmetry_axis_offset"] is None
+
+    expanded = lane_mra(_ryr1({**local, "symmetry_expansion": 4,
+                               "symmetry_axis_offset_px": [-0.5, -0.5]}))
+    assert expanded.name == "bin8-ssn-g17-c2-m-x4"
+    assert expanded.values["name"].source.endswith("-x<symmetry_expansion>")
+    assert expanded.options(13.44)["symmetry_expansion"] == SymmetryExpansion(4, (-0.5, -0.5))
+    assert expanded.setup_problems(52, 13.44, 1098) == []
+    lines = "\n".join(expanded.describe(52, 13.44, 1098))
+    assert "each particle 4 times, turned about the 4-fold axis through the box centre " \
+        "+ (-0.5, -0.5) px; the map seed averaged over the 4 turns   (lane)" in lines
+    assert "1,098 (4,392 copies) at 13.44 A/px" in lines
+    assert "symmetry" not in "\n".join(plain.describe(52, 13.44, 1098))
+    # The bin8 rounds without global ones: the widest cone turns 13.5 deg in plane, plus
+    # its 9 deg step; twelve steps wide it reaches past half the 90 deg turn.
+    assert [one.cone_range for one in expanded.rounds(52, 13.44)][0] == 27.0
+    wide = lane_mra(_ryr1({**local, "symmetry_expansion": 4, "cone_steps": 12}))
+    assert any("symmetry expansion: round 1 turns in plane" in one
+               for one in wide.setup_problems(52, 13.44, 1098))
+    # A fixed schedule has no global rounds to switch off.
+    assert lane_mra(_ryr1({"schedule": "fixed", "symmetry_expansion": 2})).name == "bin8-ssn-x2"

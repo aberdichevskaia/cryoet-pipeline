@@ -26,6 +26,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from cryoet_pipeline.mra_setup import ROUNDS, SHIFT_LIMIT, START_POSES, SUBSET, Round, search_rounds
+from cryoet_pipeline.symmetry_expansion import SymmetryExpansion
 
 SECTION = "mra"
 STEP = "mra"
@@ -84,6 +85,13 @@ class MraSettings(BaseModel):
     """Its iteration whose classes they are; default its last."""
     start_poses: Literal["run", "picked"] | None = None
     """Where they start: the poses that iteration gave them (default), or their picks'."""
+    symmetry_expansion: int | None = Field(default=None, ge=2)
+    """Not Dynamo's: every particle read this many times, copy k turned by k * 360 / N
+    about the reference's N-fold z axis (docs/symmetry_expansion.md); local searches
+    only, so global_rounds = 0."""
+    symmetry_axis_offset_px: list[float] | None = None
+    """[ox, oy]: the axis runs through the box centre + (ox, oy, 0) px, as
+    scripts/rotational_symmetry.py reports it; default through the centre."""
 
     @model_validator(mode="after")
     def _consistent(self) -> MraSettings:
@@ -151,6 +159,19 @@ class MraSettings(BaseModel):
                              f"({ROUNDS[schedule]} for {schedule}); got {steps}")
         if isinstance(steps, (int, float)) and not steps > 0:
             raise ValueError(f"cone_steps must be positive; got {steps}")
+        offset = self.symmetry_axis_offset_px
+        if offset is not None:
+            if self.symmetry_expansion is None:
+                raise ValueError("symmetry_axis_offset_px places the axis of "
+                                 "symmetry_expansion; give that too")
+            if len(offset) != 2 or not all(math.isfinite(value) for value in offset):
+                raise ValueError(f"symmetry_axis_offset_px is two numbers of px, [ox, oy]; "
+                                 f"got {offset}")
+        if self.symmetry_expansion is not None and schedule == "coarse_to_fine" \
+                and self.global_rounds != 0:
+            raise ValueError("symmetry_expansion searches near each copy's pose, and a global "
+                             "round would carry the copies onto each other's turns: set "
+                             "global_rounds = 0 (the rule gives 2)")
         return self
 
 
@@ -242,7 +263,19 @@ class LaneMra:
             first, last = self.lowpass_angstrom(pixel_size)
             options |= {"first_lowpass": first, "last_lowpass": last,
                         "lowpass_steps": values["lowpass_steps"]}
+        expansion = self.expansion
+        if expansion is not None:
+            options["symmetry_expansion"] = expansion
         return options
+
+    @property
+    def expansion(self) -> SymmetryExpansion | None:
+        """[mra] symmetry_expansion and its axis, or None."""
+        order = self.values["symmetry_expansion"].value
+        if order is None:
+            return None
+        offset = self.values["symmetry_axis_offset"].value or (0.0, 0.0)
+        return SymmetryExpansion(int(order), (float(offset[0]), float(offset[1])))
 
     def setup_problems(self, box: int, pixel_size: float, count: int) -> list[str]:
         """What `mra_setup.make_plan` would refuse for this many particles of this box and
@@ -272,9 +305,13 @@ class LaneMra:
                              f"does not fit the {box} px box; give a smaller "
                              "diameter_angstrom or mask_radius_px")
         try:
-            self.rounds(box, pixel_size)
+            rounds = self.rounds(box, pixel_size)
         except ValueError as error:
             found.append(str(error))
+        else:
+            if self.expansion is not None:
+                found += [f"symmetry expansion: {problem}; give fewer cone_steps"
+                          for problem in self.expansion.reach_problems(rounds)]
         return found
 
     def rounds(self, box: int, pixel_size: float) -> list[Round]:
@@ -379,6 +416,12 @@ class LaneMra:
                               + f", {values['mask_edge'].value:g} px soft edge", "mask_radius"))
         lines.append(line("shifts", f"up to {values['shift_limit'].value:g} px from the box "
                           "centre", "shift_limit"))
+        expansion = self.expansion
+        if expansion is not None:
+            text = expansion.describe()
+            if "map" in self.seeds:
+                text += f"; the map seed averaged over the {expansion.order} turns"
+            lines.append(line("symmetry", text, "symmetry_expansion"))
         lines.append(line("antialias", "on" if values["antialias"].value else "off",
                           "antialias"))
         if self.from_run is None:
@@ -388,6 +431,8 @@ class LaneMra:
                          "read them")
         if box is not None and pixel_size is not None:
             how_many = f"{count:,} " if count is not None else ""
+            if count is not None and expansion is not None:
+                how_many += f"({count * expansion.order:,} copies) "
             lines.append(f"{'particles':<12} {how_many}at {pixel_size:g} A/px in a {box} px "
                          f"box (Nyquist {2 * pixel_size:g} A)")
             if schedule == "coarse_to_fine":
@@ -452,15 +497,20 @@ def lane_mra(cfg: dict[str, Any]) -> LaneMra:
     schedule = given("schedule", "coarse_to_fine", "rule: coarse to fine")
     seeds = given("seeds", list(DEFAULT_SEEDS), "rule: subset, subset, noise")
     letters = "".join(SEED_LETTERS[kind] for kind in seeds.value)
+    # An expanded run is another run than the plain one of the same particles.
+    copies, copies_rule = ((f"-x{settings.symmetry_expansion}", "-x<symmetry_expansion>")
+                           if settings.symmetry_expansion is not None else ("", ""))
     classes = settings.from_classes
     if classes is not None and not isinstance(classes, list):
         classes = [classes]
     if settings.from_run is None:
-        name = given("name", f"{label}-{letters}", "rule: <[lane] variant>-<one letter per seed>")
+        name = given("name", f"{label}-{letters}{copies}",
+                     f"rule: <[lane] variant>-<one letter per seed>{copies_rule}")
         start = Value(None, "rule: the picks' poses")
     else:
-        name = given("name", f"{settings.from_run}-c{'_'.join(map(str, classes or []))}-{letters}",
-                     "rule: <from_run>-c<classes>-<one letter per seed>")
+        name = given("name", f"{settings.from_run}-c{'_'.join(map(str, classes or []))}-{letters}"
+                     f"{copies}",
+                     f"rule: <from_run>-c<classes>-<one letter per seed>{copies_rule}")
         start = given("start_poses", START_POSES[0], "rule: the poses that iteration gave them")
     values = {
         "name": name,
@@ -511,6 +561,10 @@ def lane_mra(cfg: dict[str, Any]) -> LaneMra:
         "mask_edge": given("mask_edge_px", MASK_EDGE, f"rule: {MASK_EDGE:g} px"),
         "mask_file": given("mask_file", None, "rule: the sphere"),
         "decoy_label": given("decoy_label", None, "rule: none"),
+        # None when not given, so a run asked for before these keys compares the same.
+        "symmetry_expansion": given("symmetry_expansion", None, "rule: none"),
+        "symmetry_axis_offset": given("symmetry_axis_offset_px", None,
+                                      "rule: through the box centre"),
     }
     if values["decoy_label"].value == label:
         raise LaneMraError(f"[mra] decoy_label must differ from the particles' label, {label!r}")

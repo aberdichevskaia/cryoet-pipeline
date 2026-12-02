@@ -39,7 +39,7 @@ is refused, like any key nothing reads.
 
 | Key | Default | What it is |
 |---|---|---|
-| `name` | `<[lane] variant>-<one letter per seed>`, e.g. `bin8-ssn`; for a class run `<from_run>-c<classes>-<letters>` | the run, `<project>/mra/<name>` |
+| `name` | `<[lane] variant>-<one letter per seed>`, e.g. `bin8-ssn`; for a class run `<from_run>-c<classes>-<letters>`; `-x<N>` after either with `symmetry_expansion` | the run, `<project>/mra/<name>` |
 | `seeds` | `["subset", "subset", "noise"]` | one kind per channel; or `["map"]` with `reference` |
 | `subset_particles` | 300 | the particles a `subset` or `blob` seed averages |
 | `reference` | none | the map a `map` seed refines from, in the particles' box |
@@ -61,6 +61,8 @@ is refused, like any key nothing reads.
 | `from_classes` | none | its classes, by number, as its report shows them |
 | `from_iteration` | its last | the iteration whose classes they are; it must have finished |
 | `start_poses` | `"run"` | the poses that iteration gave the particles, or `"picked"`: their picks' |
+| `symmetry_expansion` | none | read every particle N times, turned by k × 360° / N about the reference's N-fold z axis ([symmetry_expansion.md](symmetry_expansion.md)); needs `global_rounds = 0` (not Dynamo's) |
+| `symmetry_axis_offset_px` | through the box centre | `[ox, oy]`: the axis through the box centre + (ox, oy, 0) px, as `scripts/rotational_symmetry.py` reports it |
 
 The defaults are Anna's (2026-11-09): seeds subset, subset, noise; five rounds of
 one iteration from 2 × to 1.1 × Nyquist, the first two over every orientation and
