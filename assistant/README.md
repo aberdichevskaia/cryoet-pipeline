@@ -36,6 +36,7 @@ It needs Claude Code (`claude`) on PATH, or Codex (`codex`) for `--codex`,
 signed in to an account whose terms exclude training on the data
 (agent_architecture.md, "What leaves the cluster"). Run it under your own Unix
 account, so that the jobs, the files and the quotas are yours.
+[install.md](install.md) says how to install either client and sign in.
 
 ## Signing in to Codex on a cluster
 

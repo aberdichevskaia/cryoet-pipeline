@@ -38,7 +38,7 @@ Then the problems and the notes, each with its playbook entry.
 | the `pytom_tm` environment | Python 3.12, CuPy for CUDA 12 from conda-forge, and pytom-match-pick 0.14.0 | beside it | you |
 | IMOD, CTFFIND 5, MotionCor3, AreTomo2, MemBrain-seg | the programs the steps run | a shared install: at MDC the group's software folder | the site, once |
 | the reference library | the tools' manuals at the versions the site installed, and NVIDIA's, CuPy's and PyTorch's pages for its CUDA versions, as read-only snapshots of some 20 MB (19 MB on the Mac, 17 November 2026) | a folder the group can read: at MDC `/fast/AG_Kudryashev/cryoet-library` | one person of the group, once per site, and again when the tools change |
-| Claude Code or Codex | the assistant's client | your home (`~/.local/bin` and the clients' own folders) | you |
+| Claude Code or Codex | the assistant's client ([assistant/install.md](../../assistant/install.md)) | your home (`~/.local/bin` and the clients' own folders) | you |
 
 The lanes name each tool by a variable: `IMOD_DIR`, `CTFFIND5`, `MOTIONCOR3`,
 `ARETOMO`, `PYTOMO_MP_DIR` (the bin folder of the `pytom_tm` environment; note
