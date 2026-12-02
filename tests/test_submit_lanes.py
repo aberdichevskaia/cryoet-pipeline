@@ -359,6 +359,36 @@ def test_a_jobs_series_come_from_the_journal_then_its_log_then_its_name(lane, tm
     assert all("may be any of them" in problem for problem in found[2:])
 
 
+
+def test_an_mra_run_beside_an_mra_job_of_another_run_is_no_problem(lane, tmp_path):
+    """The one exception the assistant makes to two jobs on a series
+    (assistant/instructions.md): an MRA-only submission is not held up by an MRA job
+    of another run, and is by an MRA job of the same run or a job that writes the
+    series' files; a lane that runs steps waits for an MRA job."""
+    plan = submit_lanes.plan(tomllib.loads(lane.read_text()), lane)
+    project = tmp_path / "project"
+    project.mkdir()
+    run = "project/mra/bin8-ssn"
+    journal = [
+        {"event": "submit", "id": "a",
+         "plan": {"stages": [{"name": "mra", "kind": "mra"}], "mra": {"run": run}}},
+        {"event": "submitted", "id": "a", "jobs": {"mra": "7001"}, "series": ["TS_A"]},
+        {"event": "submitted", "id": "b", "jobs": {"cpu": "7002"}, "series": ["TS_A"]},
+    ]
+    (project / submit_lanes.JOURNAL).write_text("".join(json.dumps(row) + "\n" for row in journal))
+    mra = [{"id": "7001", "name": "project-mra", "state": "RUNNING"}]
+    cpu = [{"id": "7002", "name": "project-cpu", "state": "RUNNING"}]
+
+    assert submit_lanes.busy({}, plan, mra, root=tmp_path,
+                             reading="project/mra/bin8-ssn-c1-local") == []
+    (same,) = submit_lanes.busy({}, plan, mra, root=tmp_path, reading=run)
+    assert "one job at a time on a run" in same
+    (steps,) = submit_lanes.busy({}, plan, mra, root=tmp_path)
+    assert "would run steps on them" in steps
+    (writing,) = submit_lanes.busy({}, plan, cpu, root=tmp_path, reading=run)
+    assert "whose particles" in writing
+
+
 def test_a_squeue_that_fails_is_a_problem_and_a_missing_one_a_note(
     lane, tmp_path, capsys, monkeypatch
 ):

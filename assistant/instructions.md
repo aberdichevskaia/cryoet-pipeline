@@ -96,7 +96,10 @@ and do not call the batch scripts directly.
 
 ## Never
 
-- Run two jobs on the same series at once.
+- Run two jobs on the same series at once. The one exception is the dry run's
+  own: an MRA run beside an MRA job of another run, since both only read the
+  extracted particles and each writes its own run folder. Everything else waits
+  for the job, and a busy-series refusal is never got round.
 - Edit a lane file in `configs/lanes/` to run a one-off. A one-off uses a copy
   of the config, put in the project space or the site's scratch, never in `/tmp`.
 - Give `--overwrite` to a whole multi-series stage to fix one series.

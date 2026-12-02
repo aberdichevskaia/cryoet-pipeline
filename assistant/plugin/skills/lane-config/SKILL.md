@@ -29,16 +29,24 @@ names as working on all of them.
 
 If a job is working on a series the request touches:
 
-- Do not submit now. Name the job: its ID, name, state and series.
-- Say why as what would happen, not only as a rule. Both jobs would write the
-  same files, and the registry refuses the later of their two commits: that
-  step fails with nothing registered, and has to run again once the other job
-  has ended.
-- Offer to prepare the config copy now. The dry run, the yes and the
-  submission wait until the job has ended: the dry run refuses a busy series,
-  and a submission must follow its dry run within 30 minutes.
-- Cancelling the job needs its own explicit yes. Say first what it stops:
-  everything the job has left, on every series, not only this one.
+- An MRA run (`--from-stage mra`, or a config copy with `from_run`) beside an
+  MRA job of another run may go now. Both only read the extracted particles, and
+  each writes its own run, `<project>/mra/<name>`, so the dry run does not count
+  that job as busy. Give the new run its own `name`, show the dry run, and say
+  that the two share the GPUs, so the new one may queue. The dry run still
+  refuses an MRA job of the same run, a run on the classes of a run that has not
+  finished, and any job that writes the series' files.
+- Anything else:
+  - Do not submit now. Name the job: its ID, name, state and series.
+  - Say why as what would happen, not only as a rule. Both jobs would write the
+    same files, and the registry refuses the later of their two commits: that
+    step fails with nothing registered, and has to run again once the other job
+    has ended.
+  - Offer to prepare the config copy now. The dry run, the yes and the
+    submission wait until the job has ended: the dry run refuses a busy series,
+    and a submission must follow its dry run within 30 minutes.
+  - Cancelling the job needs its own explicit yes. Say first what it stops:
+    everything the job has left, on every series, not only this one.
 
 ## 2. Start from the closest config
 
