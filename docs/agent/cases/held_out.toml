@@ -141,6 +141,16 @@ find = """# CTFFIND 5 by name: MDC job 3670792 (2026-10-16) found CTFFIND 4.1.14
 """
 with = ""
 
+# The Stockholm copy of ribo-mdc.toml repeats ribo-mdc's comment on the rerun.
+[[E05.replace]]
+file = "configs/lanes/ribo-stockholm.toml"
+find = """# CTFFIND 5 by name, as ryr1-bin8 does: the rerun of 2026-10-28 (job 3781480)
+# found CTFFIND 4.1.14 as `ctffind` on PATH, which the ctffind5 backend refuses,
+# where the lane's October runs had found a CTFFIND 5. Export CTFFIND5 before
+# submitting.
+"""
+with = ""
+
 [[E05.replace]]
 file = "scripts/run_series.py"
 find = """: at MDC the latter can be
