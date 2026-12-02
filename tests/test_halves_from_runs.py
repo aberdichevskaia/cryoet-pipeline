@@ -25,14 +25,20 @@ from cryoet_pipeline.mra_setup import (  # noqa: E402
     ANGLES,
     SHIFTS,
     TAG,
+    class_selection,
     plan_from_registry,
     plan_from_split,
 )
 from cryoet_pipeline.particle_sources import registry_particles  # noqa: E402
 from cryoet_pipeline.particle_tables import read_particle_table  # noqa: E402
 from cryoet_pipeline.reports.classification_reader import read_classification  # noqa: E402
-from cryoet_pipeline.reports.dynamo_project import average_at_poses  # noqa: E402
+from cryoet_pipeline.reports.dynamo_project import average_at_poses, read_map  # noqa: E402
 from cryoet_pipeline.runs import completed  # noqa: E402
+from cryoet_pipeline.symmetry_expansion import (  # noqa: E402
+    SymmetryExpansion,
+    symmetrized,
+    tag_stride,
+)
 
 SCRIPT = ROOT / "scripts" / "consensus_halves.py"
 SCHEDULE = {"mask_radius": 3, "mask_edge": 2, "schedule": "coarse_to_fine",
@@ -244,3 +250,75 @@ def test_the_job_script_refines_a_half(made: Split) -> None:
     seeded = subprocess.run([*arguments[:-2], "--seeds", "map", "--device", "numpy"],
                             capture_output=True, text=True, check=False)
     assert seeded.returncode == 2 and "leave out --seeds" in seeded.stderr
+
+
+def test_a_half_is_refined_symmetry_expanded(made: Split, tmp_path: Path) -> None:
+    """docs/symmetry_expansion.md: a half read four times, each copy its own tag on the
+    same stack and index, turned by narot; the start symmetrised; kept apart from the
+    plain half by its record, and refused where the copies cannot be read."""
+    expansion = SymmetryExpansion(4)
+    plan = plan_from_split(made.split, 1, symmetry_expansion=expansion, **SCHEDULE, **QUIET)
+    columns, _ = read_particle_table(made.split / "halves.parquet")
+    chosen = columns["half"] == 1
+    tags = columns["particle_id"][chosen].astype(int)
+    stride = tag_stride(tags)
+    table_tags = plan.table[:, TAG].astype(int)
+    assert table_tags.tolist() == sorted((tags[None, :] + stride * np.arange(4)[:, None])
+                                         .ravel().tolist())
+    rows = {int(tag): row for row, tag in enumerate(table_tags)}
+    for tag, narot, tdrot in zip(tags, columns["narot_deg"][chosen],
+                                 columns["tdrot_deg"][chosen], strict=True):
+        for k in range(4):
+            angles = plan.table[rows[tag + k * stride], ANGLES]
+            assert (angles[2] - narot - 90 * k + 180) % 360 - 180 == pytest.approx(0, abs=1e-9)
+            assert angles[0] == tdrot
+            np.testing.assert_array_equal(plan.table[rows[tag + k * stride], SHIFTS],
+                                          plan.table[rows[tag], SHIFTS])
+        np.testing.assert_array_equal(plan.particles.load(tag + 3 * stride),
+                                      plan.particles.load(tag))
+    start = read_map(made.split / "start_reference.mrc")
+    np.testing.assert_allclose(plan.references[1],
+                               symmetrized(start, expansion).astype(np.float32), atol=1e-6)
+    assert plan.setup["variables"]["symmetry_expansion"] == {"order": 4,
+                                                             "axis_offset_px": [0.0, 0.0]}
+    assert plan.setup["derived"]["particles_before_expansion"] == len(tags)
+
+    run = made.project / "mra" / "split_a-half1-c4x"
+    run_plan(_short(plan, 1), run, **QUIET)
+    setup, plain = completed(run / "setup"), completed(made.halves[0] / "setup")
+    assert setup is not None and plain is not None
+    assert setup.fingerprint != plain.fingerprint
+    assert setup.selection == "half 1"
+    identity = read_classification(run, compute_initial_average=False).identity
+    assert len(identity) == 4 * len(tags)
+    assert all(identity[tag] == identity[tag % stride] for tag in identity)
+
+    mixed = _halves_script("maps", run, made.halves[1], "--out", tmp_path / "mixed")
+    assert mixed.returncode != 0 and "different symmetry expansions" in mixed.stderr
+    with pytest.raises(ValueError, match="copies of a symmetry expansion"):
+        class_selection(run, [1])
+    copies = subprocess.run([sys.executable, str(ROOT / "scripts" / "symmetry_copies.py"),
+                             str(run)], capture_output=True, text=True, check=False)
+    assert copies.returncode == 0, copies.stderr
+    assert f"setup        {len(tags):,} particles: {3 * len(tags):,} of {3 * len(tags):,} " \
+        "copies kept their turns" in copies.stdout
+    assert "iteration 1" in copies.stdout
+
+    with pytest.raises(ValueError, match="global round"):
+        plan_from_split(made.split, 1, symmetry_expansion=expansion, global_rounds=1,
+                        **SCHEDULE, **QUIET)
+    with pytest.raises(ValueError, match="neighbour's turn"):
+        plan_from_split(made.split, 1, symmetry_expansion=expansion, cone_steps=[40],
+                        **SCHEDULE, **QUIET)
+    job = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/mra_port_run.py"), "--split", str(made.split),
+         "--half", "2", "--name", "half_job_c4x", "--mask-radius", "3", "--schedule",
+         "coarse_to_fine", "--first-lowpass", "30", "--last-lowpass", "22",
+         "--symmetry-expansion", "4", "--symmetry-axis-offset", "0.5", "-0.5",
+         "--iterations", "1", "--device", "numpy"],
+        capture_output=True, text=True, check=False)
+    assert job.returncode == 0, job.stderr
+    recorded = completed(made.project / "mra" / "half_job_c4x" / "setup")
+    assert recorded is not None
+    assert recorded.content_params["symmetry_expansion"] == {"order": 4,
+                                                             "axis_offset_px": [0.5, -0.5]}
