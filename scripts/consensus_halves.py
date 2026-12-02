@@ -451,7 +451,8 @@ def _split_half(run: Path) -> dict[str, Any] | None:
     return {"half": int(setup.selection.split()[-1]), "from": record.fingerprint,
             "seed": record.content_params["seed"], "split": str(named),
             "start_lowpass_angstrom": record.content_params["start_lowpass_angstrom"],
-            "start_poses": record.content_params.get("start_poses", "refined")}
+            "start_poses": record.content_params.get("start_poses", "refined"),
+            "symmetry_expansion": setup.content_params.get("symmetry_expansion")}
 
 
 def _half(project: Path) -> tuple[ClassificationRun, int, np.ndarray, dict[str, Any]]:
@@ -494,6 +495,11 @@ def maps(args: argparse.Namespace) -> int:
             or record["seed"] != other_record["seed"]:
         raise SystemExit("these are not the two halves of one split: "
                          f"{projects[0].parent} and {projects[1].parent}")
+    if record.get("symmetry_expansion") != other_record.get("symmetry_expansion"):
+        raise SystemExit("the halves were read with different symmetry expansions, "
+                         f"{record.get('symmetry_expansion')} and "
+                         f"{other_record.get('symmetry_expansion')}: an FSC of them would "
+                         "compare two different sets")
     if number != other_number:
         raise SystemExit(f"the halves finished different iterations, {number} and "
                          f"{other_number}; compare them once both have finished the same")

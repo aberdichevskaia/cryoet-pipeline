@@ -39,6 +39,7 @@ from cryoet_pipeline.models import Artifact, ArtifactKind, TiltSeriesManifest
 from cryoet_pipeline.particles import ParticleRecord, read_particle_star
 from cryoet_pipeline.rotations import relion_euler_to_matrix
 from cryoet_pipeline.runs import RunInput, canonical_json
+from cryoet_pipeline.symmetry_expansion import SymmetryExpansion, expand_poses
 
 TABLE_COLUMNS = 42
 TAG, SHIFTS, ANGLES, TILTS = 0, slice(3, 6), slice(6, 9), slice(13, 15)
@@ -203,6 +204,9 @@ class RegistryParticles:
     read for it; not its voxels."""
     selection: SelectionInput | None = None
     """When only part of the particles is read, each at a pose an earlier run gave it."""
+    expansion: SymmetryExpansion | None = None
+    """When every particle is read n times, turned about the reference's n-fold axis
+    (`expanded`, docs/symmetry_expansion.md)."""
     _open: dict[str, Any] = field(default_factory=dict, repr=False)
     _by_tag: dict[int, StackParticle] = field(default_factory=dict, repr=False)
 
@@ -210,8 +214,9 @@ class RegistryParticles:
         decoys = f", decoys {self.decoy_label}" if self.decoy_label is not None else ""
         part = (f", {self.selection.name} of {self.selection.run}"
                 if self.selection is not None else "")
+        copies = f", {self.expansion.describe()}" if self.expansion is not None else ""
         return (f"the registry of {self.project}, label {self.label}, series "
-                f"{' '.join(self.series)}{decoys}{part}")
+                f"{' '.join(self.series)}{decoys}{part}{copies}")
 
     @property
     def tags(self) -> np.ndarray:
@@ -256,9 +261,15 @@ class RegistryParticles:
         when only part of them is read."""
 
         stacks = list(self.stack_fingerprints.items())
-        known: Any = stacks if self.selection is None else {
-            "stacks": stacks,
-            "selection": [self.selection.name, self.selection.fingerprint]}
+        if self.selection is None and self.expansion is None:
+            known: Any = stacks
+        else:
+            # Each key only when it applies, so the sets read before keep their prints.
+            known = {"stacks": stacks}
+            if self.selection is not None:
+                known["selection"] = [self.selection.name, self.selection.fingerprint]
+            if self.expansion is not None:
+                known["symmetry_expansion"] = self.expansion.record()
         return hashlib.sha256(canonical_json(known).encode()).hexdigest()
 
     def inputs(self) -> list[RunInput]:
@@ -294,6 +305,26 @@ class RegistryParticles:
         table[:, SHIFTS] = np.asarray(shifts, dtype=float)[order]
         return replace(self, table=table, particles=[self.particles[row] for row in index],
                        selection=selection, _open={}, _by_tag={})
+
+    def expanded(self, expansion: SymmetryExpansion) -> RegistryParticles:
+        """Every particle `expansion.order` times, copy k turned by k * 360 / n about the
+        reference's axis (`symmetry_expansion.expand_poses`): its own tag, t + k * stride,
+        the same stack and index, the same wedge, series' number and pick."""
+
+        if self.expansion is not None:
+            raise ValueError(f"{self} is expanded already")
+        tags, rows, angles, shifts = expand_poses(self.tags, self.angles, self.shifts,
+                                                  expansion)
+        order = np.argsort(tags, kind="stable")
+        tags, rows, angles, shifts = tags[order], rows[order], angles[order], shifts[order]
+        table = self.table[rows].copy()
+        table[:, TAG] = tags
+        table[:, ANGLES] = angles
+        table[:, SHIFTS] = shifts
+        particles = [replace(self.particles[row], tag=int(tag))
+                     for row, tag in zip(rows, tags, strict=True)]
+        return replace(self, table=table, particles=particles, expansion=expansion,
+                       _open={}, _by_tag={})
 
 
 def registry_particles(

@@ -104,6 +104,7 @@ from cryoet_pipeline.mra_setup import (
 )
 from cryoet_pipeline.reports.classification import ClassificationRun, PoseTable
 from cryoet_pipeline.reports.classification_reader import read_classification
+from cryoet_pipeline.symmetry_expansion import SymmetryExpansion
 
 
 def _angle(first: np.ndarray, second: np.ndarray) -> float:
@@ -222,6 +223,7 @@ _SETUP_OPTIONS = (
     "seeds", "reference", "schedule", "first_lowpass", "last_lowpass", "diameter",
     "lowpass_steps", "mask_radius", "mask_edge", "mask_file", "global_rounds", "global_step",
     "global_full_box", "antialias", "cone_steps", "shift_limit", "data_folder",
+    "symmetry_expansion", "symmetry_axis_offset",
 )
 
 
@@ -303,6 +305,12 @@ def new_run(args: argparse.Namespace) -> int:
         cone_steps=[float(step) for step in args.cone_steps.split()],
         shift_limit=args.shift_limit, antialias=args.antialias, workers=args.workers,
     )
+    if args.symmetry_expansion is not None:
+        try:
+            options["symmetry_expansion"] = SymmetryExpansion(
+                args.symmetry_expansion, tuple(args.symmetry_axis_offset or (0.0, 0.0)))
+        except ValueError as error:
+            raise SystemExit(f"REFUSED: the setup: {error}") from None
     try:
         if args.config is not None:
             plan, run = lane_plan(args)
@@ -417,7 +425,17 @@ def main() -> int:
                        help="px of the particles' box: how far a particle may move from its "
                        f"box centre in every round (default {SHIFT_LIMIT:g})")
     setup.add_argument("--data-folder", default="particles")
+    setup.add_argument("--symmetry-expansion", type=int, default=None, metavar="N",
+                       help="not Dynamo's: read every particle N times, turned by k * 360 / N "
+                       "about the reference's N-fold z axis (docs/symmetry_expansion.md); "
+                       "particles of a registry or a split, local searches only")
+    setup.add_argument("--symmetry-axis-offset", type=float, nargs=2, default=None,
+                       metavar=("OX", "OY"),
+                       help="px: the axis runs through the box centre + (OX, OY, 0), as "
+                       "scripts/rotational_symmetry.py reports it (default 0 0)")
     args = parser.parse_args()
+    if args.symmetry_axis_offset is not None and args.symmetry_expansion is None:
+        parser.error("--symmetry-axis-offset goes with --symmetry-expansion")
 
     given = [args.project is not None, args.export is not None, args.source is not None,
              args.split is not None]
@@ -468,6 +486,9 @@ def main() -> int:
     if args.antialias:
         parser.error("--antialias sets up a new run; a Dynamo project searches as Dynamo set "
                      "it up")
+    if args.symmetry_expansion is not None:
+        parser.error("--symmetry-expansion sets up a new run; a Dynamo project reads its "
+                     "particles as Dynamo set it up")
     project = args.project.resolve()
     out = project.parent / (args.name or f"{project.name}_port")
     computed = computed_by_dynamo(project)

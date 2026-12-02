@@ -60,6 +60,7 @@ from cryoet_pipeline.particle_sources import (
 from cryoet_pipeline.particle_tables import read_particle_table
 from cryoet_pipeline.reports.dynamo_project import read_map, read_table
 from cryoet_pipeline.runs import completed
+from cryoet_pipeline.symmetry_expansion import SymmetryExpansion, symmetrized, tag_stride
 
 SHIFT_LIMIT = 3.0
 """Pixels of the particles' box: how far a particle may move from its box centre, in
@@ -471,6 +472,10 @@ def class_selection(run: Path, classes: Sequence[int], *, iteration: int | None 
     if not isinstance(particles, dict):
         raise ValueError(f"{run}: its particles are an export folder, not a project's "
                          "registry; a run on its classes needs a run from the registry")
+    if ((plan.get("setup") or {}).get("variables") or {}).get("symmetry_expansion"):
+        raise ValueError(f"{run}: its particles are the copies of a symmetry expansion, whose "
+                         "tags the registry does not hold; a run on its classes is not built "
+                         "for them (docs/symmetry_expansion.md)")
     planned = len(plan.get("iterations") or [])
     number = planned if iteration is None else int(iteration)
     if not 1 <= number <= planned:
@@ -594,6 +599,7 @@ def make_plan(
     shift_limit: float = SHIFT_LIMIT,
     antialias: bool = False,
     subset: int = SUBSET,
+    symmetry_expansion: SymmetryExpansion | None = None,
     workers: int = 1,
     log: Callable[[str], None] = print,
 ) -> MraPlan:
@@ -615,6 +621,13 @@ def make_plan(
     the seeds (`average_class`), which do not depend on it, so it is no variable either.
     `antialias` (not Dynamo's, `search_rounds`) changes only the global rounds searched
     at a smaller box, and is likewise held by their iterations' records alone.
+
+    `symmetry_expansion` (not Dynamo's, docs/symmetry_expansion.md) reads every particle
+    n times, turned about the reference's n-fold axis (`RegistryParticles.expanded`), and
+    symmetrises a 'map' seed over the same turns, since that is what the copies average
+    to at their starting poses. Only particles of a registry, and only searches that
+    cannot carry a copy onto its neighbour's turn: no global round, no cone turning in
+    plane by half the turn between copies. It enters the variables only when given.
     """
 
     seeds = list(seeds)
@@ -642,8 +655,21 @@ def make_plan(
     if len(cone_steps) not in (1, ROUNDS[schedule]) or not all(step > 0 for step in cone_steps):
         raise ValueError(f"cone_steps must be one positive number of steps or one per round "
                          f"({ROUNDS[schedule]} rounds), got {cone_steps}")
+    if symmetry_expansion is not None and global_rounds:
+        raise ValueError("a global round would carry the copies of a symmetry expansion onto "
+                         "each other's turns; expand for local searches only (global_rounds 0)")
 
     particles = read()
+    expanded_from = None
+    if symmetry_expansion is not None:
+        if not isinstance(particles, RegistryParticles):
+            raise ValueError("symmetry expansion reads the particles of a project's registry; "
+                             "an export folder's are not expanded")
+        expanded_from = len(particles.table)
+        stride = tag_stride(particles.tags)
+        particles = particles.expanded(symmetry_expansion)
+        log(f"symmetry expansion: {symmetry_expansion.describe()}, {expanded_from:,} "
+            f"particles to {len(particles.table):,} copies (copy k of tag t is t + k * {stride})")
     box, pixel_size, count = particles.box, particles.pixel_size, len(particles.table)
     if not 0 < shift_limit < box / 2:
         raise ValueError(f"shift_limit must be above 0 and below half the {box} px box, got "
@@ -668,6 +694,8 @@ def make_plan(
         if reference.shape != (box,) * 3:
             raise ValueError(f"reference_file {reference_file} is not a {box} px box like "
                              "the particles")
+        if symmetry_expansion is not None:
+            reference = symmetrized(reference, symmetry_expansion)
     if mask_file is not None:
         mask_file = Path(mask_file).resolve()
         if not mask_file.exists():
@@ -693,6 +721,11 @@ def make_plan(
         global_rounds=global_rounds, global_step=global_step, global_full_box=global_full_box,
         cone_steps=cone_steps, antialias=antialias,
     )
+    if symmetry_expansion is not None:
+        problems = symmetry_expansion.reach_problems(rounds)
+        if problems:
+            raise ValueError("these searches could carry a copy onto its neighbour's turn: "
+                             + "; ".join(problems) + "; give fewer cone_steps")
 
     order, orientations, noise = seed_draws(count, box, nref)
     group = np.zeros(count, dtype=int)
@@ -703,7 +736,9 @@ def make_plan(
     for channel, kind in enumerate(seeds, 1):
         if kind == "map":
             seed = reference
-            log(f"seed {channel}: the map {reference_file}")
+            turned = (f", averaged over its {symmetry_expansion.order} turns"
+                      if symmetry_expansion is not None else "")
+            log(f"seed {channel}: the map {reference_file}{turned}")
         elif kind == "noise":
             seed = noise[channel - 1]
             log(f"seed {channel}: noise")
@@ -765,6 +800,9 @@ def make_plan(
                        for r in rounds],
         },
     }
+    if symmetry_expansion is not None:
+        setup["variables"]["symmetry_expansion"] = symmetry_expansion.record()
+        setup["derived"]["particles_before_expansion"] = expanded_from
     log(f"mra_setup: {len(settings)} iterations of {count:,} particles from "
         f"{particles}, seeds {' '.join(seeds)}, schedule {schedule} ({lowpass_steps} "
         f"steps), {global_rounds} global round(s), mask {mask_note}")

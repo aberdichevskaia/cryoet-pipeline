@@ -52,7 +52,11 @@
 # $EXPORT/${NAME}_classification_report.pdf, TEMPLATE drawn in it as in Dynamo's
 # reports. SHIFT_LIMIT (px of the particles' box, 3 unless given) is how far a
 # particle may move from its box centre in every round, Dynamo's area_search with
-# area_search_modus 1. ANTIALIAS=1, which Dynamo has no counterpart of, low-passes
+# area_search_modus 1. SYMMETRY_EXPANSION=4 (not Dynamo's) reads every particle four
+# times, turned by 0, 90, 180 and 270 deg about the reference's z axis, through the box
+# centre + SYMMETRY_AXIS_OFFSET="OX OY" px if given (scripts/rotational_symmetry.py
+# reports it), for local searches only (docs/symmetry_expansion.md). ANTIALIAS=1,
+# which Dynamo has no counterpart of, low-passes
 # every map to the GLOBAL_ROUNDS' smaller box before shrinking it (Dynamo samples
 # it without), so noise finer than that box holds does not fold into their band;
 # needed from bin4 on, where a 102 px box shrunk to 30 px folded 27 times the noise
@@ -152,7 +156,8 @@ if [[ -n "${SOURCE:-}" || -n "${EXPORT:-}" || -n "${SPLIT:-}" ]]; then
         [[ -n "${SOURCE:-}" ]] || { echo "a lane's MRA (CONFIG) needs SOURCE, the lane's project" >&2; exit 1; }
         for variable in LANE DECOY_LANE SEEDS REFERENCE SCHEDULE FIRST_LOWPASS LAST_LOWPASS \
                 DIAMETER LOWPASS_STEPS MASK_RADIUS MASK_EDGE MASK_FILE GLOBAL_ROUNDS \
-                GLOBAL_STEP GLOBAL_FULL_BOX CONE_STEPS SHIFT_LIMIT ANTIALIAS DATA_FOLDER; do
+                GLOBAL_STEP GLOBAL_FULL_BOX CONE_STEPS SHIFT_LIMIT ANTIALIAS DATA_FOLDER \
+                SYMMETRY_EXPANSION SYMMETRY_AXIS_OFFSET; do
             if [[ -n "${!variable:-}" ]]; then
                 echo "REFUSED: $variable is set, but a lane's MRA takes its settings from" \
                      "[mra] in $CONFIG; unset it" >&2
@@ -265,10 +270,15 @@ if [[ -n "${SOURCE:-}${EXPORT:-}${SPLIT:-}" ]]; then
             DIAMETER:--diameter LOWPASS_STEPS:--lowpass-steps MASK_RADIUS:--mask-radius \
             MASK_EDGE:--mask-edge MASK_FILE:--mask-file REFERENCE:--reference \
             GLOBAL_ROUNDS:--global-rounds GLOBAL_STEP:--global-step CONE_STEPS:--cone-steps \
-            SHIFT_LIMIT:--shift-limit DATA_FOLDER:--data-folder; do
+            SHIFT_LIMIT:--shift-limit DATA_FOLDER:--data-folder \
+            SYMMETRY_EXPANSION:--symmetry-expansion; do
         variable=${pair%%:*}
         if [[ -n "${!variable:-}" ]]; then from+=("${pair#*:}" "${!variable}"); fi
     done
+    if [[ -n "${SYMMETRY_AXIS_OFFSET:-}" ]]; then
+        read -r -a offset <<< "$SYMMETRY_AXIS_OFFSET"
+        from+=(--symmetry-axis-offset "${offset[@]}")
+    fi
     case "${GLOBAL_FULL_BOX:-}" in
         "" | 0 | false) ;;
         *) from+=(--global-full-box) ;;
