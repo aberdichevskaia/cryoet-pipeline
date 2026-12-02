@@ -224,10 +224,11 @@ defaults, `example.toml`). "Unset" means the key is left out of the config.
 | `[pick] use_segmentation_mask, segmentation_mask_dilation_px` | person | question 4 |
 | `[extract] box_size_px` | rule | required in every lane: an even number near 2 × diameter / tomogram pixel, by the lab's rule |
 | `[extract] pad_edges` | rule | unset: the code's default |
-| `[mra] name` | rule, person | unset: `<variant>-<one letter per seed>`, such as `bin8-ssn`, or `<from_run>-c<classes>-<letters>`. Set it for a second MRA of other settings |
+| `[mra] name` | rule, person | unset: `<variant>-<one letter per seed>`, such as `bin8-ssn`, or `<from_run>-c<classes>-<letters>`, with `-x<N>` after either for a symmetry expansion. Set it for a second MRA of other settings |
 | `[mra] seeds, subset_particles, reference, schedule, first_lowpass_nyquist, last_lowpass_nyquist, first_lowpass_angstrom, last_lowpass_angstrom, lowpass_steps, diameter_angstrom, global_rounds, global_step_deg, global_full_box, cone_steps, antialias, shift_limit_px, mask_radius_px, mask_edge_px, mask_file` | rule | unset: the lab's rules, as [mra_in_lanes.md](../mra_in_lanes.md) lists them. Only what the person asks to change, with the reason |
 | `[mra] decoy_label` | person | unset; only for decoys the person has made, such as the `null-decoys` recipe's |
 | `[mra] from_run, from_classes, from_iteration, start_poses` | person | unset; only to run the classes of an earlier run again, in a copy of the lane submitted with `--from-stage mra` |
+| `[mra] symmetry_expansion, symmetry_axis_offset_px` | person | unset; only when the person asks for symmetry expansion, in a local run of one class with `global_rounds = 0` ([symmetry_expansion.md](../symmetry_expansion.md)). The axis offset only from the person's measurement with `scripts/rotational_symmetry.py` |
 | `[executables] motioncor3, pytom_create_template, pytom_create_mask, pytom_match_template, pytom_extract_candidates` | site | the environment variables of the closest lane at the same site |
 | `[executables] ctffind` | site | as the closest lane at the same site names it |
 | `[executables] aretomo` | site | only with `[fine_align] backend = "aretomo"`: as the closest lane at the same site names it, else AreTomo2 on PATH |

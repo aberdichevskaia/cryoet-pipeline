@@ -208,3 +208,17 @@ def test_a_class_of_an_earlier_run_is_run_again_alone(lane, capsys):
     os.rename(first / "ite_0002", first / "ite_0002.away")
     code, out, err = _run(capsys, lane, "--from-stage", "mra", "--dry-run")
     assert "iteration 2 has not finished" in err
+
+
+def test_every_variable_the_job_refuses_with_a_config_is_kept_out_of_a_lane_mra():
+    """mra_port_run.sbatch refuses a setup variable beside CONFIG, after the queue wait;
+    submit_lanes.py keeps every one of them out of a lane's MRA job's environment."""
+    import re
+
+    text = (ROOT / "scripts" / "mra_port_run.sbatch").read_text()
+    # The loop under CONFIG, the one that names the setup's variables.
+    (loop,) = [found for found in re.findall(r"for variable in (.*?); do", text, re.S)
+               if "DECOY_LANE" in found]
+    refused = set(loop.replace("\\", " ").split())
+    assert {"SHIFT_LIMIT", "SYMMETRY_EXPANSION", "SYMMETRY_AXIS_OFFSET"} <= refused
+    assert refused <= set(submit_lanes.MRA_VARIABLES)

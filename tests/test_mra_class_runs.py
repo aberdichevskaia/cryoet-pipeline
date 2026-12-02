@@ -175,3 +175,32 @@ def test_the_job_runs_a_lanes_mra_as_the_same_numbers_by_hand_would(tmp_path):
     assert (selection["run"], selection["iteration"], selection["classes"]) == (
         "bin8-sn", 1, [chosen_class])
     assert record["setup"]["variables"]["particles"]["from_run"] == "bin8-sn"
+
+
+def test_a_lane_refines_one_class_locally_symmetry_expanded(tmp_path):
+    """docs/symmetry_expansion.md, "In a lane": a class of a lane's run, refined against
+    its own average with every particle read four times, through mra_port_run.py --config."""
+    project = _project(tmp_path)
+    first = _lane(tmp_path / "lane.toml", project, 'seeds = ["subset", "noise"]\n'
+                  "subset_particles = 3\nmask_radius_px = 3")
+    assert _job(first, project, "bin8-sn").returncode == 0
+    chosen_class = _fullest_class(project / "mra" / "bin8-sn", 1)
+    average = project / "mra" / "bin8-sn" / "ite_0001" / f"average_{chosen_class}.mrc"
+    assert average.is_file()
+    # 400 A keeps the angular steps small enough for the copies in this 12 px box.
+    local = _lane(tmp_path / "local.toml", project,
+                  f'from_run = "bin8-sn"\nfrom_classes = [{chosen_class}]\n'
+                  f'seeds = ["map"]\nreference = "{average}"\nglobal_rounds = 0\n'
+                  "mask_radius_px = 3\ndiameter_angstrom = 400.0\nsymmetry_expansion = 4")
+    name = f"bin8-sn-c{chosen_class}-m-x4"
+    done = _job(local, project, name)
+    assert done.returncode == 0, done.stderr
+    assert "each particle 4 times" in done.stdout
+    run = project / "mra" / name
+    record = json.loads((run / "plan.json").read_text())
+    assert record["setup"]["variables"]["symmetry_expansion"] == {"order": 4,
+                                                                  "axis_offset_px": [0.0, 0.0]}
+    members = record["setup"]["derived"]["particles_before_expansion"]
+    assert record["setup"]["derived"]["particles"] == 4 * members
+    assert record["setup"]["request"]["resolved"]["symmetry_expansion"] == 4
+    assert completed(node_folder(run, 1)) is not None
