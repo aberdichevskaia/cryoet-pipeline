@@ -120,7 +120,7 @@ import time
 import tomllib
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -169,10 +169,17 @@ CLIENT_VARIABLES = (
     *ASSISTANT_MARKERS, "CRYOET_ASSISTANT_MODEL", "ANTHROPIC_MODEL", "CLAUDE_CODE_SESSION_ID",
 )
 # What a job's log says it works on, in the header lane.sbatch writes and the
-# recipes copy: "project P ..." with "series A B", or "series A B in P".
+# recipes copy: "project P ..." with "series A B", or "series A B in P"; and in
+# the one mra_port_run.sbatch writes for a lane's MRA, "lane C, its [mra];
+# project P, series A B". Without that last one a lane's MRA job was known only by
+# its name, and on cryoem.se on 3 December 2026 ryr1-tutorial-2-mra was taken for
+# a job of outputs/ryr1-tutorial.
 _HEADER_PROJECT = re.compile(r"^project\s+(?P<project>[^\s,]+)")
 _HEADER_SERIES_IN = re.compile(r"^series\s+(?P<series>.+?)\s+in\s+(?P<project>\S+)\s*$")
 _HEADER_SERIES = re.compile(r"^series\s+(?P<series>.+?)\s*$")
+_HEADER_MRA_LANE = re.compile(
+    r"^lane\s+\S+, its \[mra\]; project (?P<project>[^\s,]+), series (?P<series>.+?)\s*$"
+)
 # The job number sbatch --test-only names: Slurm draws one for every test
 # (628553 to 628555 on cryoem.se, 24 November 2026), but no job holds it.
 _TEST_JOB = re.compile(r"^(?:sbatch: )?Job \d+ ")
@@ -1139,6 +1146,8 @@ class Submission:
     # sbatch --test-only said of each stage.
     found_by_init: tuple[str, ...] = ()
     slurm_said: tuple[str, ...] = ()
+    # The jobs on its series it need not wait for, and why (busy's `beside`).
+    beside: list[str] = field(default_factory=list)
 
 
 def plan_record(
@@ -1262,20 +1271,24 @@ def write_journal(project: str, row: dict[str, Any]) -> Path:
 
 
 def queued_jobs() -> list[dict[str, str]] | None:
-    """This user's jobs that Slurm still holds, waiting or running; None where
-    there is no squeue to ask. A squeue that fails raises."""
+    """This user's jobs that Slurm still holds, waiting or running, with the folder
+    each was submitted from (its "workdir"); None where there is no squeue to ask.
+    A squeue that fails raises."""
     try:
         result = subprocess.run(
-            ["squeue", "-h", "-u", getpass.getuser(), "-o", "%i|%j|%T"],
+            ["squeue", "-h", "-u", getpass.getuser(), "-o", "%i|%j|%T|%Z"],
             check=True, capture_output=True, text=True,
         )
     except FileNotFoundError:
         return None
     jobs = []
     for line in result.stdout.splitlines():
-        parts = line.strip().split("|")
-        if len(parts) == 3:
-            jobs.append(dict(zip(("id", "name", "state"), parts, strict=True)))
+        parts = line.strip().split("|", 3)
+        if len(parts) >= 3:
+            job = dict(zip(("id", "name", "state"), parts[:3], strict=True))
+            if len(parts) == 4 and parts[3] not in ("", "(null)"):
+                job["workdir"] = parts[3]
+            jobs.append(job)
     return jobs
 
 
@@ -1312,6 +1325,9 @@ def log_header(root: Path, job_id: str) -> dict[str, Any] | None:
                         header.setdefault("project", match["project"])
                     elif match := _HEADER_SERIES.match(line):
                         header.setdefault("series", match["series"].split())
+                    elif match := _HEADER_MRA_LANE.match(line):
+                        header.setdefault("series", match["series"].split())
+                        header.setdefault("project", match["project"])
                     if "project" in header and "series" in header:
                         break
         except OSError:
@@ -1343,15 +1359,164 @@ def journal_mra_runs(rows: list[dict[str, Any]]) -> dict[str, str]:
     return found
 
 
+def journal_jobs(rows: list[dict[str, Any]]) -> dict[str, tuple[dict[str, Any], str]]:
+    """The submission entry and the stage of every job the journal says was
+    submitted, by job ID."""
+    entries = {row.get("id"): row for row in rows if row.get("event") == "submit"}
+    found: dict[str, tuple[dict[str, Any], str]] = {}
+    for row in rows:
+        if row.get("event") not in ("submitted", "submit-failed"):
+            continue
+        entry = entries.get(row.get("id"))
+        if entry is None:
+            continue
+        for stage, job in (row.get("jobs") or {}).items():
+            found[str(job)] = (entry, str(stage))
+    return found
+
+
+def _chain(cfg: dict[str, Any], project: str, series: Sequence[str]) -> list[Any] | None:
+    """A lane's steps as its jobs render them, or None when its config cannot say."""
+    try:
+        return run_series.build_steps(cfg, Path(project), series[0] if series else "TS_X")
+    except (SystemExit, Exception):  # a config this code refuses, or no config at all
+        return None
+
+
+def labels_written(
+    cfg: dict[str, Any], project: str, series: Sequence[str], slices: Sequence[tuple[str, str]]
+) -> frozenset[str] | None:
+    """The labels the steps of these (from, until) slices of a lane's chain write
+    under. None when one of them carries no label, a step every lane of the
+    project shares (motion correction, the coarse alignment, and the alignment and
+    CTF fit of a lane that does not align on its own), when a slice runs the MRA,
+    or when the config cannot say."""
+    steps = _chain(cfg, project, series)
+    if steps is None or not slices:
+        return None
+    found: set[str] = set()
+    for start, end in slices:
+        if run_series.MRA_STEP in (start, end):
+            return None
+        try:
+            sliced = run_series.slice_steps(steps, start, end)
+        except (SystemExit, Exception):
+            return None
+        for _, command in sliced:
+            label = run_series.step_label(command)
+            if label is None:
+                return None
+            found.add(label)
+    return frozenset(found) if found else None
+
+
+def particles_lineage(
+    cfg: dict[str, Any], project: str, series: Sequence[str]
+) -> frozenset[str] | None:
+    """The labels a lane's MRA reads its particles under or that they descend
+    from: the particles' own ([lane] variant) and every other label the lane's
+    steps carry, its alignment_variant among them. What else they descend from is
+    shared, unlabelled. None when the MRA reads decoys too, which another lane
+    made, or when the config cannot say."""
+    label = (cfg.get("lane") or {}).get("variant")
+    if not isinstance(label, str) or (cfg.get("mra") or {}).get("decoy_label") is not None:
+        return None
+    steps = _chain(cfg, project, series)
+    if steps is None:
+        return None
+    return frozenset({label} | {
+        one for _, command in steps if (one := run_series.step_label(command)) is not None
+    })
+
+
+def _submitted_config(entry: dict[str, Any], root: Path, pinned: bool) -> dict[str, Any] | None:
+    """The config a journaled submission was made with, as its jobs read it. An
+    MRA job is pinned to it (CONFIG_SHA256); a job of steps reads its config when
+    it starts, so for one of those it counts only while the file is unchanged."""
+    text = entry.get("config_text")
+    if not isinstance(text, str):
+        return None
+    if not pinned:
+        try:
+            if (root / str(entry.get("config", ""))).read_text() != text:
+                return None
+        except OSError:
+            return None
+    try:
+        return tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return None
+
+
+def _labels_apart(
+    entry: dict[str, Any], stage: str, root: Path, mra: bool,
+) -> frozenset[str] | None:
+    """For a job of this project's journal: an MRA job's particles_lineage, or the
+    labels_written of a job of steps; None when the journal cannot say."""
+    plan = entry.get("plan") or {}
+    cfg = _submitted_config(entry, root, pinned=mra)
+    project, series = plan.get("project"), plan.get("series") or []
+    if cfg is None or not isinstance(project, str):
+        return None
+    if mra:
+        return particles_lineage(cfg, project, series)
+    slices = [(one.get("from"), one.get("until")) for one in plan.get("stages") or []
+              if isinstance(one, dict) and one.get("name") == stage]
+    if len(slices) != 1 or not all(isinstance(end, str) for end in slices[0]):
+        return None
+    return labels_written(cfg, project, series, slices)
+
+
+def _another_clone(job: dict[str, str], root: Path) -> bool:
+    """Whether Slurm says the job was submitted from a folder other than this
+    clone. A lane's job and an MRA job are submitted from their clone's root, and
+    their projects are paths in it; unknown counts as this clone."""
+    workdir = job.get("workdir")
+    if not workdir:
+        return False
+    try:
+        return not Path(workdir).samefile(root)
+    except OSError:
+        return False
+
+
+def named_for(project: str, name: str, root: Path = ROOT) -> bool:
+    """Whether a job's name is one this project's jobs carry, the project folder's
+    name and a stage's. Not when a project beside it, whose folder's name begins
+    with this one's, carries the name too: ryr1-tutorial-2-mra is a job of
+    outputs/ryr1-tutorial-2, not of outputs/ryr1-tutorial."""
+    own = Path(project).name
+    if not name.startswith(f"{own}-"):
+        return False
+    try:
+        beside = [
+            path.name for path in (root / project).parent.iterdir()
+            if path.name.startswith(f"{own}-") and path.is_dir()
+            and ((path / JOURNAL).is_file() or (path / "artifacts.json").is_file())
+        ]
+    except OSError:
+        return True
+    return not any(name.startswith(f"{other}-") for other in beside)
+
+
 def busy(
     cfg: dict[str, Any], lane: Plan, jobs: list[dict[str, str]], root: Path = ROOT,
     submitting: str = "this lane", reading: str | None = None,
+    writes: frozenset[str] | None = None, beside: list[str] | None = None,
 ) -> list[str]:
     """Problems: jobs of this project, still queued or running, on series this
     lane (or a recipe, scripts/submit_recipe.py) would run.
 
     `reading` is the MRA run of a submission that only runs the MRA, which reads
     its series: an MRA job of another run reads them too, and is no problem for it.
+
+    `writes` holds the labels every step of a submission writes under
+    (labels_written), when none of them is a step the project's lanes share. Those
+    steps change nothing of an MRA job whose particles neither carry these labels
+    nor descend from them (particles_lineage): a branch beside the MRA of another.
+    Such a job is no problem for them, and the other way round, a job of such
+    steps is none for an MRA-only submission. `beside`, when given, gets a line
+    for each job let by on these grounds.
     """
 
     series = lane.series
@@ -1361,24 +1526,51 @@ def busy(
     rows = read_journal(lane.project)
     journaled = journal_series(rows)
     readers = journal_mra_runs(rows)
+    submissions = journal_jobs(rows)
+    lineage = None
+    if reading is not None:
+        lineage = particles_lineage(cfg, lane.project, series)
     found = []
     for job in jobs:
         # squeue names an array job's tasks "<id>_<task>", and sbatch printed "<id>".
         theirs = journaled.get(job["id"], journaled.get(job["id"].split("_", 1)[0]))
         their_run = readers.get(job["id"], readers.get(job["id"].split("_", 1)[0]))
+        submitted = submissions.get(job["id"], submissions.get(job["id"].split("_", 1)[0]))
         if reading is not None and their_run is not None and their_run != reading:
             continue
+        what = f"job {job['id']} ({job['name']}, {job['state'].lower()})"
+        if submitted is not None and their_run is not None and writes is not None:
+            read = _labels_apart(*submitted, root, mra=True)
+            if read is not None and not read & writes:
+                if beside is not None:
+                    beside.append(
+                        f"{what}, the MRA run {their_run}: its particles carry or descend "
+                        f"from {', '.join(sorted(read))}, and these steps write only under "
+                        f"{', '.join(sorted(writes))}"
+                    )
+                continue
+        if submitted is not None and their_run is None and lineage is not None:
+            written = _labels_apart(*submitted, root, mra=False)
+            if written is not None and not written & lineage:
+                if beside is not None:
+                    beside.append(
+                        f"{what}: it writes only under {', '.join(sorted(written))}, and "
+                        f"the particles {submitting} reads carry or descend from "
+                        f"{', '.join(sorted(lineage))}"
+                    )
+                continue
         if theirs is None:
             header = log_header(root, job["id"])
             if header is not None and "project" in header:
                 if (root / header["project"]).resolve() != project:
                     continue
                 theirs = header.get("series", [])
-            elif job["name"].startswith(f"{Path(lane.project).name}-"):
+            elif header is None and _another_clone(job, root):
+                continue  # its log, and its project, are in the clone it came from
+            elif named_for(lane.project, job["name"], root):
                 theirs = []
             else:
                 continue
-        what = f"job {job['id']} ({job['name']}, {job['state'].lower()})"
         if not theirs:
             found.append(
                 f"{what} is this project's, and nothing on record says which series it "
@@ -1416,9 +1608,13 @@ def busy(
 def queue_problems(
     targets: list[tuple[dict[str, Any], Plan]], submitting: str = "this lane",
     reading: list[str | None] | None = None,
+    writes: list[frozenset[str] | None] | None = None,
+    beside: list[list[str]] | None = None,
 ) -> list[list[str]]:
     """Per lane, the jobs already queued or running on its series, as problems.
-    `reading` holds, per lane, the MRA run of a submission that only runs the MRA."""
+    `reading` holds, per lane, the MRA run of a submission that only runs the MRA;
+    `writes`, the labels its steps write under, and `beside` gets, per lane, the
+    jobs these let by (busy)."""
     try:
         jobs = queued_jobs()
     except subprocess.CalledProcessError as error:
@@ -1430,9 +1626,12 @@ def queue_problems(
     if jobs is None:
         print("not checked whether the series are free: no squeue here", file=sys.stderr)
     reading = reading or [None] * len(targets)
+    writes = writes or [None] * len(targets)
+    beside = beside if beside is not None else [[] for _ in targets]
     return [
-        busy(cfg, lane, jobs or [], submitting=submitting, reading=run)
-        for (cfg, lane), run in zip(targets, reading, strict=True)
+        busy(cfg, lane, jobs or [], submitting=submitting, reading=run, writes=labels,
+             beside=notes)
+        for (cfg, lane), run, labels, notes in zip(targets, reading, writes, beside, strict=True)
     ]
 
 
@@ -1688,7 +1887,18 @@ def main(argv: list[str] | None = None) -> int:
         _repo_relative(one.lane.mra.run(ROOT)) if mra_alone(one.stages) else None
         for one in lanes
     ]
-    for one, taken in zip(lanes, queue_problems(targets, reading=reading), strict=True):
+    # Nor need steps that all write under labels of their own wait for an MRA job
+    # whose particles carry none of them, nor descend from them (busy).
+    writes = [
+        None if mra_alone(one.stages) else labels_written(
+            one.cfg, one.lane.project, one.lane.series or project_series(one.lane.project),
+            [(stage.start, stage.end) for stage in one.stages],
+        )
+        for one in lanes
+    ]
+    taken_by = queue_problems(targets, reading=reading, writes=writes,
+                              beside=[one.beside for one in lanes])
+    for one, taken in zip(lanes, taken_by, strict=True):
         one.problems += taken
 
     found = [f"{one.lane.config}: {problem}" for one in lanes for problem in one.problems]
@@ -1794,6 +2004,11 @@ def main(argv: list[str] | None = None) -> int:
                 )
             return 1
         print("  " + " -> ".join(f"{name} {job}" for name, job in jobs.items()))
+        if one.beside:
+            print("  not waiting for these jobs, which neither read what it writes nor write "
+                  "what it reads:")
+            for line in one.beside:
+                print(f"    {line}")
         against = set_against_rules(cfg)
         if against:
             print("  set where the lab's rules leave the key unset "

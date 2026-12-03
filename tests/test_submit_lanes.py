@@ -389,6 +389,182 @@ def test_an_mra_run_beside_an_mra_job_of_another_run_is_no_problem(lane, tmp_pat
     assert "whose particles" in writing
 
 
+def test_a_job_of_another_project_or_another_clone_is_not_this_projects(lane, tmp_path):
+    """On cryoem.se on 3 December 2026 job ryr1-tutorial-2-mra, the MRA of
+    outputs/ryr1-tutorial-2, was taken for a job of outputs/ryr1-tutorial: the log of
+    a lane's MRA names its project in a line nothing read, and the job's name begins
+    with the other project folder's name."""
+    plan = submit_lanes.plan(tomllib.loads(lane.read_text()), lane)
+    project = tmp_path / "project"
+    project.mkdir()
+    other = tmp_path / "project-2"
+    other.mkdir()
+    (other / submit_lanes.JOURNAL).write_text("")
+    # The header line as mra_port_run.sbatch writes it for a lane's MRA.
+    (echo,) = [line for line in (ROOT / "scripts" / "mra_port_run.sbatch").read_text().splitlines()
+               if "its [mra]" in line]
+    template = echo.strip().removeprefix('echo "').removesuffix('"')
+    def mra_log(source: Path, series: str) -> str:
+        line = (template.replace("$CONFIG", "lane.toml").replace("$SOURCE", str(source))
+                .replace("$SERIES", series))
+        return f"lock        a.lock, held by this job to its end\nnode        gpu54\n{line}\n"
+    (tmp_path / "slurm-project-2-mra-8001.log").write_text(mra_log(other, "TS_A TS_B"))
+    (tmp_path / "slurm-project-mra-8002.log").write_text(mra_log(project, "TS_A"))
+    clone = tmp_path / "clone-2"
+    clone.mkdir()
+    queued = [
+        ("8001", "project-2-mra", None),          # its log names project-2
+        ("8002", "project-mra", None),            # its log names this project
+        ("8003", "project-2-gpu", None),          # no log yet; project-2 has its name
+        ("8004", "project-gpu", str(clone)),      # no log here; sent from another clone
+        ("8005", "project-gpu", str(tmp_path)),   # no log yet; sent from this clone
+        ("8006", "project-gpu", None),            # no log yet; Slurm said not where from
+    ]
+    jobs = [{"id": id, "name": name, "state": "PENDING", **({"workdir": where} if where else {})}
+            for id, name, where in queued]
+
+    found = submit_lanes.busy({}, plan, jobs, root=tmp_path)
+    assert [problem.split(" (")[0] for problem in found] == ["job 8002", "job 8005", "job 8006"]
+    assert "works on TS_A," in found[0]
+
+    # Without a project beside it to have the name, one that begins with this
+    # project's counts as this project's.
+    (other / submit_lanes.JOURNAL).unlink()
+    found = submit_lanes.busy({}, plan, jobs, root=tmp_path)
+    assert "job 8003" in [problem.split(" (")[0] for problem in found]
+
+
+def test_squeue_says_where_each_job_was_submitted_from(lane, monkeypatch):
+    monkeypatch.setenv("SQUEUE_LINES", "1|a-cpu|RUNNING|/x/clone\n2|a-gpu|PENDING|(null)\n"
+                                       "3|a-mra|PENDING")
+    assert submit_lanes.queued_jobs() == [
+        {"id": "1", "name": "a-cpu", "state": "RUNNING", "workdir": "/x/clone"},
+        {"id": "2", "name": "a-gpu", "state": "PENDING"},
+        {"id": "3", "name": "a-mra", "state": "PENDING"},
+    ]
+
+
+def _course_lane(name: str, project: Path) -> tuple[Path, dict, submit_lanes.Plan]:
+    """A Stockholm tutorial lane, moved onto a project in tmp_path."""
+    text = (ROOT / "docs" / "tutorials" / "ryr1" / name).read_text()
+    text, count = re.subn(r'^project = ".*"$', f'project = "{project}"', text, count=1,
+                          flags=re.MULTILINE)
+    assert count == 1
+    path = project.parent / name
+    path.write_text(text)
+    cfg = tomllib.loads(text)
+    return path, cfg, submit_lanes.plan(cfg, path)
+
+
+def _journaled(path: Path, cfg: dict, stage: str, start: str, until: str, job: str,
+               mra: str | None = None) -> list[dict]:
+    """The journal entries of one job of a lane submitted with the file as it is."""
+    plan = {"project": cfg["run"]["project"], "series": cfg["run"]["series"],
+            "stages": [{"name": stage, "from": start, "until": until,
+                        **({"kind": "mra"} if mra else {})}]}
+    if mra:
+        plan["mra"] = {"run": mra, "label": cfg["lane"]["variant"]}
+    return [
+        {"event": "submit", "id": f"s{job}", "config": str(path), "config_text": path.read_text(),
+         "plan": plan},
+        {"event": "submitted", "id": f"s{job}", "jobs": {stage: job}, "series": plan["series"]},
+    ]
+
+
+def test_a_branch_and_the_mra_of_another_branch_need_not_wait_for_each_other(tmp_path):
+    """Steps that all write under labels of their own change nothing an MRA job
+    reads whose particles neither carry those labels nor descend from them: on
+    3 December 2026 the course's AreTomo2 branch of 161 waited for the MRA of the
+    bead-aligned lane, although nothing it writes is read there."""
+    project = tmp_path / "project"
+    project.mkdir()
+    main, main_cfg, main_plan = _course_lane("ryr1-tutorial-stockholm.toml", project)
+    branch, branch_cfg, branch_plan = _course_lane("ryr1-tutorial-stockholm-161-aretomo.toml",
+                                                   project)
+    run = f"{project}/mra/bin8-ssn-g17"
+    journal = [
+        *_journaled(main, main_cfg, "mra", "mra", "mra", "9001", mra=run),
+        *_journaled(branch, branch_cfg, "cpu-aretomo", "build-ctf-stack",
+                    "reconstruct-tomogram", "9002"),
+        *_journaled(main, main_cfg, "gpu", "segment-tomogram", "extract-particles", "9003"),
+        *_journaled(branch, branch_cfg, "mra", "mra", "mra", "9004", mra=f"{project}/mra/b"),
+    ]
+    (project / submit_lanes.JOURNAL).write_text("".join(json.dumps(row) + "\n" for row in journal))
+    def job(id: str, name: str) -> list[dict]:
+        return [{"id": id, "name": name, "state": "RUNNING"}]
+    def written(cfg: dict, start: str, until: str) -> frozenset[str] | None:
+        return submit_lanes.labels_written(cfg, str(project), ["161"], [(start, until)])
+
+    # The branch from its own alignment to its tomogram, beside the lane's MRA.
+    own = written(branch_cfg, "fine-align-tilt-series", "reconstruct-tomogram")
+    assert own == {"aretomo", "bin8-aretomo"}
+    beside: list[str] = []
+    assert submit_lanes.busy(branch_cfg, branch_plan, job("9001", "project-mra"),
+                             root=tmp_path, writes=own, beside=beside) == []
+    assert beside == [
+        f"job 9001 (project-mra, running), the MRA run {run}: its particles carry or descend "
+        "from bin8, and these steps write only under aretomo, bin8-aretomo"
+    ]
+    # Steps every lane shares, the branch's motion correction among them, wait.
+    assert written(branch_cfg, "prepare-tilt-series", "fine-align-tilt-series") is None
+    (shared,) = submit_lanes.busy(branch_cfg, branch_plan, job("9001", "project-mra"),
+                                  root=tmp_path, writes=None)
+    assert "would run steps on them" in shared
+    # So do the lane's own steps under the particles' label, and the branch's
+    # alignment beside the branch's MRA, whose particles descend from it.
+    assert written(main_cfg, "segment-tomogram", "extract-particles") == {"bin8"}
+    assert submit_lanes.busy(main_cfg, main_plan, job("9001", "project-mra"), root=tmp_path,
+                             writes=frozenset({"bin8"}))
+    assert submit_lanes.busy(branch_cfg, branch_plan, job("9004", "project-mra"),
+                             root=tmp_path, writes=frozenset({"aretomo"}))
+
+    # The other way round: the lane's MRA beside the branch's steps, while the
+    # branch's file is as it was submitted, since its job reads it when it starts.
+    reading = f"{project}/mra/bin8-ssn-c1"
+    beside = []
+    assert submit_lanes.busy(main_cfg, main_plan, job("9002", "project-cpu-aretomo"),
+                             root=tmp_path, reading=reading, beside=beside) == []
+    assert beside == [
+        "job 9002 (project-cpu-aretomo, running): it writes only under aretomo, bin8-aretomo, "
+        "and the particles this lane reads carry or descend from bin8"
+    ]
+    (gpu,) = submit_lanes.busy(main_cfg, main_plan, job("9003", "project-gpu"), root=tmp_path,
+                               reading=reading)
+    assert "whose particles this lane reads" in gpu
+    branch.write_text(branch.read_text() + "\n# changed after it was submitted\n")
+    (changed,) = submit_lanes.busy(main_cfg, main_plan, job("9002", "project-cpu-aretomo"),
+                                   root=tmp_path, reading=reading)
+    assert "whose particles this lane reads" in changed
+
+    # Decoys come from another lane, whose labels the config does not say.
+    assert submit_lanes.particles_lineage(
+        {**main_cfg, "mra": {"decoy_label": "decoys"}}, str(project), ["161"]) is None
+
+
+def test_a_dry_run_names_the_jobs_it_need_not_wait_for(lane, capsys, monkeypatch):
+    project = lane.parent / "project"
+    project.mkdir()
+    text, count = re.subn(r'^variant = "bin8"', 'variant = "bin8-b"\nalignment_variant = "b"',
+                          lane.read_text(), count=1, flags=re.MULTILINE)
+    assert count == 1
+    branch = lane.parent / "branch.toml"
+    branch.write_text(text)
+    run = f"{project}/mra/bin8-a"
+    journal = _journaled(lane, tomllib.loads(lane.read_text()), "mra", "mra", "mra", "9001",
+                         mra=run)
+    (project / submit_lanes.JOURNAL).write_text("".join(json.dumps(row) + "\n" for row in journal))
+    monkeypatch.setenv("SQUEUE_LINES", "9001|project-mra|RUNNING")
+
+    code, out, err = _run(capsys, branch, "--from-stage", "gpu", "--dry-run")
+    assert code == 0 and "would refuse" not in err
+    assert ("  not waiting for these jobs, which neither read what it writes nor write what it "
+            "reads:\n    job 9001 (project-mra, running), the MRA run " + run) in out
+    # Its cpu stage imports the stack again, which every lane of the project shares.
+    code, out, err = _run(capsys, branch, "--dry-run")
+    assert f"would refuse: {branch}: job 9001 (project-mra, running) is the MRA run {run}" in err
+    assert "not waiting for" not in out
+
+
 def test_a_squeue_that_fails_is_a_problem_and_a_missing_one_a_note(
     lane, tmp_path, capsys, monkeypatch
 ):

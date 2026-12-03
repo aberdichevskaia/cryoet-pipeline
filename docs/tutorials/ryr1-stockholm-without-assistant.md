@@ -541,9 +541,13 @@ beads, in the same project. The branch's lane is
 AreTomo2 runs on a GPU and is found through `$ARETOMO`, which `session.sh` of
 step 1 sets.
 
-Submit once the main lane's jobs are done with 161: a series that one of your
-jobs works on is refused to another. The branch starts at its own alignment and
-stops at the tomogram:
+Submit once the main lane's processing jobs are done with 161: a series that
+one of your jobs works on is refused to another. The MRA of step 11 is the
+exception, either way round: the branch writes only under its own labels,
+`aretomo` and `bin8-aretomo`, and the MRA reads particles labelled `bin8`, so
+the dry run lets the one go beside the other and lists the job under `not
+waiting for these jobs`. The branch starts at its own alignment and stops at the
+tomogram:
 
 ```bash
 python3 scripts/submit_lanes.py \
