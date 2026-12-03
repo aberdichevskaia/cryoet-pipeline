@@ -398,9 +398,12 @@ module load aretomo/v2-cu12.5
 export ARETOMO=/fast/AG_Kudryashev/software/AreTomo2-cu12.5/AreTomo2
 ```
 
-Submit once the main lane's jobs are done with 161: a series that one of your
-jobs works on is refused to another. The branch starts at its own alignment and
-stops at the tomogram:
+Submit once the main lane's processing jobs are done with 161: a series that
+one of your jobs works on is refused to another. The MRA is the exception,
+either way round: the branch writes only under its own labels, `aretomo` and
+`bin8-aretomo`, and the MRA reads particles labelled `bin8`, so the dry run lets
+the one go beside the other and lists the job under `not waiting for these
+jobs`. The branch starts at its own alignment and stops at the tomogram:
 
 ```bash
 python3 scripts/submit_lanes.py docs/tutorials/ryr1/ryr1-tutorial-161-aretomo.toml \

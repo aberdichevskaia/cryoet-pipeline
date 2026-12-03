@@ -354,8 +354,10 @@ It writes a copy of the lane that aligns on its own (`[lane]
 alignment_variant`) and starts at the fine alignment, shows it, dry-runs it and
 asks. The tutorial's version is
 [`ryr1/ryr1-tutorial-161-aretomo.toml`](ryr1/ryr1-tutorial-161-aretomo.toml).
-The branch has to wait until the main lane's jobs are done with 161, and the
-MRA until the branch's are.
+The branch has to wait until the main lane's processing jobs are done with 161,
+but not for the MRA, nor the MRA for the branch: the branch writes only under
+its own labels, `aretomo` and `bin8-aretomo`, and the MRA reads particles
+labelled `bin8`.
 
 ## 9. The MRA
 

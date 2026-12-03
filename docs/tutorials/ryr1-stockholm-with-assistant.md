@@ -677,7 +677,9 @@ AreTomo2 measures no sample depth; it shows it, dry-runs it and asks. The
 tutorial's version is
 [`ryr1/ryr1-tutorial-stockholm-161-aretomo.toml`](ryr1/ryr1-tutorial-stockholm-161-aretomo.toml),
 whose comments say how each value was chosen. The branch has to wait until the
-main lane's jobs are done with 161, and the MRA until the branch's are.
+main lane's processing jobs are done with 161, but not for the MRA, nor the MRA
+for the branch: the branch writes only under its own labels, `aretomo` and
+`bin8-aretomo`, and the MRA reads particles labelled `bin8`.
 
 Put the branch report's pages for 161 beside the main report's:
 

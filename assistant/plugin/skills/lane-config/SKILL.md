@@ -36,6 +36,20 @@ If a job is working on a series the request touches:
   that the two share the GPUs, so the new one may queue. The dry run still
   refuses an MRA job of the same run, a run on the classes of a run that has not
   finished, and any job that writes the series' files.
+- Steps that all write under labels of their own, such as a branch from its own
+  alignment on (`[lane] alignment_variant`, submitted from the stage after the
+  shared ones), beside an MRA job whose particles neither carry those labels nor
+  descend from them, may go now, and so may that MRA beside such steps. Neither
+  writes what the other reads. The dry run lists the job under "not waiting for
+  these jobs", with the labels on each side; show that line. It still refuses
+  steps every lane shares (motion correction, the coarse alignment, and the
+  alignment and CTF fit of a lane that does not align on its own), steps under
+  the particles' label or one they descend from, and a job of steps whose config
+  changed after it was submitted.
+- A job of another project is not on these series, even when its name begins
+  with this project's (`ryr1-tutorial-2-mra` beside `outputs/ryr1-tutorial`):
+  the dry run tells them apart by the journal, the job's log, the folder it was
+  submitted from and the project folders beside this one.
 - Anything else:
   - Do not submit now. Name the job: its ID, name, state and series.
   - Say why as what would happen, not only as a rule. Both jobs would write the

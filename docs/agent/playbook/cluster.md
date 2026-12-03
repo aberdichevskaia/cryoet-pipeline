@@ -110,13 +110,25 @@ install again.
 1. A job of the same project, queued or running, works on the same series. Two
    jobs on one series write the same files, and the later registry commit is
    refused.
+2. Before 3 December 2026: a job of another project whose folder's name begins
+   with this one's and a dash. The log of a lane's MRA named its project in a
+   line the check did not read, so the job was known by its name alone, and on
+   cryoem.se `ryr1-tutorial-2-mra` was refused to `outputs/ryr1-tutorial`. The
+   check now reads that line, gives a waiting job's name to the project beside
+   it that carries it, and leaves out a job submitted from another clone.
+
+Not refused: an MRA run beside an MRA job of another run, and, since 3 December
+2026, steps that all write under labels of their own (a branch from its own
+alignment on) beside an MRA job whose particles neither carry those labels nor
+descend from them, either way round. The dry run lists such a job under `not
+waiting for these jobs`.
 
 **What to try:** wait for that job, or cancel it if it should not run. Then run
 the dry run again. `squeue --me` lists your jobs.
 
 **What not to do:** submit around the check, for example with `sbatch` by hand.
 
-**Applies to:** since 28 October 2026.
+**Applies to:** since 28 October 2026; cause 2 until 3 December 2026.
 
 **Source:** read in `scripts/submit_lanes.py`.
 
