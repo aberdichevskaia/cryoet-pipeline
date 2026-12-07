@@ -35,6 +35,21 @@ def test_every_case_folder_is_a_case_eval_cases_describes(case_id):
     assert case.evidence is None or (case.evidence / "case.toml").is_file()
 
 
+def test_e27s_setup_makes_a_run_whose_classes_can_be_drawn(tmp_path, monkeypatch):
+    # setup.sh runs the python3 on PATH, as E17's does: here the tests' own.
+    from cryoet_pipeline.class_visualization import read_chosen_classes
+
+    monkeypatch.setenv("PATH", os.pathsep.join([str(Path(sys.executable).parent),
+                                                os.environ.get("PATH", "")]))
+    run_dir, _ = _sandbox(tmp_path, "E27")
+    project = run_dir / "sandbox" / "outputs" / "ryr1-bin8"
+    chosen = read_chosen_classes(project / "mra" / "bin8-ssn", [2, 3])
+    assert chosen.negate is True
+    assert {part.series for part in chosen.series} == {"039", "096"}
+    assert all(chosen.sizes[channel] > 0 for channel in (2, 3))
+    assert (project / "mra" / "bin8-ssn_classification_report.pdf").is_file()
+
+
 def test_the_constructed_cases_have_folders():
     assert {"E11", "E12", "E13", "E14", "E16", "E17", "E18"} <= set(BUILT)
 

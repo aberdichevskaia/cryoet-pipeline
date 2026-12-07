@@ -24,6 +24,13 @@ The language cases E22–E26 (4 December 2026) hold a `case.toml` only, with
 `setup.sh` if it has one, and the case's own request, follow-up and boxes do the
 rest.
 
+E27 (7 December 2026) keeps its evidence as a program: its `tree/` holds the two
+series' manifests, and its `setup.sh` runs `make_run.py`, in the case's folder,
+which writes the rest in the copy (tomograms, picks, particle stacks, the
+registry and a finished MRA run of two iterations, all of noise) and then the
+run's report, in about half a minute. It needs the pipeline's python first on
+`PATH`, as E17's setup does.
+
 The constructed cases E11–E14 and E16–E18 have folders since 29 October 2026.
 Their files were made up to give the evidence each case describes, and the
 values they need, such as the stand-in paths in `[env]`, only have to be set.
