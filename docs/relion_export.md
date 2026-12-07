@@ -126,8 +126,26 @@ both mark premultiplied. The step's version is 3. On cryoem.se on 26 November
 2026 the same class, exported again into a new folder, ran through in 5.1.1:
 Extract wrote 2D stacks (`rlnTomoSubTomosAre2DStacks` 1 in its particles.star;
 a particle of series 125 is 26 views of 52 x 52 pixels) and Refine3D ran to its
-end, 9 minutes in all on one A5000 (job 628711). Not run yet: 2D stacks of an
-export in 5.0.
+end, 9 minutes in all on one A5000 (job 628711). In RELION 5.0.1 they ran on max
+on 7 December 2026 (next section).
+
+### RELION 5.0.1 on max (7 December 2026)
+
+The first RELION run on max: class 1 of the ribo-mdc MRA run `bin8-g2-60a-sbn`
+(EMPIAR-11538, five series), exported to `outputs/ribo-mdc/relion/bin8-g2-60a-sbn-class1`
+and run by its relion_commands.sh in job 4101023 (`--nodes=1 --ntasks=3
+--cpus-per-task=8 --partition=gpu --gres=gpu:a40:2`), with
+`RELION5_MODULE=openmpi/v5.0.5-xchu` and `RELION5_HOME` set to the group's 5.0.1
+build in the shell it was submitted from. RELION started in the batch job
+(`5.0.1-commit-cad71b`, `CUDA-ACC=single`), and mpirun took its 3 ranks from Slurm on
+one node, each follower on an A40 of its own. Extract wrote 2D stacks
+(`_rlnTomoSubTomosAre2DStacks 1` in its particles.star) for all five tomograms,
+leaving out 6 particles at the edges. Refine3D converged after 11 iterations and
+wrote its final `run_class001.mrc`, `run_model.star` and `run_data.star`; the job
+took 33 min 33 s (sacct). Its resolution, 36.1 A without a mask, stayed at 39.1 A from
+the first iteration, next to the 40 A up to which the halves are joined
+(`--low_resol_join_halves 40`). It is not judged here: the run checks the export and
+RELION on max.
 
 ### The assistant (10 November 2026)
 
@@ -142,7 +160,8 @@ what each series' rows fall back on (no dose, no CTF model, order from z values)
 a missing dose is given with `--dose-per-tilt` before anything is written. The
 client allows the dry run alone; the export asks the person. The guard blocks RELION
 itself (relion_* programs, an export's relion_commands.sh, mpirun, mpiexec): those
-run in a job on the cluster, by the person. Not yet tried in a live session.
+run in a job on the cluster, by the person. Tried in a live session on cryoem.se in
+Stockholm, where it worked.
 
 ## Built: the tilt geometry
 
@@ -343,7 +362,8 @@ alignment solved without one; not decided.
   is refused too); with `--map-by :OVERSUBSCRIBE` both ranks started
   `relion_refine_mpi --version` (5.0.1, CUDA-ACC=single), after which prterun called
   rank 0's exit improper, as RELION exits after `--version` without `MPI_Finalize`.
-  A real Extract and Refine3D has not run there yet. PRTE had also warned that its session directory, with the ranks' shared memory,
+  A real Extract and Refine3D ran there on 7 December 2026, in a batch job with these
+  two variables ([RELION 5.0.1 on max](#relion-501-on-max-7-december-2026)). PRTE had also warned that its session directory, with the ranks' shared memory,
   sat on GPFS (TMPDIR on /fast). relion_commands.sh now stops when the job has fewer
   Slurm tasks than MPI ranks, and puts that directory in /dev/shm unless
   `RELION5_MPI_TMPDIR` names another.

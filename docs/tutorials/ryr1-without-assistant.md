@@ -625,9 +625,10 @@ sbatch --nodes=1 --ntasks=3 --cpus-per-task=8 --time=1-00:00:00 \
 missing, if it does not. The job's log, `slurm-<job id>.out`, is written in the
 export's folder.
 
-> **Status, 10 November 2026.** The export is new. A RyR1 class was exported on
-> max that day; RELION's Extract and Refine3D have not run on max yet. Tell
-> Anna what happens.
+> **Status, 7 December 2026.** RELION's Extract and Refine3D ran on max with
+> these settings, on a ribosome class of another project: job 4101023, 34
+> minutes on two A40s, Refine3D to its end. A RyR1 class has not gone through
+> RELION on max yet. Tell Anna what happens.
 
 ## Where to go next
 
