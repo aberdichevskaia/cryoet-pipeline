@@ -89,6 +89,9 @@ particles are known by their table, not by their voxels.
   (`scripts/export_relion.py`, [relion_export.md](relion_export.md)).
 - Dynamo's layout, for a lane's particle stacks (`scripts/export_dynamo.py`).
 - Picks over the tomogram for ChimeraX and 3dmod (`visualize-picks`).
+- Classes of an MRA run over their tomograms, for ChimeraX and 3dmod
+  (`visualize-classes`): each particle at the iteration's position and pose, drawn
+  as its class average. Its model is refused by `import-picks --derived-from`.
 - IMOD's own files at every IMOD step: `.xf`, `.tlt`, `.defocus`, and the `.rec`
   as `tilt` wrote it.
 - Maps as MRC, and the PDF reports.

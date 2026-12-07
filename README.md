@@ -275,6 +275,21 @@ anyway, especially for alignment and CTF. `visualize-picks` writes each tomogram
 with its picks overlaid, for ChimeraX (`.cxc`) and 3dmod (`.mrc` + `.mod`). Open
 one or two before you go on.
 
+After an MRA run, `visualize-classes` does the same for one or more of its classes:
+each particle where the run put it, drawn in ChimeraX as its class average at the
+pose the run found, in a colour per class, and in 3dmod as one model with an object
+per class. Run it in a job, not on a login node: it writes each tomogram again as
+an MRC.
+
+```bash
+cryoet visualize-classes --run outputs/<project>/mra/<NAME> --class 1 --class 3
+```
+
+It writes `outputs/<project>/classes_view/<NAME>-ite<N>-class1+3/<series>/`, a
+folder per tomogram the classes have particles in (`--series` for fewer), from the
+run's last finished iteration unless `--iteration` names another. Decoys are left
+out.
+
 For an overview of the whole project, write the report: one PDF with a table of
 all tilt-series and each step's verdict, the score curves of all tomograms side
 by side, then, per tilt-series, the tilt alignment (residual and beads or
