@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sys
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -15,9 +16,10 @@ sys.path.insert(0, str(ROOT / "tests"))
 sys.path.insert(0, str(ROOT / "scripts"))
 import compare_filter_classes as script  # noqa: E402
 from test_class_visualization import SETUP, _classes, _project  # noqa: E402
-from test_classification_report import SECOND, TAGS, make_project, write_table  # noqa: E402
+from test_classification_report import SECOND, TAGS, make_project, row, write_table  # noqa: E402
 from test_mra_from_registry import QUIET, SERIES, _short  # noqa: E402
 
+from cryoet_pipeline.backends.dynamo_search import native_to_dynamo  # noqa: E402
 from cryoet_pipeline.mra_runs import PARTICLES, node_folder, run_plan  # noqa: E402
 from cryoet_pipeline.mra_setup import plan_from_registry  # noqa: E402
 from cryoet_pipeline.particle_tables import read_particle_table  # noqa: E402
@@ -45,10 +47,10 @@ def _write_table(project: Path, series: str, picks: list[tuple[np.ndarray, str]]
     extra = [(np.array([500.0, 500.0, 50.0]), script.KEPT),
              (np.array([520.0, 480.0, 60.0]), script.DROPPED)]
     lines = [HEADER]
-    for row, (position, status) in enumerate([*extra, *reversed(picks)]):
+    for number, (position, status) in enumerate([*extra, *reversed(picks)]):
         kept, angle, distance = WRITTEN[status]
         x, y, z = position
-        lines.append(f"{row}\t{x:.2f}\t{y:.2f}\t{z:.2f}\t{0.2 - 0.001 * row:.6f}\t"
+        lines.append(f"{number}\t{x:.2f}\t{y:.2f}\t{z:.2f}\t{0.2 - 0.001 * number:.6f}\t"
                      f"{distance:.1f}\t{180 - angle:.1f}\t{angle:.1f}\t{kept}")
     path.write_text("\n".join(lines) + "\n")
     return path
@@ -135,7 +137,10 @@ def test_the_report_counts_by_class(mra_run: Path, tmp_path: Path,
     script.report(script.read_run(mra_run, None, None), project, LABEL, 1.0, 60.0)
 
     lines = capsys.readouterr().out.splitlines()
-    row = {line[:32].strip(): line[32:].split() for line in lines if len(line) > 32}
+    row: dict[str, list[str]] = {}
+    for line in lines:
+        if len(line) > 32:
+            row.setdefault(line[:32].strip(), line[32:].split())
     channels = sorted(classes)
     assert row[""] == [*(token for channel in channels for token in ("class", str(channel))),
                        "all"]
@@ -149,7 +154,12 @@ def test_the_report_counts_by_class(mra_run: Path, tmp_path: Path,
     assert row["within 60 A of the membrane"][:-1] == [f"{share:.0%}" for share in near]
 
 
-def _dynamo_project(tmp_path: Path, *, positions_in_manifest: bool) -> tuple[Path, dict]:
+def _first_six(tag: int) -> str:
+    return "TS_A" if tag <= 6 else "TS_B"
+
+
+def _dynamo_project(tmp_path: Path, *, positions_in_manifest: bool,
+                    series_of: Callable[[int], str] = _first_six) -> tuple[Path, dict]:
     """The synthetic Dynamo project in its export folder, its manifest naming each tag's
     series and pick (or, without, its starting tables holding the pick + 0.5), tag 12 a
     decoy."""
@@ -161,7 +171,7 @@ def _dynamo_project(tmp_path: Path, *, positions_in_manifest: bool) -> tuple[Pat
         record = {"score": 0.1}
         if positions_in_manifest:
             record |= dict(zip(("x_px", "y_px", "z_px"), picks[tag].tolist(), strict=True))
-        particles.append({"tag": tag, "run": "TS_A" if tag <= 6 else "TS_B",
+        particles.append({"tag": tag, "run": series_of(tag),
                           "native_record": record, "decoy": tag == 12})
     (folder.parent / "export_manifest.json").write_text(json.dumps({"particles": particles}))
     if not positions_in_manifest:
@@ -200,3 +210,131 @@ def test_a_dynamo_project_without_its_manifest_is_refused(tmp_path: Path) -> Non
 
     with pytest.raises(SystemExit, match="--export"):
         script.read_run(folder, None, None)
+
+
+def _towards(axis: np.ndarray) -> np.ndarray:
+    """Dynamo angles turning the reference's z axis onto `axis`."""
+
+    z = np.array([0.0, 0.0, 1.0])
+    axis = axis / np.linalg.norm(axis)
+    turn = np.cross(z, axis)
+    if np.linalg.norm(turn) < 1e-9:
+        matrix = np.eye(3)
+    else:
+        unit = turn / np.linalg.norm(turn)
+        angle = np.arccos(np.clip(z @ axis, -1, 1))
+        k = np.array([[0, -unit[2], unit[1]], [unit[2], 0, -unit[0]], [-unit[1], unit[0], 0]])
+        matrix = np.eye(3) + np.sin(angle) * k + (1 - np.cos(angle)) * k @ k
+    return native_to_dynamo(matrix, np.zeros(3), 16)[0]
+
+
+# Along the beam (a top view, never measured); across it along x (measured by any range
+# through 0); and 35 deg from the beam towards -x, which a series over -60..50 deg did
+# not measure and one over -50..60 deg did: the range's sign matters there.
+BEAM, ACROSS = np.array([0.0, 0.0, 1.0]), np.array([1.0, 0.0, 0.0])
+ASIDE = np.array([np.sin(np.radians(-35)), 0.0, np.cos(np.radians(-35))])
+STARTING = {**{tag: BEAM for tag in range(1, 7)}, 7: ACROSS, 8: ACROSS, 9: ACROSS,
+            10: ASIDE, 11: ASIDE, 12: ACROSS}
+REFINED = {**STARTING, 3: ACROSS, 9: BEAM}
+# Each channel's table holds every particle aligned to its own reference: a class's
+# members are read from their own channel, never from this other one's.
+ELSEWHERE = np.array([0.0, 1.0, 0.0])
+
+
+def _alternate(tag: int) -> str:
+    """Odd tags in one series, even in the other: the particles matched series by series
+    then come in another order than the run's."""
+
+    return "TS_A" if tag % 2 else "TS_B"
+
+
+def _oriented_project(tmp_path: Path, manifest_ranges: dict | None = None) -> tuple[Path, dict]:
+    """The synthetic Dynamo project with STARTING axes at the picks, REFINED ones in the
+    second iteration's tables, and the series tilted over -60..50 deg (ytilt -50..60)."""
+
+    folder, picks = _dynamo_project(tmp_path, positions_in_manifest=True,
+                                    series_of=_alternate)
+    if manifest_ranges is not None:
+        manifest = json.loads((folder.parent / "export_manifest.json").read_text())
+        manifest["wedge"] = {"ranges": manifest_ranges}
+        (folder.parent / "export_manifest.json").write_text(json.dumps(manifest))
+
+    def oriented(values: list[float], axis: np.ndarray) -> list[float]:
+        values[6:9] = _towards(axis).tolist()
+        values[13], values[14] = -50.0, 60.0
+        return values
+
+    starting = folder / "results" / "ite_0001" / "starting_values"
+    for path in starting.glob("starting_table_ref_*_ite_0001.tbl"):
+        channel = int(path.stem.split("_")[3])
+        write_table(path, [oriented(row(tag, channel), STARTING[tag]) for tag in TAGS])
+    averages = folder / "results" / "ite_0002" / "averages"
+    for channel in (1, 2):
+        write_table(averages / f"refined_table_ref_{channel:03d}_ite_0002.tbl",
+                    [oriented(row(tag, SECOND[tag], averaged=int(SECOND[tag] == channel),
+                                  cc=0.1 * channel + 0.01 * tag),
+                              REFINED[tag] if SECOND[tag] == channel else ELSEWHERE)
+                     for tag in TAGS])
+    project = tmp_path / "project"
+    for name in ("TS_A", "TS_B"):
+        _write_table(project, name, [(picks[tag], _status(tag)) for tag in TAGS
+                                     if _alternate(tag) == name])
+    return folder, project
+
+
+def test_each_decision_says_how_its_particles_faced_the_beam(tmp_path: Path) -> None:
+    folder, project = _oriented_project(tmp_path)
+    particles = script.read_run(folder, None, None)
+    data, _ = script.match(particles, project, LABEL, 1.0)
+
+    rows = script.orientation_rows(particles, data)
+
+    np.testing.assert_allclose(particles.tilt_ranges, [[-60.0, 50.0]] * 11)
+    keys = ("particles", "measured_pick", "measured_refined", "near_beam_pick",
+            "near_beam_refined", "turn_deg")
+    expected = {
+        (1, script.KEPT): (2, 0.0, 0.5, 1.0, 0.5, 45.0),        # tags 3, 6; 3 turned across
+        (1, script.DROPPED): (2, 0.0, 0.0, 1.0, 1.0, 0.0),      # tags 1, 4
+        (1, script.NO_NORMAL): (2, 0.0, 0.0, 1.0, 1.0, 0.0),    # tags 2, 5
+        (2, script.KEPT): (1, 1.0, 0.0, 0.0, 1.0, 90.0),        # tag 9, turned to the beam
+        (2, script.DROPPED): (2, 0.5, 0.5, 0.0, 0.0, 0.0),      # tags 7 across, 10 aside
+        (2, script.NO_NORMAL): (2, 0.5, 0.5, 0.0, 0.0, 0.0),    # tags 8 across, 11 aside
+        (0, script.KEPT): (3, 1 / 3, 1 / 3, 2 / 3, 2 / 3, 90.0),
+        (0, script.DROPPED): (4, 0.25, 0.25, 0.5, 0.5, 0.0),
+        (0, script.NO_NORMAL): (4, 0.25, 0.25, 0.5, 0.5, 0.0),
+    }
+    assert set(rows) == set(expected)
+    for key, values in expected.items():
+        np.testing.assert_allclose([rows[key][name] for name in keys], values, atol=1e-6,
+                                   err_msg=str(key))
+
+
+def test_a_manifest_range_unlike_the_tables_is_reported(tmp_path: Path) -> None:
+    folder, _ = _oriented_project(tmp_path, manifest_ranges={"TS_A": [-50.0, 60.0],
+                                                              "TS_B": [-60.0, 50.0]})
+
+    particles = script.read_run(folder, None, None)
+
+    assert particles.problems == ["TS_A: the table's tilt range (-60.0, 50.0) is not the "
+                                  "export manifest's (-50.0, 60.0)"]
+
+
+def test_a_run_record_gives_the_setup_and_last_iteration_poses(mra_run: Path) -> None:
+    from class_orientations import axis_of
+
+    setup, _ = read_particle_table(node_folder(mra_run, 0) / PARTICLES)
+    last, _ = read_particle_table(node_folder(mra_run, 2) / PARTICLES)
+    angles = ("tdrot_deg", "tilt_deg", "narot_deg")
+    refined = {int(tag): np.array([last[name][i] for name in angles])
+               for i, tag in enumerate(last["particle_id"]) if last["assigned"][i]}
+
+    particles = script.read_run(mra_run, None, None)
+
+    for i, tag in enumerate(particles.tags):
+        row = int(np.flatnonzero(setup["particle_id"] == tag)[0])
+        np.testing.assert_allclose(particles.starting_axes[i],
+                                   axis_of(np.array([setup[name][row] for name in angles]), 2))
+        np.testing.assert_allclose(particles.refined_axes[i], axis_of(refined[int(tag)], 2))
+        np.testing.assert_allclose(particles.tilt_ranges[i], [-setup["tilt_max_deg"][row],
+                                                              -setup["tilt_min_deg"][row]])
+    assert not np.allclose(particles.starting_axes, particles.refined_axes)
