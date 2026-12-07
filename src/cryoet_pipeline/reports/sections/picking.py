@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import textwrap
 from collections.abc import Callable, Mapping, Sequence
 from functools import partial
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 from matplotlib.axes import Axes
@@ -441,6 +444,23 @@ def _noise_panel(axes: Axes, picks: PickTable) -> None:
     axes.grid(True, axis="y")
 
 
+def _near_the_normal(qc_path: object) -> str | None:
+    """The membrane filter's picks near the normal against what chance gives, from its
+    QC: chance is each pick's axis against the other picks' normals."""
+
+    if not isinstance(qc_path, str):
+        return None
+    try:
+        document: Any = json.loads(Path(qc_path).read_text())
+    except (OSError, ValueError):
+        return None
+    rule = document.get("angle_rule") if isinstance(document, dict) else None
+    if not isinstance(rule, dict) or rule.get("expected_if_unrelated") is None:
+        return None
+    return (f"  near it: {rule['observed']}; "
+            f"by chance: {float(rule['expected_if_unrelated']):.0f}")
+
+
 def _numbers_panel(axes: Axes, report: SeriesReport) -> None:
     picks = report.picks
     assert picks is not None
@@ -451,7 +471,13 @@ def _numbers_panel(axes: Axes, report: SeriesReport) -> None:
     membrane_filter = artifact.parameters.get("membrane_filter") if artifact else None
     if isinstance(membrane_filter, dict) and "picks" in membrane_filter:
         lines.append(f"  kept {membrane_filter.get('kept')} of {membrane_filter['picks']}")
-        lines.append("  by distance to a membrane")
+        if membrane_filter.get("normal_angle_deg") is None:
+            lines.append("  by distance to a membrane")
+        else:
+            lines.append("  by distance, and axis to the normal")
+            near = _near_the_normal(artifact.parameters.get("qc_path") if artifact else None)
+            if near is not None:
+                lines.append(near)
     if picks.floor_sigma is not None:
         lines.append(f"One-false-positive height: {picks.floor_sigma:.2f}σ")
         if picks.above_floor is not None:

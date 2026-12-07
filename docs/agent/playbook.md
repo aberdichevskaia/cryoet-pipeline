@@ -17,7 +17,7 @@ states about itself is explained below, in
 | [tomogram.md](playbook/tomogram.md) | `build-final-aligned-stack`, `reconstruct-tomogram` | S-1, R-1 to R-5 |
 | [membranes.md](playbook/membranes.md) | `segment-tomogram` | G-1 to G-4 |
 | [template.md](playbook/template.md) | `prepare-template` | T-1 to T-7 |
-| [picking.md](playbook/picking.md) | `pick-particles`, `visualize-picks` | P-1 to P-9 |
+| [picking.md](playbook/picking.md) | `pick-particles`, `filter-picks`, `visualize-picks` | P-1 to P-10 |
 | [averaging.md](playbook/averaging.md) | `extract-particles`, averaging, classification, FSC | X-1 to X-3, V-1 to V-12 |
 | [cluster.md](playbook/cluster.md) | Slurm, the environment, submission | E-1 to E-16 |
 | [install.md](playbook/install.md) | installing the environments and tools; space, versions, GPU and CUDA | I-1 to I-14 |

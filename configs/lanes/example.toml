@@ -296,6 +296,26 @@ gpu_ids = "0"
 # use_segmentation_mask = true
 # segmentation_mask_dilation_px = 40
 
+# Only with use_segmentation_mask: the picks narrowed to where and how the
+# particle sits on the membrane, by filter-picks between picking and extraction.
+# The kept picks are labelled <variant>-membrane; extraction cuts them into
+# particles under the lane's own label, which the MRA reads. Its QC table and
+# histograms are in qc/<series>/picking.
+#   max_distance_angstrom: the particle's reach from the membrane, as the
+#     dilation above, but measured as a distance and not a box: 40 px searched
+#     44% of the Gag tomograms, whose membranes are 2.6% of them.
+#   normal_angle_deg: for a particle with one orientation to the membrane, the
+#     angle between the template axis and the membrane normal. 0 for a channel,
+#     a ring or a lattice whose symmetry axis crosses the membrane; left out for
+#     one that only sits near membranes.
+# [membrane_filter]
+# max_distance_angstrom = 216
+# normal_angle_deg = 0
+# angle_tolerance_deg = 30            # the default; random axes fall within it 13% of the time
+# template_axis = "z"                 # the default: the symmetry axis of a z_axis_symmetry map
+# axis_direction = "either"           # toward or away, once a run's QC shows which way it points
+# normal_patch_radius_angstrom = 100  # the default; wider than the segmentation is thick
+
 [extract]
 box_size_px = 48          # EDIT: about 2 x the particle diameter in tomogram pixels; even
 

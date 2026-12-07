@@ -1,4 +1,4 @@
-# Picking: `pick-particles`, `visualize-picks`
+# Picking: `pick-particles`, `filter-picks`, `visualize-picks`
 
 > **Draft for review, 8 November 2026.**
 >
@@ -17,6 +17,10 @@ steps 14 and 15. The template is in [template.md](template.md).
 - **What the steps do.**
   - `pick-particles` runs template matching with pytom-match-pick (0.14.0 at
     MDC) on a GPU, then extracts the best peaks.
+  - `filter-picks`, in a lane with `[membrane_filter]`, keeps the picks within
+    a distance of the membrane and, for a particle with one orientation to it,
+    those whose template axis lies near the membrane normal. It writes them
+    under `<variant>-membrane`; extraction cuts those.
   - `visualize-picks` writes the picks over the tomogram for ChimeraX and
     3dmod.
 - **The rules every lane follows:**
@@ -323,6 +327,62 @@ partition's longest time.
 **Source:** RyR1 at bin4 at MDC, 30 October 2026: 5.0–8.6 h per series, only
 1.1 times the time of a search with a third of the rotations on 14 October. Our
 time model was wrong, and why is not known.
+
+### P-10. The membrane filter keeps few picks, or no more near the normal than chance
+
+**Kind:** warning · **Evidence:** code; the comparison measured on random axes
+
+**Error text** (filter QC, in the job log and `qc/<series>/picking`):
+- `the rule keeps <k> of <n> picks; check it against the histograms before
+  using them`
+- `not clearly more picks lie within the rule's angle than if each pick's axis
+  met another pick's normal (<z> standard errors): either the target has no such
+  orientation to the membrane, or the template axis is not the one along it
+  (--template-axis), or the picks are not the target`
+- `<m> of <n> picks have no membrane normal, so the angle rule drops them: the
+  membrane within the patch radius (<r> A) is no plate there. If the
+  segmentation is thicker than that radius, a wider one fits it`
+
+**What it means:** the log prints the angle between each pick's template axis
+and the membrane normal as a histogram. Beside it is the histogram the picks
+would give if axes and normals were unrelated: each pick's axis against every
+other pick's normal. That keeps what tilts both on their own, the missing wedge
+among it, and removes only the pairing of an axis with its own membrane. A
+membrane protein found with the right axis shows many more picks near 0° than
+that. Random axes fall within 30° of a line 13% of the time, so a filter that
+keeps 10% of the picks can still be keeping only what chance gives.
+
+**How to confirm:** the per-pick table `<...>_membrane_filter.tsv` in
+`qc/<series>/picking`, with each pick's distance, both angles and whether it was
+kept. `visualize-picks` with the lane's own label shows the picks before the
+filter, with the label `<variant>-membrane` the kept ones.
+
+**What to try:**
+1. No excess near 0° with a map without symmetry: its z axis may not be the
+   normal. Run `cryoet filter-picks ... --dry-run` with `--template-axis x` and
+   `y`; the axis that shows the excess is the one to set in `[membrane_filter]
+   template_axis`.
+2. No excess with the right axis: the particle may meet the membrane at an
+   angle of its own (a spike, a peripheral protein). Set `[membrane_filter]
+   normal_angle_deg` from what is known of it, or leave the angle out and
+   filter by distance alone.
+3. Many picks without a normal: set `[membrane_filter]
+   normal_patch_radius_angstrom` wider than the segmentation is thick.
+
+**What not to do:** widen the tolerance until most picks pass. Random axes pass
+29% of the time at 45° and half the time at 60°, so the filter then removes
+little. Do not read an excess as proof of protein when the template carries
+membrane (G-4 in [membranes.md](membranes.md)): such a template matches a bare
+membrane with its axis along the normal.
+
+**Applies to:** every version.
+
+**Source:** read in `pick_geometry.py`. The comparison is a standard score that
+averaged 0.02 with a spread of 1.01 over 200 sets of 400 random axes, December
+2026. The filter ran by hand on HIV-1 Gag (TS_01, TS_43) on 9 October 2026, with
+the normal taken as the direction to the membrane, which a pick inside the
+bilayer does not have; the fitted plane that replaced it has not run on real
+data.
 
 ## Questions for reviewers
 

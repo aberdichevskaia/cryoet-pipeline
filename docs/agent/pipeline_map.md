@@ -261,7 +261,8 @@ checks the files and the answers on the imports' lists before the queue.
 `scripts/show_imports.py` reads the files and proposes the answers.
 
 - `tomograms`: `import-tomogram`, then `[segment]` if present, `prepare-template`,
-  `pick-particles`, `visualize-picks`, `extract-particles`. Keys: `[data]
+  `pick-particles`, `[membrane_filter]` if present, `visualize-picks`,
+  `extract-particles`. Keys: `[data]
   tomogram`*, `tilt_angles`* (with `{series}`) → `--volume`, `--tilt-angles`;
   `orientation`* → `--orientation`; `processing`* (a word or a list) →
   `--processing`; `tomogram_pixel_size_angstrom` → `--pixel-size`. `[pick]
@@ -490,9 +491,38 @@ checks the files and the answers on the imports' lists before the queue.
   confined three of that fill's own standard errors below it. A spread wider
   than that is named as such: more picks near the top and bottom of the volume.
 
+### 14′. `filter-picks` — only with `[membrane_filter]`
+
+- Needs `[pick] use_segmentation_mask = true`: the picks are measured against the
+  membranes their search was restricted to.
+- Keys, all in `[membrane_filter]`:
+  - `max_distance_angstrom` → `--max-membrane-distance-angstrom`;
+  - `min_distance_angstrom` → `--min-membrane-distance-angstrom`;
+  - `normal_angle_deg` → `--normal-angle-deg`: the expected angle between the
+    template axis and the membrane normal, 0 for a particle whose axis crosses
+    the membrane;
+  - `angle_tolerance_deg` → `--angle-tolerance-deg`. Left out, 30°;
+  - `template_axis` → `--template-axis`. Left out, z;
+  - `axis_direction` → `--axis-direction`: toward, away or either (the default);
+  - `normal_patch_radius_angstrom` → `--normal-patch-radius-angstrom`. Left out,
+    100 Å;
+  - `[lane] variant` → `--variant`, and `<variant>-membrane` → `--output-variant`.
+  A section that would keep every pick, or a tolerance without an angle, is
+  refused before the queue.
+- The normal at a pick is fitted as a plane to the membrane within the patch
+  radius of its nearest membrane voxel, so a pick inside the bilayer has one.
+- Writes: `picks/<TS>/` under `<variant>-membrane`; the per-pick table and QC in
+  `qc/<TS>/picking/`.
+- QC: the distance and angle histograms; beside the angle histogram, what it
+  would be if each pick's axis met another pick's normal, and the excess within
+  the rule's angle in standard errors. Fewer than 10% kept, no clear excess
+  (under 2 standard errors), or more than half the picks without a normal →
+  warning (P-10 in the playbook).
+
 ### 15. `visualize-picks`
 
-- Keys: `[lane] variant` → `--variant`.
+- Keys: `[lane] variant` → `--variant`; with `[membrane_filter]`, the filtered
+  picks' label, `<variant>-membrane`.
 - Writes `<TS>_open_in_chimerax.cxc`, `<TS>.mrc`, and `<TS>_picks.mod`: picks
   over the tomogram for ChimeraX and 3dmod. It registers nothing, so it can be
   rerun at any time without changing what later steps see. It still refuses to
@@ -502,7 +532,9 @@ checks the files and the answers on the imports' lists before the queue.
 
 - Keys: `[extract] box_size_px`* → `--box-size-px` (about twice the particle
   diameter in tomogram pixels, even); `pad_edges` → `--pad-edges`;
-  `[lane] variant` → `--variant`.
+  `[lane] variant` → `--variant`. With `[membrane_filter]`, `--picks-variant
+  <variant>-membrane`: the filtered picks are cut, and the particles still carry
+  the lane's label, which the MRA reads.
 - Writes: `particles/<TS>/`; QC in `qc/<TS>/particle_extraction/`.
 - QC: more than half the particles dropped at the tomogram edge → warning; none
   survived → failure.

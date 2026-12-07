@@ -98,6 +98,22 @@ the person and the date as its source.
    `segmentation_mask_dilation_px` in tomogram pixels. If no, leave the mask
    off, since with it a cytosolic particle is searched for only next to
    membranes. `[segment]` can then be deleted, which skips the segmentation.
+   - 4a. **Only if it does: does it cross the membrane, or lie in a layer on
+     it, with one orientation to it (a channel, a ring, a lattice under the
+     membrane)? Or does it only sit near membranes?** Ask this of every membrane
+     particle; the default for a transmembrane protein is yes. Yes: write
+     `[membrane_filter]` with `max_distance_angstrom` (the answer to 4 in Å) and
+     `normal_angle_deg = 0`: it keeps the picks within that distance whose
+     template axis lies within 30° of the membrane normal, on either side of the
+     membrane. It runs between picking and extraction and takes seconds. Say what
+     the axis is: z, the symmetry axis of a map with `[pick] z_axis_symmetry`,
+     which for a membrane protein's ring or channel is the normal. For a map
+     without symmetry say that its z axis may not be the normal, and that the
+     filter's QC then shows no more picks near the normal than if axes and
+     normals were unrelated. Only near membranes, or not known: write
+     `[membrane_filter]` with `max_distance_angstrom` alone. A protein whose
+     orientation is fixed but tilted, as a viral spike or a peripheral protein
+     can be, takes `normal_angle_deg` from the person only.
 5. **Only if no card says it: are the movies gain-corrected? If not, which file
    is the gain reference, and how is it rotated and flipped?** This fills
    `[motion] gain_reference`, `gain_rotation` and `gain_flip`.
@@ -222,6 +238,10 @@ defaults, `example.toml`). "Unset" means the key is left out of the config.
 | `[pick] ctf_weighting, extract_particle_diameter_angstrom` | rule | unset: the code's defaults |
 | `[pick] volume_split` | rule | unset, unless picking runs out of GPU memory, as `example.toml` says |
 | `[pick] use_segmentation_mask, segmentation_mask_dilation_px` | person | question 4 |
+| `[membrane_filter] max_distance_angstrom` | person | question 4, in Å: the same reach as the dilation, measured as a distance rather than a box. Needs `[pick] use_segmentation_mask = true` |
+| `[membrane_filter] normal_angle_deg` | person, rule | question 4a: 0 for a particle that crosses the membrane or lies in a layer on it; unset for one that only sits near membranes |
+| `[membrane_filter] angle_tolerance_deg, template_axis, normal_patch_radius_angstrom` | rule | unset: filter-picks' defaults, 30°, z, 100 Å. The tolerance only from the filter's QC, the axis only for a map whose normal is another axis, the radius only when the QC says the membrane is no plate there |
+| `[membrane_filter] min_distance_angstrom, axis_direction` | person | unset. `axis_direction` (toward or away) only once a run's QC shows which way the template axis points |
 | `[extract] box_size_px` | rule | required in every lane: an even number near 2 × diameter / tomogram pixel, by the lab's rule |
 | `[extract] pad_edges` | rule | unset: the code's default |
 | `[mra] name` | rule, person | unset: `<variant>-<one letter per seed>`, such as `bin8-ssn`, or `<from_run>-c<classes>-<letters>`, with `-x<N>` after either for a symmetry expansion. Set it for a second MRA of other settings |

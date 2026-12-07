@@ -541,6 +541,26 @@ def test_a_branch_and_the_mra_of_another_branch_need_not_wait_for_each_other(tmp
         {**main_cfg, "mra": {"decoy_label": "decoys"}}, str(project), ["161"]) is None
 
 
+def test_a_membrane_filter_s_label_is_one_the_particles_descend_from():
+    """filter-picks writes the kept picks under a label of their own and
+    extraction cuts them into particles under the lane's: the busy check has to
+    know both, or a job rewriting the filtered picks would not wait for an MRA
+    reading their particles."""
+    cfg = tomllib.loads(
+        (ROOT / "docs" / "tutorials" / "ryr1" / "ryr1-tutorial.toml").read_text()
+    )
+    cfg["membrane_filter"] = {"normal_angle_deg": 0}
+    project = "outputs/p"
+
+    assert submit_lanes.labels_written(
+        cfg, project, ["161"], [("filter-picks", "filter-picks")]
+    ) == {"bin8-membrane"}
+    assert submit_lanes.labels_written(
+        cfg, project, ["161"], [("filter-picks", "extract-particles")]
+    ) == {"bin8-membrane", "bin8"}
+    assert "bin8-membrane" in submit_lanes.particles_lineage(cfg, project, ["161"])
+
+
 def test_a_dry_run_names_the_jobs_it_need_not_wait_for(lane, capsys, monkeypatch):
     project = lane.parent / "project"
     project.mkdir()

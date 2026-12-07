@@ -319,6 +319,88 @@ def test_a_segmentation_mask_without_segmentation_is_refused():
         run_series.build_steps(config, Path("p"), "TS_X")
 
 
+def _filtered_gag(values: dict) -> dict:
+    config = _lane("gag-bin8")
+    config["membrane_filter"] = values
+    return config
+
+
+def _value(command: list[str], name: str) -> str:
+    return command[command.index(name) + 1]
+
+
+def test_a_membrane_filter_narrows_the_picks_that_extraction_cuts():
+    config = _filtered_gag({"max_distance_angstrom": 216, "normal_angle_deg": 0})
+    names = _assert_valid_commands(config, "gag-bin8 filtered")
+    assert names.index("filter-picks") == names.index("pick-particles") + 1
+    steps = dict(run_series.build_steps(config, Path("outputs/project"), "TS_X"))
+    lane = config["lane"]["variant"]
+    filtered = f"{lane}-membrane"
+
+    command = steps["filter-picks"]
+    assert _value(command, "--variant") == lane
+    assert _value(command, "--output-variant") == filtered
+    assert _value(command, "--max-membrane-distance-angstrom") == "216"
+    assert _value(command, "--normal-angle-deg") == "0"
+    # Left out, the tolerance and the patch are filter-picks' own defaults.
+    assert "--angle-tolerance-deg" not in command
+    assert "--normal-patch-radius-angstrom" not in command
+    # The kept picks are what is looked at and cut; the particles keep the
+    # lane's label, which the MRA reads.
+    assert _value(steps["visualize-picks"], "--variant") == filtered
+    extract = steps["extract-particles"]
+    assert _value(extract, "--variant") == lane
+    assert _value(extract, "--picks-variant") == filtered
+    # Each step is known by the label it writes under.
+    assert run_series.step_label(command) == filtered
+    assert run_series.step_label(extract) == lane
+
+    plain = dict(run_series.build_steps(_lane("gag-bin8"), Path("outputs/project"), "TS_X"))
+    assert "filter-picks" not in plain
+    assert "--picks-variant" not in plain["extract-particles"]
+    assert _value(plain["visualize-picks"], "--variant") == lane
+
+
+def test_a_membrane_filter_renders_every_key_as_its_option():
+    config = _filtered_gag({
+        "max_distance_angstrom": 216, "min_distance_angstrom": 20, "normal_angle_deg": 0,
+        "angle_tolerance_deg": 25, "axis_direction": "toward", "template_axis": "x",
+        "normal_patch_radius_angstrom": 150,
+    })
+    _assert_valid_commands(config, "gag-bin8 filtered, every key")
+    command = dict(run_series.build_steps(config, Path("p"), "TS_X"))["filter-picks"]
+    assert _value(command, "--min-membrane-distance-angstrom") == "20"
+    assert _value(command, "--angle-tolerance-deg") == "25"
+    assert _value(command, "--axis-direction") == "toward"
+    assert _value(command, "--template-axis") == "x"
+    assert _value(command, "--normal-patch-radius-angstrom") == "150"
+
+
+@pytest.mark.parametrize(
+    ("values", "message"),
+    [
+        ({}, "keeps every pick"),
+        ({"template_axis": "z"}, "keeps every pick"),
+        ({"max_distance_angstrom": 200, "angle_tolerance_deg": 20}, "normal_angle_deg"),
+        ({"normal_angle_deg": 0, "template_axis": "w"}, "template_axis must be one of"),
+        ({"normal_angle_deg": 0, "axis_direction": "in"}, "axis_direction must be one of"),
+        ({"normal_angle_deg": 120}, "at most 90"),
+        ({"normal_angle_deg": "0"}, "must be a number"),
+        ({"max_distance_angstrom": 20, "min_distance_angstrom": 40}, "larger than"),
+    ],
+)
+def test_a_membrane_filter_that_could_not_apply_is_refused(values, message):
+    with pytest.raises(SystemExit, match=message):
+        run_series.build_steps(_filtered_gag(values), Path("p"), "TS_X")
+
+
+def test_a_membrane_filter_needs_the_search_restricted_to_membranes():
+    config = _filtered_gag({"normal_angle_deg": 0})
+    config["pick"]["use_segmentation_mask"] = False
+    with pytest.raises(SystemExit, match="use_segmentation_mask = true"):
+        run_series.build_steps(config, Path("p"), "TS_X")
+
+
 def test_the_template_comes_from_exactly_one_of_emdb_and_a_local_map():
     config = _lane("ribo-bin8")
     del config["template"]["emdb_id"]
