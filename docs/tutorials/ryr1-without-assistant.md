@@ -511,6 +511,34 @@ particles or only in how they are seen? On these data at bin8, earlier MRA runs
 split the particles by viewing direction, top views against side views, which
 the missing wedge makes look different: two such classes are one particle.
 
+**The classes in 3D.** `cryoet visualize-classes` shows where the particles of
+the classes you name sit in the tomograms, as `visualize-picks` showed the
+picks: per series, a `.cxc` for ChimeraX with ArtiaX, in which each class is a
+particle list drawn as its class average at the position and orientation the
+MRA found, and the tomogram with a `.mod` for 3dmod, an object per class. Each
+class has its own colour. Give it the run and the class numbers from the
+report, one `--class` each. It writes every tomogram again, so run it in your
+`slogin` job rather than on a login node:
+
+```bash
+cryoet visualize-classes --run outputs/ryr1-tutorial/mra/bin8-ssn \
+    --class <C> --class <D>
+```
+
+It writes `outputs/ryr1-tutorial/classes_view/bin8-ssn-ite<N>-class<C>+<D>/<series>/`,
+for the run's last finished iteration `<N>` (`--iteration` names another) and
+every series (`--series 039` only that one), and prints per series the line
+that opens it in ChimeraX and in 3dmod. To open it on your own computer, copy
+the series' folder whole: the `.cxc` opens the files beside it. What to look
+for: does a class keep to some series, or to some membranes? If two classes are
+top and side views of one particle, they would sit on membranes facing
+different ways: top views where a membrane lies flat in the tomogram, side
+views where it runs through its depth.
+
+> **Status, 7 December 2026.** `visualize-classes` ran on max that day on a
+> ribosome run (two classes, five series), not yet on these data. Tell Anna what
+> you see.
+
 ## 12. A class to RELION 5 (optional)
 
 The MRA sorts the particles; it does not give a resolution. For a gold-standard

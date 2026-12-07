@@ -20,7 +20,7 @@ from test_mra_from_registry import QUIET, SERIES, _short  # noqa: E402
 
 from cryoet_pipeline.artifacts import ArtifactRegistry  # noqa: E402
 from cryoet_pipeline.backends.dynamo_search import dynamo_to_native  # noqa: E402
-from cryoet_pipeline.class_visualization import read_chosen_classes  # noqa: E402
+from cryoet_pipeline.class_visualization import _contrast, read_chosen_classes  # noqa: E402
 from cryoet_pipeline.cli import app  # noqa: E402
 from cryoet_pipeline.models import Artifact, ArtifactKind, AxisOrder  # noqa: E402
 from cryoet_pipeline.mra_runs import PARTICLES, node_folder, run_plan  # noqa: E402
@@ -28,6 +28,7 @@ from cryoet_pipeline.mra_setup import plan_from_registry  # noqa: E402
 from cryoet_pipeline.particle_tables import read_particle_table  # noqa: E402
 from cryoet_pipeline.particles import read_star_loop  # noqa: E402
 from cryoet_pipeline.picks_import import ImportRefused, import_edited_picks  # noqa: E402
+from cryoet_pipeline.picks_visualization import resolve_sphere_radius  # noqa: E402
 from cryoet_pipeline.reports.classification_reader import read_classification  # noqa: E402
 from cryoet_pipeline.rotations import relion_euler_to_matrix  # noqa: E402
 
@@ -37,15 +38,17 @@ VOXEL = 9.784  # the stacks' pixel in test_export_dynamo_script
 TOMOGRAM_ZYX = (100, 216, 216)  # holds every pick _series draws (x, y < 200, z < 80)
 
 
-def _project(root: Path, *, inverted: bool | None = True) -> Path:
-    """Two series whose stacks were cut from tomograms, picked with one template."""
+def _project(root: Path, *, inverted: bool | None = True,
+             radii_per_series: tuple[float, float] | None = None) -> Path:
+    """Two series whose stacks were cut from tomograms, picked with one template, or
+    with one per series and masks of these radii, as a lane picks."""
 
     project = root / "project"
     stacks = [_series(project, name, count, seed)[0]
               for name, count, seed in (("TS_A", 7, 1), ("TS_B", 6, 2))]
     artifacts: list[Artifact] = []
     template_ids: list[str] = []
-    if inverted is not None:
+    if inverted is not None and radii_per_series is None:
         template = Artifact(id="template:emd-1", kind=ArtifactKind.TEMPLATE,
                             path=project / "template.mrc", pixel_spacing_angstrom=VOXEL,
                             parameters={"inverted": inverted})
@@ -55,7 +58,7 @@ def _project(root: Path, *, inverted: bool | None = True) -> Path:
         artifacts += [template, mask]
         template_ids = [template.id]
     generator = np.random.default_rng(7)
-    for stack in stacks:
+    for index, stack in enumerate(stacks):
         name = stack.parameters["tilt_series_id"]
         path = project / "tomograms" / f"{name}.mrc"
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -65,6 +68,16 @@ def _project(root: Path, *, inverted: bool | None = True) -> Path:
         tomogram = Artifact(id=f"{name}:tomogram:fine", kind=ArtifactKind.TOMOGRAM, path=path,
                             shape=TOMOGRAM_ZYX, axis_order=AxisOrder.ZYX,
                             pixel_spacing_angstrom=VOXEL, parameters={"tilt_series_id": name})
+        if radii_per_series is not None:
+            own = Artifact(id=f"{name}:template:pytom:bin8", kind=ArtifactKind.TEMPLATE,
+                           path=project / f"{name}_template.mrc",
+                           pixel_spacing_angstrom=VOXEL, parameters={"inverted": True})
+            artifacts += [own, Artifact(
+                id=f"{name}:template_mask:pytom:bin8", kind=ArtifactKind.TEMPLATE_MASK,
+                path=project / f"{name}_mask.mrc", pixel_spacing_angstrom=VOXEL,
+                parameters={"template_id": own.id,
+                            "mask_radius_px": radii_per_series[index]})]
+            template_ids = [own.id]
         picks = Artifact(id=f"{name}:picks:pytom", kind=ArtifactKind.PICKS,
                          path=project / f"{name}_picks.star",
                          parent_ids=[tomogram.id, *template_ids],
@@ -291,6 +304,23 @@ def test_without_a_template_the_averages_keep_their_sign(tmp_path: Path) -> None
         np.testing.assert_array_equal(written, np.asarray(chosen.averages[channel], np.float32))
         assert "written as the run made them, since" in (
             series / f"{series.name}_open_in_chimerax.cxc").read_text()
+
+
+def test_a_template_per_series_gives_the_radius_their_masks_agree_on(tmp_path: Path) -> None:
+    for radii, expected in (((4.0, 4.0), 4), ((4.0, 6.0), None)):
+        project = _project(tmp_path / str(radii[1]), radii_per_series=radii)
+        registry = ArtifactRegistry.load(project / "artifacts.json")
+        stacks = sorted(artifact.id for artifact in registry.artifacts
+                        if artifact.kind is ArtifactKind.PARTICLE_STACK)
+        negate, sign_source, mask = _contrast(registry, stacks)
+        assert negate is True
+        assert sign_source.startswith("all 2 templates of these particles were inverted")
+        radius = resolve_sphere_radius(requested_px=None, template_mask=mask,
+                                       voxel_size_angstrom=VOXEL)
+        if expected is None:
+            assert mask is None
+        else:
+            assert radius.px == expected and "template mask radius" in radius.source
 
 
 def test_a_class_model_is_not_taken_back_as_an_edit_of_picks(tmp_path: Path) -> None:

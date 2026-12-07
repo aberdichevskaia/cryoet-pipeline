@@ -658,6 +658,50 @@ particles or only in how they are seen? On these data at bin8, earlier MRA runs
 split the particles by viewing direction, top views against side views, which
 the missing wedge makes look different: two such classes are one particle.
 
+**The classes in 3D.** `cryoet visualize-classes` shows where the particles of
+the classes you name sit in the tomograms, as `visualize-picks` showed the
+picks: a `.cxc` for ChimeraX with ArtiaX, in which each class is a particle
+list drawn as its class average at the position and orientation the MRA found,
+and the tomogram with a `.mod` for 3dmod, an object per class. Each class has
+its own colour. Give it the run, the class numbers from the report, one
+`--class` each, and the series to look at, one `--series` each. It writes each
+series' tomogram again, some 300–400 MB, and without `--series` all five:
+
+```bash
+cryoet visualize-classes --run outputs/ryr1-tutorial/mra/bin8-ssn-g17 \
+    --class <C> --class <D> --series 039
+```
+
+If your project is the copy of the course's from step 8, add
+`--out outputs/ryr1-tutorial`: as for the export below, the run names the
+course's folder, where you cannot write, and the command writes there unless
+told otherwise. It writes
+`outputs/ryr1-tutorial/classes_view/bin8-ssn-g17-ite<N>-class<C>+<D>/039/`, for
+the run's last finished iteration `<N>` (`--iteration` names another), and
+prints the lines that open it. Copy that folder whole to your laptop, as the
+picks:
+
+```bash
+scp -r \
+    "$CLONE/outputs/ryr1-tutorial/classes_view/bin8-ssn-g17-ite<N>-class<C>+<D>/039" .
+```
+
+Then, on the laptop, open `039/039_open_in_chimerax.cxc` in ChimeraX, or the
+tomogram with the classes in 3dmod:
+
+```bash
+3dmod 039/039.mrc 039/039_classes.mod
+```
+
+What to look for: does a class keep to some series, or to some membranes? If
+two classes are top and side views of one particle, they would sit on
+membranes facing different ways: top views where a membrane lies flat in the
+tomogram, side views where it runs through its depth.
+
+> **Status, 7 December 2026.** `visualize-classes` ran on MDC's cluster that day
+> on a ribosome run (two classes, five series), not yet on these data or on
+> cryoem.se. Tell Anna what you see.
+
 ## 13. A class to RELION 5 (optional)
 
 The MRA sorts the particles; it does not give a resolution. For a gold-standard

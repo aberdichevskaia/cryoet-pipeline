@@ -567,6 +567,37 @@ checks the files and the answers on the imports' lists before the queue.
 - Writes: `<project>/mra/<name>/` (plan.json, `setup/`, `ite_0001/`, ...) and
   `<project>/mra/<name>_classification_report.pdf`.
 
+### After the MRA: `visualize-classes`
+
+- Not a lane step: a command run by hand on a finished MRA run,
+  `cryoet visualize-classes --run <project>/mra/<name> --class C [--class D ...]`,
+  one `--class` per class, numbered as in the run's report.
+- What `visualize-picks` writes for the picks, for the particles of those
+  classes: per series that holds any, in
+  `<project>/classes_view/<name>-ite<N>-class<C>+<D>/<TS>/`, the tomogram as
+  `<TS>.mrc`, a `<TS>_open_in_chimerax.cxc` for ChimeraX with ArtiaX, and
+  `<TS>_classes.mod` for 3dmod. In ChimeraX each class is a particle list,
+  drawn as its class average at the position and pose the iteration found; in
+  3dmod each class is an object. Each class has its own colour in both. The
+  folder holds everything the `.cxc` opens, so it can be copied whole.
+- `--iteration` names the iteration, else the last finished one; `--series`,
+  once per series, narrows the series; `--out` puts the folder elsewhere than
+  the project.
+- The averages' sign is flipped when the template the particles were picked
+  with was inverted to match dark particles; it prints which way and why. The
+  spheres of 3dmod take the template mask's radius when every template of the
+  particles has one mask and they agree, else 5 px; `--sphere-radius-px` sets
+  it.
+- Refuses: a class the run does not have, a series that holds no particles of
+  those classes, a symmetry-expanded run, and its own folder unless
+  `--overwrite`. Decoys are left out. It registers nothing, and
+  `import-picks --derived-from` refuses its model: its points are refined
+  centres of several classes, not picks.
+- It writes each series' tomogram again, as large as the tomogram (some
+  300–400 MB a series for RyR1 at bin8, measured at MDC).
+- First run on real data on 7 December 2026, on max: ribo-mdc's
+  `bin8-g2-60a-sbn`, classes 1 and 2, five series, 2109 particles.
+
 ### After the lane: averaging
 
 [`scripts/average_lane.sbatch`](../../scripts/average_lane.sbatch) runs after
