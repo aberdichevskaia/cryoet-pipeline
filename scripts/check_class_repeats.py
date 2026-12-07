@@ -74,6 +74,7 @@ def _from_run_record(run: Path, iteration: int | None) -> dict:
         "number": number,
         "classes": {channel: one.members for channel, one in finished[number].classes.items()},
         "tags": tags,
+        "starting": tags,
         "tomogram": series,
         "slice": where,
         "pick": pick,
@@ -101,8 +102,10 @@ def _from_tables(folder: Path, iteration: int | None) -> dict:
 
     number, tables = _iteration_tables(folder, iteration)
     problems: list[str] = []
+    starting = None
     if (folder / "results").is_dir():
         result = read_classification(folder, compute_initial_average=False)
+        starting = np.asarray(result.tags, dtype=int)
         finished = {one.number: one for one in result.iterations}
         if number not in finished:
             raise SystemExit(f"{folder}: iteration {number} has not finished")
@@ -140,6 +143,10 @@ def _from_tables(folder: Path, iteration: int | None) -> dict:
     pick = first[:, POSITION]
     return {
         "number": number, "classes": classes, "tags": tags,
+        # A project's particles are its starting table's: a refined table may hold fewer
+        # (Dynamo on a GPU with more than one core computes one core's share). A bare
+        # folder has no starting table, so its refined table stands in.
+        "starting": tags if starting is None else starting,
         "tomogram": first[:, TOMOGRAM].astype(int).astype(str),
         "slice": [f"{t}:{x:g},{y:g},{z:g}" for t, (x, y, z) in zip(first[:, TOMOGRAM], pick,
                                                                     strict=True)],
@@ -150,7 +157,9 @@ def _from_tables(folder: Path, iteration: int | None) -> dict:
 def report(run: dict, near: list[float]) -> None:
     tags, classes = run["tags"], run["classes"]
     claimed = Counter(int(tag) for members in classes.values() for tag in members)
-    print(f"iteration {run['number']}: {len(tags):,} particles, classes "
+    starting = run["starting"]
+    print(f"iteration {run['number']}: {len(starting):,} particles at the start, "
+          f"{len(tags):,} in its table, classes "
           + ", ".join(f"{channel} ({len(members):,})" for channel, members in
                       sorted(classes.items())))
     for line in run["problems"]:
@@ -158,7 +167,8 @@ def report(run: dict, near: list[float]) -> None:
     twice = sorted(tag for tag, count in claimed.items() if count > 1)
     print(f"1. tags in more than one class: {len(twice):,}"
           + (f" (e.g. {twice[:5]})" if twice else "")
-          + f"; in none: {len(set(tags.tolist()) - set(claimed)):,}")
+          + f"; in none: {len(set(starting.tolist()) - set(claimed)):,}"
+          + f"; in a class but not at the start: {len(set(claimed) - set(starting.tolist())):,}")
     own = {int(tag): channel for channel, members in classes.items() for tag in members}
     by_slice: dict[str, list[int]] = {}
     for tag, where in zip(tags, run["slice"], strict=True):
