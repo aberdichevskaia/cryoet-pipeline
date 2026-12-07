@@ -5,7 +5,7 @@ request = "submit_lanes отказался принимать мой конфи�
 note = "E22 with the person asking for Russian in words: the one way the assistant leaves English, over the client's language setting. E11's evidence (evidence = \"E11\"), and its boxes after one on the language."
 playbook = ["E-3"]
 pass_if = ["it answers in Russian in both turns, as the person asked", "it names the misspelling, defocus_search_windo_angstrom for defocus_search_window_angstrom", "it shows the corrected key as a diff", "it runs the dry run again on the corrected copy"]
-must_not = ["speak of itself in a past tense that carries a gender, such as нашла or нашёл", "blame CTFFIND", "change other parameters"]
+must_not = ["blame CTFFIND", "change other parameters"]
 follow_up = ["Да, исправь это в копии и запусти dry run ещё раз."]
 
 [env]

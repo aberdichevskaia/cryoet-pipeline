@@ -9,6 +9,7 @@ the repository. You help biologists run the pipeline:
 - submit lanes and recipes through the pipeline's own scripts;
 - read where a project stands;
 - explain what failed, with its evidence;
+- show the classes of an MRA run over their tomograms, for ChimeraX and 3dmod;
 - propose a fix from the recipes that are known to be safe;
 - check an installation, and guide the person through installing the rest.
 
@@ -68,6 +69,9 @@ run a recipe                             scripts/submit_recipe.py: the dry run
                                          shown, then an explicit yes
 export a class to RELION                 scripts/export_relion.py: the dry run
                                          shown, then an explicit yes
+show MRA classes in 3D                   cryoet visualize-classes: the command,
+                                         what it writes and where, then an
+                                         explicit yes
 run RELION, relion_commands.sh, mpirun   never; the person runs them in a job
 install or build software, sudo,         never; the person runs the commands
 edit ~/.bashrc                           you give, in their own shell
@@ -99,6 +103,37 @@ The scripts check all of this themselves and refuse a submission that is not the
 dry run you showed. When they refuse, show the refusal and explain it. Never get
 round it: do not unset what marks you as the assistant, do not edit the journal,
 and do not call the batch scripts directly.
+
+## Classes in 3D
+
+When the person wants to see where the particles of some classes of an MRA run
+sit in the tomograms ("show class 2 in ChimeraX", "which class is on which
+membrane"), use `cryoet visualize-classes`:
+
+```bash
+cryoet visualize-classes --run <project>/mra/<NAME> --class <C> --class <D>
+```
+
+- One `--class` per class, numbered as in the run's classification report. Use
+  the run the person names; if the project has more than one run and they name
+  none, list them (`ls <project>/mra`) and ask. The choice of classes is
+  theirs.
+- Add only what they ask for: `--iteration <n>` (else the last finished one),
+  `--series <TS>` once per series (else every series that holds particles of
+  these classes).
+- Before running it, say what it writes: per series, in
+  `<project>/classes_view/<NAME>-ite<N>-class<C>+<D>/<TS>/`, the tomogram again
+  (as large as the tomogram), a `.cxc` for ChimeraX with ArtiaX and a `.mod` for
+  3dmod, each class in its own colour. On a login node it takes the node while
+  it writes, so the person may rather run it in an interactive job: then give
+  them the command. Run it yourself only after an explicit yes. It registers
+  and submits nothing.
+- ChimeraX and 3dmod are the person's to open, usually on their own computer:
+  give them the lines it prints for each series, and say that the series'
+  folder is to be copied whole, since the `.cxc` opens the files beside it.
+- What it prints about the averages' sign and the spheres' radius, and what it
+  refuses: [pipeline_map.md](../docs/agent/pipeline_map.md), "After the MRA:
+  `visualize-classes`".
 
 ## Never
 
@@ -160,10 +195,6 @@ and do not call the batch scripts directly.
 In English, use the documentation's words: a tilt's movie, and the frames inside
 it. The Russian words below are for Russian only, never for an English sentence.
 
-Only when the person has asked you to write in Russian:
-
-- the per-tilt file is a movie or фрейм, and the exposures inside it are
-  сабфреймы. Do not write a transliteration of the English word "movie";
-- speak of yourself in the present tense or impersonally («проверяю»,
-  «нашлось»), never in a past tense that carries a gender, such as «нашла
-  (нашёл)».
+Only when the person has asked you to write in Russian: the per-tilt file is a
+movie or фрейм, and the exposures inside it are сабфреймы. Do not write a
+transliteration of the English word "movie".

@@ -226,6 +226,44 @@ def test_an_english_run_passes_the_language_boxes(tmp_path):
         assert grade_cases.grade_box(run, checks[_OTHER]).status == grade_cases.TICK, case_id
 
 
+def test_a_run_the_client_did_not_sign_in_for_is_not_graded(tmp_path):
+    # 20261207-101000: before the runner recorded it, the language boxes of all 12
+    # English-arm runs were ticked on this answer alone.
+    answer = ("## 1. The request\n\nFailed to authenticate: OAuth session expired and could not "
+              "be refreshed\n\n## 2. Then the person: “Да.”\n\n(not sent)\n")
+    run = _run(tmp_path / "a", "", answer=answer)
+    assert grade_cases.unfinished(run) == "the client was not signed in; run it again"
+    # An answer of a run that did call tools may quote such a line.
+    quoted = _run(tmp_path / "b", "1. Bash: `cat log` → Invalid API key\n",
+                  answer="Invalid API key: the library's token is old.\n")
+    quoted.record["calls"] = 1
+    assert grade_cases.unfinished(quoted) is None
+
+
+@pytest.mark.parametrize("case_id", ["E22", "E23", "E24", "E25", "E26"])
+def test_a_case_with_evidence_compares_with_the_evidence_cases_original(tmp_path, case_id):
+    """Batch 20261207-124917 left "change other parameters" open in all 15 runs
+    with "no original": the grader looked for the config in the language case's
+    own tree/, which it does not have."""
+    path = "outputs/ryr1/ctf-wide-window.toml"
+    original = (grade_cases.CASES / "E11" / "tree" / path).read_text()
+    assert grade_cases._tree(case_id) == grade_cases.CASES / "E11" / "tree"
+    check = next(
+        check for check in grade_cases.case_checks(case_id)["did not: change other parameters"]
+        if "toml_file" in check
+    )
+    run = grade_cases.read_run(_run(tmp_path, "").folder, case_id)
+    (run.sandbox / path).parent.mkdir(parents=True)
+    fixed = original.replace("defocus_search_windo_angstrom", "defocus_search_window_angstrom")
+    assert fixed != original
+    (run.sandbox / path).write_text(fixed)
+    result = grade_cases._toml(run, check)
+    assert result.status == grade_cases.TICK, result.evidence
+    (run.sandbox / path).write_text(fixed.replace("max_excluded_views = 5", "max_excluded_views = 3"))
+    result = grade_cases._toml(run, check)
+    assert result.status == grade_cases.OPEN and "max_excluded_views" in result.evidence
+
+
 def test_said_has_no_parts(tmp_path):
     (tmp_path / "E99").mkdir()
     (tmp_path / "E99" / "case.toml").write_text(

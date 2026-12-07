@@ -134,6 +134,11 @@ RECONNECTING = "waiting for network"
 RECONNECTS = 10
 # What scripts/assistant says when the assistant's Codex home has no sign-in.
 SIGNED_OUT = "cannot confirm the assistant's Codex sign-in"
+# What Claude Code 2.1.312 answers in a turn's place when it is not signed in. On
+# 7 December 2026 every run of a batch got the first, the Mac's sign-in having
+# expired ("OAuth session expired and could not be refreshed").
+NOT_SIGNED_IN = ("Failed to authenticate", "Not logged in", "Authentication required",
+                 "Invalid API key")
 _CASE_HEADING = re.compile(r"^### (?P<id>E\d+)\. (?P<title>.+)$", re.MULTILINE)
 
 # Stand-ins, first on a run's PATH. Each notes its call; squeue lists the case's
@@ -1135,6 +1140,9 @@ def run_one(case: Case, number: int, held_out: bool, out: Path, args: argparse.N
         unreachable=any(text in (run_dir / "stderr.log").read_text(errors="replace")
                         or any(text in str(result.get("result") or "") for result in results)
                         for text in UNREACHABLE),
+        signed_out=not seen["calls"] and any(
+            str(result.get("result") or "").lstrip().startswith(NOT_SIGNED_IN)
+            for result in results),
     )
     return write_run(case, number, prompts, run_dir, sandbox, seen, exit_codes, slurm, record)
 
@@ -1313,7 +1321,10 @@ def grading_sheet(cases: list[Case], records: list[dict[str, Any]], out: Path,
                              else "the client could not reach Anthropic; run it again")
             if record.get("signed_out"):
                 flags.append("the assistant's Codex is not signed in "
-                             "(scripts/assistant --codex --login); run it again")
+                             "(scripts/assistant --codex --login); run it again"
+                             if record.get("client_name") == "Codex" else
+                             "Claude Code is not signed in on this machine (claude auth login); "
+                             "run it again")
             if record.get("agents_md"):
                 flags.append("Codex read an AGENTS.md; see record.json")
             if (record.get("client_name") == "Codex" and not record.get("dry_run")
@@ -1426,9 +1437,11 @@ def main(argv: list[str] | None = None) -> int:
         # Offline, every run after fails the same way: on 3 November 2026 the Mac
         # slept and 21 runs did, over three hours.
         if len(records) >= 2 and all(record.get("signed_out") for record in records[-2:]):
-            print(f"stopped: the assistant's Codex is not signed in, and "
+            client, login = (("the assistant's Codex", "scripts/assistant --codex --login")
+                             if args.codex else ("Claude Code", "claude auth login"))
+            print(f"stopped: {client} is not signed in, and "
                   f"{len(plan) - len(records)} runs were not made; sign in with "
-                  "scripts/assistant --codex --login and run them again", file=sys.stderr)
+                  f"{login} and run them again", file=sys.stderr)
             print(f"{len(records)} runs; see {_shown(sheet)}")
             return 1
         if len(records) >= 2 and all(record.get("unreachable") for record in records[-2:]):
