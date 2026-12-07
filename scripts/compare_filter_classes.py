@@ -26,6 +26,19 @@ of the template axis to the normal, and the median pick score; then which class 
 and the dropped picks went to, and a chi-square test of kept against class. The series
 of the run without a table are named with their particle counts.
 
+A second table splits each class by the filter's decision and says how the particles
+were oriented to the beam, at their picks' poses (the run's starting table) and at the
+iteration's refined ones: the share whose template axis the series measured
+(scripts/class_orientations.py's wedge rule over the series' tilt range, read from the
+table's columns 14-15, Dynamo's range negated), the share whose axis lies within 30 deg
+of the beam, and the median turn from the pick's axis to the refined one. For a particle
+whose axis is its membrane's normal, as RyR1's fourfold axis is, a membrane whose
+normal the series did not measure is flat in the lamella and lost to the missing wedge,
+so its segmentation has nothing there to measure the pick against. The kept picks lie
+along a segmented membrane's normal, which a segmentation can only have where the
+series measured it: they should be measured nearly all, or the axes here are not the
+filter's.
+
 What it can tell: whether the picks the filter would drop are the ones the MRA put in
 a class of noise or bare membrane, and whether it would lose particles of the class
 that looks like the target. The classes are the run's channels; which channel looks
@@ -42,15 +55,18 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+from class_orientations import axis_of, measured
 from scipy.spatial import cKDTree
 from scipy.stats import chi2_contingency
 
 from cryoet_pipeline.mra_runs import PARTICLES, PLAN, node_folder
 from cryoet_pipeline.particle_tables import read_particle_table
 from cryoet_pipeline.reports.classification_reader import read_classification
-from cryoet_pipeline.reports.dynamo_project import _starting_table
+from cryoet_pipeline.reports.dynamo_project import _starting_table, read_table
 
-TAG, POSITION = 0, slice(23, 26)
+TAG, ANGLES, YTILT, POSITION = 0, slice(6, 9), slice(13, 15), slice(23, 26)
+ANGLE_COLUMNS = ("tdrot_deg", "tilt_deg", "narot_deg")
+NEAR_BEAM_DEG = 30.0
 # Columns 24-26 of an export's table hold the native pick position plus 0.5.
 POSITION_OFFSET = 0.5
 KEPT, DROPPED, NO_NORMAL = "kept", "dropped, with a normal", "dropped, no normal"
@@ -58,7 +74,9 @@ KEPT, DROPPED, NO_NORMAL = "kept", "dropped, with a normal", "dropped, no normal
 
 @dataclass
 class Particles:
-    """The run's real particles at one iteration: tag, series, pick position, class."""
+    """The run's real particles at one iteration: tag, series, pick position, class;
+    their template axis at the starting (pick) and refined pose, in the tomogram's frame
+    (NaN where the iteration did not refine one), and their series' tilt range."""
 
     number: int
     tags: np.ndarray
@@ -67,6 +85,9 @@ class Particles:
     classes: np.ndarray
     decoys: int
     problems: list[str]
+    starting_axes: np.ndarray
+    refined_axes: np.ndarray
+    tilt_ranges: np.ndarray
 
 
 def _finished(run: Path, iteration: int | None, manifest: Path | None):  # noqa: ANN202
@@ -83,6 +104,20 @@ def _finished(run: Path, iteration: int | None, manifest: Path | None):  # noqa:
     return result, number, own, problems
 
 
+def _axes(angles: dict[int, np.ndarray], tags: np.ndarray) -> np.ndarray:
+    """The template's z axis at Dynamo's angles (tdrot, tilt, narot), by tag; NaN without."""
+
+    return np.array([axis_of(np.asarray(angles[int(tag)], dtype=float), 2)
+                     if int(tag) in angles else np.full(3, np.nan) for tag in tags])
+
+
+def _series_range(ymin: float, ymax: float) -> tuple[float, float]:
+    """The series' tilt range from Dynamo's ytilt columns, which hold it negated
+    (`dynamo_search.dynamo_ytilt`)."""
+
+    return -float(ymax), -float(ymin)
+
+
 def read_run(run: Path, iteration: int | None, export: Path | None) -> Particles:
     if (run / PLAN).is_file():
         variables = (json.loads((run / PLAN).read_text()).get("setup") or {}).get(
@@ -95,6 +130,16 @@ def read_run(run: Path, iteration: int | None, export: Path | None) -> Particles
         series = np.asarray(setup["tilt_series_id"]).astype(str)
         positions = np.column_stack([setup[f"position_{axis}_px"] for axis in "xyz"]).astype(float)
         decoy = np.asarray(setup["decoy"]).astype(bool)
+        starting_angles = {int(tag): row for tag, row in zip(
+            tags, np.column_stack([setup[name] for name in ANGLE_COLUMNS]), strict=True)}
+        last, _ = read_particle_table(node_folder(run, number) / PARTICLES)
+        assigned = np.asarray(last["assigned"]).astype(bool)
+        refined_angles = {int(tag): row for tag, row in zip(
+            last["particle_id"][assigned],
+            np.column_stack([last[name] for name in ANGLE_COLUMNS])[assigned], strict=True)}
+        ranges = np.array([_series_range(low, high) for low, high in
+                           zip(setup["tilt_min_deg"], setup["tilt_max_deg"], strict=True)])
+        manifest_ranges = {}
     else:
         path = (export if export is not None else run.parent) / "export_manifest.json"
         if not path.is_file():
@@ -104,8 +149,8 @@ def read_run(run: Path, iteration: int | None, export: Path | None) -> Particles
         result, number, own, problems = _finished(run, iteration, path)
         entries = {int(entry["tag"]): entry
                    for entry in json.loads(path.read_text()).get("particles", [])}
-        starting = {int(row[TAG]): row[POSITION] - POSITION_OFFSET
-                    for row in _starting_table(run, problems)}
+        table = {int(row[TAG]): row for row in _starting_table(run, problems)}
+        starting = {tag: row[POSITION] - POSITION_OFFSET for tag, row in table.items()}
         tags = np.asarray(result.tags, dtype=int)
         missing = [int(tag) for tag in tags if int(tag) not in entries]
         if missing:
@@ -121,10 +166,29 @@ def read_run(run: Path, iteration: int | None, export: Path | None) -> Particles
             except (KeyError, TypeError, ValueError):
                 positions[i] = starting[int(tag)]
         decoy = np.array([entries[int(tag)].get("decoy") is True for tag in tags])
+        starting_angles = {tag: row[ANGLES] for tag, row in table.items()}
+        refined_angles = {}
+        for channel in sorted(set(own.values())):
+            path_refined = (run / "results" / f"ite_{number:04d}" / "averages"
+                            / f"refined_table_ref_{channel:03d}_ite_{number:04d}.tbl")
+            if not path_refined.is_file():
+                problems.append(f"no {path_refined.name}: class {channel} has no refined poses")
+                continue
+            refined_angles.update({int(row[TAG]): row[ANGLES] for row in read_table(path_refined)
+                                   if own.get(int(row[TAG])) == channel})
+        ranges = np.array([_series_range(*table[int(tag)][YTILT]) for tag in tags])
+        manifest_ranges = (json.loads(path.read_text()).get("wedge") or {}).get("ranges") or {}
+    for name, pair in manifest_ranges.items():
+        rows = series == name
+        if rows.any() and not np.allclose(ranges[rows], [float(value) for value in pair]):
+            table_range = tuple(float(value) for value in ranges[rows][0])
+            problems.append(f"{name}: the table's tilt range {table_range} is not "
+                            f"the export manifest's {tuple(float(value) for value in pair)}")
     classes = np.array([own.get(int(tag), 0) for tag in tags])
     real = ~decoy
     return Particles(number, tags[real], series[real], positions[real], classes[real],
-                     int(decoy.sum()), problems)
+                     int(decoy.sum()), problems, _axes(starting_angles, tags[real]),
+                     _axes(refined_angles, tags[real]), ranges[real])
 
 
 def filter_table(project: Path, series: str, label: str) -> Path | None:
@@ -160,11 +224,12 @@ def _median(values: np.ndarray) -> str:
 
 def match(particles: Particles, project: Path, label: str,
           match_px: float) -> tuple[dict[str, np.ndarray], list[str]]:
-    """Each classed particle with a filter table: its class and its pick's row of the
-    table (status, distance, angle, score); and a line per series on how they matched."""
+    """Each classed particle with a filter table: its index in `particles`, its class and
+    its pick's row of the table (status, distance, angle, score); and a line per series on
+    how they matched."""
 
-    matched: dict[str, list[np.ndarray]] = {key: [] for key in
-                                            ("class", "status", "distance", "angle", "score")}
+    matched: dict[str, list[np.ndarray]] = {key: [] for key in ("index", "class", "status",
+                                                                "distance", "angle", "score")}
     notes: list[str] = []
     without: list[str] = []
     for series in sorted(set(particles.series.tolist())):
@@ -184,6 +249,7 @@ def match(particles: Particles, project: Path, label: str,
             + (f" (max offset {distance[found].max():.2f} px)" if found.any() else "")
             + (f", {int((~found).sum()):,} not within {match_px:g} px" if (~found).any() else "")
             + (f", {twice:,} picks matched twice" if twice else ""))
+        matched["index"].append(here[found])
         matched["class"].append(particles.classes[here][found])
         for key in ("status", "distance", "angle", "score"):
             matched[key].append(table[key][rows])
@@ -246,6 +312,72 @@ def report(particles: Particles, project: Path, label: str, match_px: float,
     if len(counts) > 1 and (counts.sum(axis=0) > 0).all():
         statistic, p_value, freedom, _ = chi2_contingency(counts)
         print(f"kept against class: chi-square {statistic:.1f}, {freedom} df, p {p_value:.2g}")
+
+    print()
+    print(f"{'by class and decision':32s}{'':>10s}{'axis measured':>20s}"
+          f"{f'axis within {NEAR_BEAM_DEG:g} deg':>20s}{'turn pick':>12s}")
+    print(f"{'':32s}{'particles':>10s}{'pick':>10s}{'refined':>10s}{'pick':>10s}"
+          f"{'refined':>10s}{'to refined':>12s}")
+    share = lambda value: "-" if np.isnan(value) else f"{value:.0%}"  # noqa: E731
+    for (channel, status), row in orientation_rows(particles, data).items():
+        name = ("all" if channel == 0 else f"class {channel}") + f", {status}"
+        print(f"{name:32s}{row['particles']:>10,d}{share(row['measured_pick']):>10s}"
+              f"{share(row['measured_refined']):>10s}{share(row['near_beam_pick']):>10s}"
+              f"{share(row['near_beam_refined']):>10s}"
+              + ("-" if np.isnan(row["turn_deg"]) else f"{row['turn_deg']:.1f}").rjust(12))
+    chance = 1 - np.cos(np.radians(NEAR_BEAM_DEG))
+    print(f"(axis measured: the series' tilt range saw that direction; within "
+          f"{NEAR_BEAM_DEG:g} deg of the beam: a top view, as {chance:.0%} of random axes are)")
+
+
+def _line_angle(first: np.ndarray, second: np.ndarray) -> np.ndarray:
+    """Degrees between two sets of axes, each taken as a line."""
+
+    cosine = np.abs(np.einsum("ij,ij->i", first, second))
+    return np.degrees(np.arccos(np.clip(cosine, 0.0, 1.0)))
+
+
+def orientation_rows(particles: Particles,
+                     data: dict[str, np.ndarray]) -> dict[tuple[int, str], dict]:
+    """Per class (0 for all) and decision: how many, the shares whose axis the series
+    measured and that lie near the beam, at the pick's pose and the refined one, and the
+    median turn between them. Shares are of the particles that have that pose."""
+
+    index = data["index"]
+    beam = np.array([0.0, 0.0, 1.0])
+    poses = {"pick": particles.starting_axes[index], "refined": particles.refined_axes[index]}
+    ranges = particles.tilt_ranges[index]
+    columns: dict[str, np.ndarray] = {}
+    for name, axes in poses.items():
+        known = np.isfinite(axes).all(axis=1)
+        seen = np.full(len(index), np.nan)
+        seen[known] = [measured(axis, tuple(pair))
+                       for axis, pair in zip(axes[known], ranges[known], strict=True)]
+        near = np.full(len(index), np.nan)
+        near[known] = _line_angle(axes[known], np.tile(beam, (int(known.sum()), 1))) \
+            <= NEAR_BEAM_DEG
+        columns[f"measured_{name}"], columns[f"near_beam_{name}"] = seen, near
+    both = np.isfinite(poses["pick"]).all(axis=1) & np.isfinite(poses["refined"]).all(axis=1)
+    turn = np.full(len(index), np.nan)
+    turn[both] = _line_angle(poses["pick"][both], poses["refined"][both])
+
+    rows: dict[tuple[int, str], dict] = {}
+    channels = sorted({int(channel) for channel in data["class"]})
+    for channel in [*channels, 0]:
+        for status in (KEPT, DROPPED, NO_NORMAL):
+            chosen = (data["status"] == status) & ((data["class"] == channel) | (channel == 0))
+            if not chosen.any():
+                continue
+            row: dict = {"particles": int(chosen.sum())}
+            for key, values in columns.items():
+                picked = values[chosen]
+                picked = picked[np.isfinite(picked)]
+                row[key] = float(picked.mean()) if len(picked) else float("nan")
+            turns = turn[chosen]
+            turns = turns[np.isfinite(turns)]
+            row["turn_deg"] = float(np.median(turns)) if len(turns) else float("nan")
+            rows[(channel, status)] = row
+    return rows
 
 
 def main() -> int:
