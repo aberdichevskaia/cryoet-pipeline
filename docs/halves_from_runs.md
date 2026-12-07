@@ -15,7 +15,13 @@ of the registry, with no export. Agreed on 2026-11-05 and built the same day (St
 members of one class after the last finished iteration of its run that are also
 members of the other run's class, decoys left out. It deals them into two halves at
 random, series by series (`--seed`), so both halves hold every series in the same
-proportion. Each half's starting pose is the first run's refined pose of that
+proportion. Since 7 December 2026 (split version 2) particles of a series whose
+centres, the pick plus the starting shift, lie within `--neighbour-distance` px of
+each other, half the box unless given, go to one half: pytom keeps picks only half
+a particle apart, and one particle picked twice, dealt apart, would sit in both
+halves and raise their FSC. A series' halves differ by no more than its largest
+linked group (23 particles on RyR1, where a whole box linked groups of 274). Each
+half's starting pose is the first run's refined pose of that
 particle in that channel. Both halves get the same start, that run's class average
 of that iteration low-passed to A. Each half becomes an export folder,
 `OUT-half1` and `OUT-half2`: links to the parent export's particle files, the

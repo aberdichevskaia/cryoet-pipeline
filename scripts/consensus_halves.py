@@ -54,7 +54,21 @@ same export; decoys are left out. Their poses are the first run's: each one's sh
 and angles (columns 4-9) in that channel's refined table of that iteration. Every
 other column is the export's initial.tbl, so nothing the MRA wrote into its tables
 (class, CC, ...) comes along. The particles are dealt into two halves at random,
-series by series (--seed), so both halves hold every series in the same proportion.
+series by series (--seed), so both halves hold every series in the same proportion,
+and particles of a series whose centres (the pick plus the starting shift, in the
+tomogram's voxels, as the RELION export places them) lie within --neighbour-distance
+of each other, half the box unless given, are linked and a linked group goes to one
+half. pytom keeps picks only half a particle apart, so one particle can be picked
+twice (ribo-mdc, 2026-12-07: 124 pairs at one x and y, pytom's radius plus one
+voxel apart in z); dealt apart, its two copies would put one particle into both
+halves and raise their FSC. Half the box, one particle diameter by the box rule,
+links those copies and leaves groups small: on RyR1 (mra_pad_ssn_g2, iteration 5)
+the largest held 23 particles and every series split evenly, where the RELION
+export's link of a whole box made groups of up to 274 and put 12 of a series'
+particles in one half against 279 in the other. Within a series the groups are
+dealt largest first, each to the half with fewer of that series so far, a tie to
+the half with fewer overall, then by the seed; a series' halves differ by no more
+than its largest group.
 Each half is an export of its own, <out>-half1 and <out>-half2, written as
 scripts/split_export_by_view.py writes its groups (links to the export's particle
 files, initial.tbl, export_manifest.json with the split recorded under
@@ -120,18 +134,24 @@ import mrcfile
 import numpy as np
 import torch
 from fsc_phase_randomization import crossing_text, falls
+from scipy.spatial import cKDTree  # type: ignore[import-untyped]
 from split_export_by_view import write_subexport
 
 from cryoet_pipeline.backends.dynamo_search import _half_map_fsc, euler_matrix
 from cryoet_pipeline.filters import low_pass_filter_volume
 from cryoet_pipeline.models import ArtifactKind
-from cryoet_pipeline.mra_runs import HALVES, PLAN, START, STEP_SPLIT, node_folder
-from cryoet_pipeline.particle_tables import DYNAMO_POSES, write_particle_table
+from cryoet_pipeline.mra_runs import HALVES, PARTICLES, PLAN, START, STEP_SPLIT, node_folder
+from cryoet_pipeline.particle_tables import (
+    DYNAMO_POSES,
+    read_particle_table,
+    write_particle_table,
+)
+from cryoet_pipeline.relion_export import _linked
 from cryoet_pipeline.reports.classification import ClassificationRun, Pose, PoseTable
 from cryoet_pipeline.reports.classification_reader import read_classification, starting_average
 from cryoet_pipeline.runs import RunInput, Selection, completed, writing
 
-SPLIT_VERSION = 1
+SPLIT_VERSION = 2
 """Declared: raised by hand when a change moves what a split of two runs writes."""
 
 POSE = slice(3, 9)
@@ -191,12 +211,15 @@ def _from_registry(run: Path) -> bool:
     return path.is_file() and isinstance(json.loads(path.read_text()).get("particles"), dict)
 
 
-def _deal(chosen: list[int], series: Mapping[int, str], seed: int) -> dict[int, list[int]]:
-    """The particles dealt into two halves at random, series by series.
+def _deal(chosen: list[int], series: Mapping[int, str], centres: Mapping[int, np.ndarray],
+          link: float, seed: int) -> tuple[dict[int, list[int]], list[int]]:
+    """The particles dealt into two halves at random, series by series, neighbours
+    within `link` of each other in one half; and the sizes of the linked groups that
+    hold more than one particle, largest first.
 
-    Dealt alternately after a shuffle within each series. A series with an odd count
-    gives its extra particle to the half it started with, so the next one starts with
-    the other half.
+    Within a series the groups, shuffled, are dealt largest first, each to the half
+    with fewer of that series so far, a tie to the half with fewer overall, then by
+    the seed.
     """
 
     rng = np.random.default_rng(seed)
@@ -204,13 +227,43 @@ def _deal(chosen: list[int], series: Mapping[int, str], seed: int) -> dict[int, 
     for tag in chosen:
         by_series[series[tag]].append(tag)
     halves: dict[int, list[int]] = {1: [], 2: []}
-    first = 1
+    linked: list[int] = []
     for name in sorted(by_series):
-        for index, tag in enumerate(rng.permutation(by_series[name])):
-            halves[first if index % 2 == 0 else 3 - first].append(int(tag))
-        if len(by_series[name]) % 2:
-            first = 3 - first
-    return halves
+        tags = sorted(by_series[name])
+        points = np.array([centres[tag] for tag in tags], dtype=float).reshape(len(tags), 3)
+        pairs = cKDTree(points).query_pairs(r=link)
+        groups = [[tags[index] for index in group] for group in _linked(len(tags), pairs)]
+        # sorted() is stable: groups of one size stay in the seed's order.
+        dealt = sorted((groups[index] for index in rng.permutation(len(groups))),
+                       key=len, reverse=True)
+        here = {1: 0, 2: 0}
+        for group in dealt:
+            if here[1] != here[2]:
+                half = 1 if here[1] < here[2] else 2
+            elif len(halves[1]) != len(halves[2]):
+                half = 1 if len(halves[1]) < len(halves[2]) else 2
+            else:
+                half = int(rng.integers(1, 3))
+            halves[half] += group
+            here[half] += len(group)
+            if len(group) > 1:
+                linked.append(len(group))
+    return halves, sorted(linked, reverse=True)
+
+
+def _link_distance(args: argparse.Namespace, box: int) -> float:
+    """--neighbour-distance, else half the box, in the particles' pixels."""
+
+    link = args.neighbour_distance if args.neighbour_distance is not None else box / 2
+    if not link >= 0:
+        raise SystemExit(f"--neighbour-distance {link}: give 0 or more pixels")
+    return float(link)
+
+
+def _say_linked(link: float, linked: list[int]) -> None:
+    print(f"neighbours within {link:g} px kept in one half: "
+          + (f"{len(linked)} groups of {sum(linked):,} particles, the largest "
+             + ", ".join(map(str, linked[:5])) if linked else "none"))
 
 
 def _start(run: ClassificationRun, project: Path, channel: int, number: int, lowpass: float,
@@ -296,7 +349,12 @@ def split(args: argparse.Namespace) -> int:
         tokens[POSE] = [f"{value:.12g}" for value in refined[tag]]
         return " ".join(tokens)
 
-    halves = _deal(chosen, series, args.seed)
+    # Columns 24-26: the pick in the tomogram's voxels (plus 0.5 for all alike).
+    centres = {tag: np.array([float(value) for value in lines[tag].split()[23:26]])
+               + refined[tag][:3] for tag in chosen}
+    link = _link_distance(args, run.box_px)
+    halves, linked = _deal(chosen, series, centres, link, args.seed)
+    _say_linked(link, linked)
     start, start_note = _start(run, project, channel, number, args.start_lowpass, spacing)
     written: Path | None = None
     for half, folder in folders.items():
@@ -307,6 +365,7 @@ def split(args: argparse.Namespace) -> int:
                 "poses": f"{project.name} class {channel}, iteration {number}",
                 "agree": f"{agree.name} class {agree_channel}, iteration {agree_number}",
                 "particles": len(tags), "seed": args.seed,
+                "neighbour_distance_px": link, "linked_groups": linked,
                 "start_reference": "start_reference.mrc: " + start_note,
                 "start_lowpass_angstrom": args.start_lowpass,
             },
@@ -372,7 +431,14 @@ def split_runs(args: argparse.Namespace) -> int:
     pose_note = (f"the poses {project.name} started the particles from (their picks')"
                  if picked else f"{project.name}'s refined poses in class {channel}, "
                  f"iteration {number}")
-    halves = _deal(chosen, run.series, args.seed)
+    setup, _ = read_particle_table(node_folder(project, 0) / PARTICLES)
+    picks = {int(tag): np.array(xyz, dtype=float) for tag, xyz in zip(
+        setup["particle_id"],
+        np.column_stack([setup[f"position_{axis}_px"] for axis in "xyz"]), strict=True)}
+    centres = {tag: picks[tag] + starts[tag][:3] for tag in chosen}
+    link = _link_distance(args, run.box_px)
+    halves, linked = _deal(chosen, run.series, centres, link, args.seed)
+    _say_linked(link, linked)
 
     nodes = [(project, number), (agree, agree_number)]
     records = [completed(node_folder(path, at)) for path, at in nodes]
@@ -391,6 +457,7 @@ def split_runs(args: argparse.Namespace) -> int:
         "poses": {"run": project.name, "channel": channel, "iteration": number},
         "agree": {"run": agree.name, "channel": agree_channel, "iteration": agree_number},
         "seed": args.seed, "start_lowpass_angstrom": float(args.start_lowpass),
+        "neighbour_distance_px": link,
         # Where the project is, the runs' plans say: paths stay out of fingerprints.
         "particles": {key: value for key, value in particles.items() if key != "project"},
     }
@@ -594,6 +661,10 @@ def main() -> int:
                         help="the halves go to <out>-half1 and <out>-half2; for runs of the "
                         "registry, the split itself, <project>/mra/<name>")
     making.add_argument("--seed", type=int, default=20261026, help="for the random split")
+    making.add_argument("--neighbour-distance", type=float, default=None,
+                        help="pixels: particles of a series whose centres lie this close go "
+                             "to one half (default half the box, one particle diameter by "
+                             "the box rule; 0 links none)")
     making.add_argument("--start-poses", choices=("refined", "picked"), default="refined",
                         help="refined (the default): each particle starts from its pose in the "
                         "first run's class at that iteration, and the start is that class's "
