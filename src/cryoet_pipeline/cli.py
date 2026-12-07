@@ -3352,6 +3352,17 @@ def pick_particles(
             "peaks apart differs from the one that sets the angular sampling.",
         ),
     ] = None,
+    pytom_min_separation: Annotated[
+        float | None,
+        typer.Option(
+            min=0.0,
+            help="Angstrom: of two picks closer than this, the lower-scoring one is "
+            "dropped after extraction, so that one particle is not picked twice. Off "
+            "by default: pytom keeps picks half the extraction diameter apart, and a "
+            "larger separation drops real neighbours as well as duplicates. pytom's "
+            "list is kept beside the picks as *_pytom_candidates.star.",
+        ),
+    ] = None,
     pytom_non_spherical_mask: Annotated[
         bool | None,
         typer.Option(
@@ -3587,6 +3598,8 @@ def pick_particles(
     parameters["pytom_spectral_whitening"] = pytom_spectral_whitening
     if pytom_extract_particle_diameter is not None:
         parameters["pytom_extract_particle_diameter"] = pytom_extract_particle_diameter
+    if pytom_min_separation is not None:
+        parameters["pytom_min_separation"] = pytom_min_separation
     if pytom_non_spherical_mask is not None:
         parameters["pytom_non_spherical_mask"] = pytom_non_spherical_mask
     if pytom_rng_seed is not None:

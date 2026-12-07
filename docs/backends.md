@@ -454,6 +454,13 @@ they are different numbers:
 - extraction, where half of it is the minimum distance kept between accepted
   peaks — `--pytom-extract-particle-diameter`, defaulting to the matching one.
 
+pytom's half-diameter lets one particle be picked twice, the two ends of one
+stretched correlation peak half a particle apart. `--pytom-min-separation`
+drops the lower-scoring of any two picks closer than it, after extraction.
+It is off unless set, because a whole diameter also drops real neighbours (43%
+of RyR1's picks at 340 A): duplicates are left for removal after alignment,
+by distance, in RELION or the RELION export.
+
 A lattice makes the split necessary: matching wants the sampling that the
 template's longest axis implies, extraction wants peaks no closer than the
 lattice repeat. Driving matching with `--pytom-angular-search` leaves no

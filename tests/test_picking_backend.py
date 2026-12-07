@@ -131,6 +131,9 @@ def test_pytom_match_pick_writes_star_and_qc(tmp_path: Path) -> None:
     assert match_artifact.parent_ids == [tomogram.id, segmentation.id]
     assert registry.descends_from(picks.id, tomogram.id)
     assert registry.descends_from(picks.id, segmentation.id)
+    # The two picks sit sqrt(27) = 5.2 voxels apart, under one particle
+    # diameter (100 A / 13.5 A = 7.4 voxels), and both stay: no separation is
+    # applied unless asked for.
     assert picks.shape == (2,)
     assert picks.pixel_spacing_angstrom == pytest.approx(13.5)
     assert picks.parameters["input_tomogram_id"] == tomogram.id
@@ -158,6 +161,10 @@ def test_pytom_match_pick_writes_star_and_qc(tmp_path: Path) -> None:
     assert report["status"] == QcStatus.PASS.value
     assert report["particle_count"] == 2
     assert report["mean_score"] == pytest.approx(0.6)
+    assert report["pytom_particle_count"] == 2
+    assert report["min_separation_px"] is None
+    assert report["dropped_too_close"] is None
+    assert Path(picks.parameters["pytom_candidates_path"]).read_text() == picks.path.read_text()
     assert report["input_tomogram_id"] == tomogram.id
     assert report["segmentation_id"] == segmentation.id
     assert Path(picks.parameters["command_log_path"]).is_file()
@@ -1383,8 +1390,16 @@ def test_a_match_without_a_map_says_so_rather_than_failing(tmp_path: Path) -> No
     assert "0 *_scores.mrc" in picks.parameters["pytom_scores_preview_error"]
 
 
+_ONE_PICK = "data_\n\nloop_\n_rlnCoordinateZ #1\n_rlnLCCmax #2\n1.000000 0.500000\n"
+
+
 def _pick_with(
-    root: Path, *, scores: np.ndarray | None = None, **parameters: object
+    root: Path,
+    *,
+    scores: np.ndarray | None = None,
+    star: str = _ONE_PICK,
+    job: str = "{}",
+    **parameters: object,
 ) -> tuple[Artifact, list[str], ArtifactRegistry]:
     """One run through the backend on fakes: the picks, the match command, the registry."""
 
@@ -1408,14 +1423,12 @@ def _pick_with(
     ) -> subprocess.CompletedProcess[str]:
         commands.append(list(command))
         if "-j" in command:
-            # Extraction: one pick, beside the job it read.
+            # Extraction: one pick unless told otherwise, beside the job it read.
             job_json = Path(command[command.index("-j") + 1])
-            (job_json.parent / "TS_TEST_particles.star").write_text(
-                "data_\n\nloop_\n_rlnCoordinateZ #1\n_rlnLCCmax #2\n1.000000 0.500000\n"
-            )
+            (job_json.parent / "TS_TEST_particles.star").write_text(star)
         else:
             destination = Path(command[command.index("-d") + 1])
-            (destination / "TS_TEST_job.json").write_text("{}")
+            (destination / "TS_TEST_job.json").write_text(job)
             if scores is not None:
                 with mrcfile.new(destination / "TS_TEST_scores.mrc") as handle:
                     handle.set_data(scores)
@@ -1442,6 +1455,97 @@ def _pick_with(
         registry,
     )
     return picks, commands[0], registry
+
+
+# Three picks at 13.5 A/px: a weaker one listed first, a better one 7 voxels
+# above it (under one 100 A diameter, 7.4 voxels) and a third 20 voxels away.
+_THREE_PICKS = (
+    "data_\n\nloop_\n_rlnCoordinateX #1\n_rlnCoordinateY #2\n_rlnCoordinateZ #3\n"
+    "_rlnLCCmax #4\n"
+    "10.000000 10.000000 10.000000 0.400000\n"
+    "10.000000 10.000000 17.000000 0.600000\n"
+    "30.000000 10.000000 10.000000 0.500000\n"
+)
+
+
+def test_of_two_picks_closer_than_a_particle_the_weaker_goes(tmp_path: Path) -> None:
+    """One particle picked twice, the two ends of one peak half a particle apart.
+
+    Seen on ribo-mdc on 2026-12-07: same x and y, z exactly pytom's exclusion
+    radius plus one apart, the two picks mostly in different MRA classes.
+    """
+
+    picks, _, _ = _pick_with(
+        tmp_path / "run",
+        star=_THREE_PICKS,
+        job=json.dumps({"job_stats": {"std": 0.1, "search_space": 1000.0}}),
+        pytom_min_separation=100.0,
+    )
+
+    rows = [line for line in picks.path.read_text().splitlines() if line[:1].isdigit()]
+    # pytom's order is kept: the dropped pick was the first row.
+    assert rows == [
+        "10.000000 10.000000 17.000000 0.600000",
+        "30.000000 10.000000 10.000000 0.500000",
+    ]
+    assert picks.shape == (2,)
+    candidates = Path(picks.parameters["pytom_candidates_path"])
+    assert candidates.read_text() == _THREE_PICKS
+    assert candidates.name.endswith("_pytom_candidates.star")
+    assert picks.parameters["pytom_candidates"] == 3
+    assert picks.parameters["dropped_too_close"] == 1
+    report = json.loads(Path(picks.parameters["qc_path"]).read_text())
+    assert report["particle_count"] == 2
+    assert report["pytom_particle_count"] == 3
+    assert report["dropped_too_close"] == 1
+    assert report["min_separation_px"] == pytest.approx(100.0 / 13.5)
+    assert report["dropped_distance_px_median"] == pytest.approx(7.0)
+    assert report["minimum_score"] == pytest.approx(0.5)
+    # Significance is pytom's list against the noise of its search: all three
+    # peaks, at 4, 6 and 5 sigma, clear the one-false-positive floor (3.1).
+    assert report["picks_above_one_false_positive"] == 3
+
+
+@pytest.mark.parametrize(
+    ("parameters", "separation_px"),
+    [
+        # Unset, pytom's list is handed on as it is, though the pair sits
+        # within one 100 A diameter: real neighbours come first (2026-12-07).
+        ({}, None),
+        # Zero says the same.
+        ({"pytom_min_separation": 0.0}, None),
+        # 90 A is 6.7 voxels, under the pair's 7.
+        ({"pytom_min_separation": 90.0}, 90.0 / 13.5),
+    ],
+)
+def test_the_separation_is_a_setting(
+    tmp_path: Path, parameters: dict[str, float], separation_px: float | None
+) -> None:
+    picks, _, _ = _pick_with(tmp_path / "run", star=_THREE_PICKS, **parameters)
+
+    assert picks.shape == (3,)
+    assert picks.path.read_text() == _THREE_PICKS
+    report = json.loads(Path(picks.parameters["qc_path"]).read_text())
+    assert report["pytom_particle_count"] == 3
+    if separation_px is None:
+        assert report["min_separation_px"] is None
+        assert report["dropped_too_close"] is None
+    else:
+        assert report["min_separation_px"] == pytest.approx(separation_px)
+        assert report["dropped_too_close"] == 0
+        assert report["dropped_distance_px_median"] is None
+
+
+def test_picks_without_x_and_y_are_handed_on_with_a_warning(tmp_path: Path) -> None:
+    star = "data_\n\nloop_\n_rlnCoordinateZ #1\n_rlnLCCmax #2\n1.0 0.5\n2.0 0.4\n"
+
+    picks, _, _ = _pick_with(tmp_path / "run", star=star, pytom_min_separation=100.0)
+
+    assert picks.path.read_text() == star
+    report = json.loads(Path(picks.parameters["qc_path"]).read_text())
+    assert report["status"] == QcStatus.WARNING.value
+    assert any("no x, y and z" in warning for warning in report["warnings"])
+    assert report["min_separation_px"] is None
 
 
 def test_defocus_for_pytom_follows_the_views_the_tomogram_kept(tmp_path: Path) -> None:

@@ -285,6 +285,7 @@ LANE_KEYS: dict[str, frozenset[str]] = {
                            "box_size_px"}),
     "pick": frozenset({
         "particle_diameter_angstrom", "extract_particle_diameter_angstrom",
+        "min_separation_angstrom",
         "z_axis_symmetry", "number_of_particles", "expected_particles_per_tomogram",
         "number_of_false_positives",
         "cut_off", "tophat_filter", "low_pass_angstrom", "random_phase_correction",
@@ -1052,6 +1053,8 @@ def _picking_steps(
              *flag("pytom-particle-diameter", pick["particle_diameter_angstrom"]),
              *flag("pytom-extract-particle-diameter",
                    pick.get("extract_particle_diameter_angstrom")),
+             # Left out: off, pytom's list as it is (half a diameter apart).
+             *flag("pytom-min-separation", pick.get("min_separation_angstrom")),
              *flag("pytom-z-axis-symmetry", pick.get("z_axis_symmetry")),
              # Left out: twice what pytom recommends (pick-particles' default).
              *flag("pytom-number-of-particles", pick.get("number_of_particles")),

@@ -950,6 +950,20 @@ class PicksQc(BaseModel):
     count the null cannot account for. A value near zero means the picks ARE the
     tail.
     """
+    pytom_particle_count: int | None = Field(default=None, ge=0)
+    """How many peaks pytom extracted, before picks closer than `min_separation_px`
+    were dropped; `particle_count` and the score and z statistics describe what
+    is left, the significance fields pytom's list. None before 2026-12-07, when
+    the two were the same list."""
+    min_separation_px: float | None = Field(default=None, gt=0.0)
+    """How close two picks could sit before the lower-scoring one was dropped;
+    None when no distance was applied."""
+    dropped_too_close: int | None = Field(default=None, ge=0)
+    """How many of pytom's picks were dropped for that."""
+    dropped_distance_px_median: float | None = Field(default=None, ge=0.0)
+    """How far the dropped picks sat from the picks that displaced them. Near
+    pytom's exclusion radius plus one voxel they were one particle picked twice;
+    near `min_separation_px` they may have been neighbours."""
     status: QcStatus
     warnings: list[str] = Field(default_factory=list)
 
