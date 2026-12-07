@@ -95,6 +95,8 @@ def test_two_runs_of_a_registry_are_split_into_a_run_of_their_own(made: Split) -
     run = read_classification(made.run, compute_initial_average=False)
     members = run.iterations[-1].classes[made.channel].members
     assert columns["particle_id"].tolist() == members.tolist()
+    # Neighbours within half the box go to one half: recorded, so it is fingerprinted.
+    assert record.content_params["neighbour_distance_px"] == run.box_px / 2
     assert set(columns["half"].tolist()) == {1, 2}
     # Each particle starts from its refined pose in the run.
     assert run.poses is not None

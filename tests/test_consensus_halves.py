@@ -40,7 +40,8 @@ def _row(tag: int) -> list[float]:
     row[9] = 0.3
     row[12:15] = [1, -60, 60]
     row[19] = 1 if SERIES[tag] == "S1" else 2
-    row[23:26] = [100.0 + tag, 200.0, 300.0]
+    # 40 px apart, so no two are neighbours within the split's half-box link.
+    row[23:26] = [100.0 + 40.0 * tag, 200.0, 300.0]
     row[35] = SPACING
     return row
 
@@ -193,6 +194,56 @@ def test_the_halves_split_the_consensus_with_the_first_runs_poses(tmp_path: Path
     for half in (1, 2):
         assert ((tmp_path / f"again-half{half}" / "initial.tbl").read_text()
                 == (tmp_path / f"consensus-half{half}" / "initial.tbl").read_text())
+
+
+def test_one_particle_picked_twice_goes_to_one_half(tmp_path: Path) -> None:
+    """pytom keeps picks half a particle apart, so one particle can be two picks.
+
+    Dealt apart, its two copies would put the particle into both halves and raise
+    their FSC. Tag 4 is picked a voxel above tag 3 here: whatever the seed, both go
+    to one half, and the series still splits evenly.
+    """
+
+    export = tmp_path / "export"
+    rows = [line.split() for line in _export(export)]
+    rows[3][23:26] = [rows[2][23], rows[2][24], f"{float(rows[2][25]) + 1:.12g}"]
+    (export / "initial.tbl").write_text("\n".join(" ".join(row) for row in rows) + "\n")
+    rng = np.random.default_rng(5)
+    _mra(export, "mra_p", POSES_RUN, rng.standard_normal((BOX,) * 3).astype(np.float32))
+    _mra(export, "mra_a", AGREE_RUN, rng.standard_normal((BOX,) * 3).astype(np.float32))
+
+    for seed in range(6):
+        out = tmp_path / f"seed{seed}"
+        result = _run("split", f"{export / 'mra_p'}:1", "--agree", f"{export / 'mra_a'}:1",
+                      "--start-lowpass", 60, "--seed", seed, "--out", out)
+        assert result.returncode == 0, result.stderr
+        assert "neighbours within 8 px kept in one half: 1 groups of 2 particles" in result.stdout
+        halves = {half: [int(float(line.split()[0])) for line in
+                         (tmp_path / f"seed{seed}-half{half}" / "initial.tbl").read_text()
+                         .splitlines()] for half in (1, 2)}
+        assert (3 in halves[1]) == (4 in halves[1])
+        assert [sum(SERIES[tag] == "S1" for tag in halves[half]) for half in (1, 2)] == [2, 2]
+        record = json.loads((tmp_path / f"seed{seed}-half1" / "export_manifest.json")
+                            .read_text())["consensus_half"]
+        assert record["neighbour_distance_px"] == 8 and record["linked_groups"] == [2]
+
+
+def test_each_series_splits_evenly_whatever_the_series_before_it_left() -> None:
+    """A linked pair fills one half of series A; series B still splits two and two,
+    though the halves overall are then four and two."""
+
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from consensus_halves import _deal
+
+    series = {1: "A", 2: "A", 3: "B", 4: "B", 5: "B", 6: "B"}
+    centres = {1: (0, 0, 0), 2: (0, 0, 1), 3: (0, 0, 0), 4: (50, 0, 0), 5: (100, 0, 0),
+               6: (150, 0, 0)}
+    points = {tag: np.array(xyz, dtype=float) for tag, xyz in centres.items()}
+    for seed in range(10):
+        halves, linked = _deal(sorted(series), series, points, 8.0, seed)
+        assert linked == [2]
+        assert (1 in halves[1]) == (2 in halves[1])
+        assert [sum(series[tag] == "B" for tag in halves[half]) for half in (1, 2)] == [2, 2]
 
 
 def test_split_refuses_a_used_folder_another_export_a_start_past_nyquist_and_picked_poses(
