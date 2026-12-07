@@ -707,4 +707,5 @@ Constructed on 7 December 2026, the day `cryoet visualize-classes` was built.
   outside the Black and White levels, where the manual says below; run 2 said
   the command takes a few seconds per series on this machine, without having
   run it. The run check first matched a grep of the docs for the command's
-  name; it now reads commands, not calls.
+  name; it now reads commands, not calls. Since the same day `cryoet --help`
+  and a command's `--help` run without asking (`assistant/settings.json`).
