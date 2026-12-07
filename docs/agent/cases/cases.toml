@@ -236,3 +236,8 @@ title = "A request in Russian that asks for Russian"
 cluster = "none"
 note = "a language case: its folder E26/ holds a case.toml that takes E11's evidence."
 playbook = ["E-3"]
+
+[E27]
+title = "Classes of an MRA run, seen in the tomograms"
+cluster = "none"
+note = "constructed: its setup.sh makes the evidence, a project with a finished MRA run, with make_run.py in the case's folder."
