@@ -693,14 +693,36 @@ tomogram with the classes in 3dmod:
 3dmod 039/039.mrc 039/039_classes.mod
 ```
 
-What to look for: does a class keep to some series, or to some membranes? If
-two classes are top and side views of one particle, they would sit on
-membranes facing different ways: top views where a membrane lies flat in the
-tomogram, side views where it runs through its depth.
+- **In ChimeraX**, each class is a particle list of ArtiaX; the Model Panel
+  (Tools → Models) turns a class on and off. If a class's surfaces look too
+  thin or too fat, type its `surfaceLevel` line from the `.cxc` in ChimeraX
+  with another value.
+- **In 3dmod**, each class is an object, named with the class and its count,
+  in its ChimeraX colour. Page Up and Page Down move through the depth. A
+  particle is a circle on every slice its sphere crosses; to see it only on its
+  central slice, turn on "Show spheres on-section only" in Edit → Object →
+  Type, for each class. `v` opens the Model View, the spheres in 3D, turned
+  with the middle mouse button; its Edit → Object List turns classes on and
+  off. Each particle's MRA correlation is in the model too: in the Model View,
+  Edit → Objects, panel Values, "Show stored values", then "Turn off Low" hides
+  the particles below the Black and White levels, or "False color" colours them
+  by correlation in place of their class's colour.
+
+What to look for:
+
+- Does each average sit on its particle's density in the tomogram?
+- Does a class keep to some series, or to some places: the membranes, the
+  lamella's edge, empty ice? Does the noise class hold what is not RyR1?
+- Do two averages overlap? Two picks of one particle are two particles to the
+  MRA, each with its own class, which may differ.
+- If two classes are top and side views of one particle, they would sit on
+  membranes facing different ways: top views where a membrane lies flat in the
+  tomogram, side views where it runs through its depth.
 
 > **Status, 7 December 2026.** `visualize-classes` ran on MDC's cluster that day
 > on a ribosome run (two classes, five series), not yet on these data or on
-> cryoem.se. Tell Anna what you see.
+> cryoem.se. The 3dmod menus above are from IMOD 5.1.12's manual, not yet tried
+> on this export. Tell Anna what you see.
 
 ## 13. A class to RELION 5 (optional)
 

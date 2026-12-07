@@ -769,7 +769,12 @@ average, and in 3dmod, each class an object, in its own colour. Copy the
 series' folder whole to your laptop, as the picks in step 11, and open it
 there. The end of
 [step 12 of the other tutorial](ryr1-stockholm-without-assistant.md#12-read-the-classification-report)
-gives the commands and what to look for.
+gives the commands, how to use ChimeraX and 3dmod on them, and what to look
+for. The assistant can tell you too, for instance:
+
+> How do I hide class 2 in 3dmod? What should I look for?
+
+It cannot see your screen: tell it what you see, and it answers from that.
 
 ## 15. A class to RELION 5 (optional)
 
