@@ -390,6 +390,21 @@ It writes a copy of the lane whose `[mra]` names the run and the class
 (`from_run`, `from_classes`), with any settings you change, and submits it with
 `--from-stage mra` after the dry run and your yes.
 
+To see where the particles of some classes sit in the tomograms:
+
+> Show classes 1 and 2 of bin8-ssn in ChimeraX.
+
+It proposes `cryoet visualize-classes` with the run and the classes, says what
+it writes and where, and runs it after your yes; the client asks you too (Codex,
+to run it outside its sandbox). It writes every tomogram again, so if the
+assistant runs on a login node, you may rather run the command it gives in your
+`slogin` job. Per series it prints the lines that open the classes in ChimeraX
+with ArtiaX, each class a particle list drawn as its class average, and in
+3dmod, each class an object, in its own colour. To open them on your own
+computer, copy the series' folder whole. The end of
+[step 11 of the other tutorial](ryr1-without-assistant.md#11-read-the-classification-report)
+says what to look for.
+
 ## 11. A class to RELION 5 (optional)
 
 The MRA sorts the particles; it does not give a resolution. For a gold-standard

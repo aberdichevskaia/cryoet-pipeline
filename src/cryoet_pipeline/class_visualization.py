@@ -216,21 +216,54 @@ def _contrast(
     for stack_id in stack_ids:
         for template in registry.ancestors_of_kind(stack_id, ArtifactKind.TEMPLATE):
             templates[template.id] = template
-    masks = [
-        artifact
-        for artifact in registry.by_kind(ArtifactKind.TEMPLATE_MASK)
-        if len(templates) == 1 and artifact.parameters.get("template_id") in templates
-    ]
-    mask = masks[0] if len(masks) == 1 else None
+    masks_of: dict[str, list[Artifact]] = {template_id: [] for template_id in templates}
+    for artifact in registry.by_kind(ArtifactKind.TEMPLATE_MASK):
+        template_id = artifact.parameters.get("template_id")
+        if template_id in masks_of:
+            masks_of[template_id].append(artifact)
+    mask = _common_mask(masks_of)
     if not templates:
         return None, "no template in the particles' lineage records the contrast", mask
     values = {template.parameters.get("inverted") for template in templates.values()}
     names = ", ".join(sorted(templates))
+    if len(templates) == 1:
+        if values == {True}:
+            return True, f"the template {names} was inverted to match dark particles", mask
+        if values == {False}:
+            return False, f"the template {names} was not inverted: bright particles", mask
+        return None, f"the template {names} does not record the contrast", mask
     if values == {True}:
-        return True, f"the template {names} was inverted to match dark particles", mask
+        return True, (
+            f"all {len(templates)} templates of these particles were inverted to match "
+            f"dark particles ({names})"
+        ), mask
     if values == {False}:
-        return False, f"the template {names} was not inverted: bright particles", mask
-    return None, f"the templates {names} do not agree on the contrast", mask
+        return False, (
+            f"none of the {len(templates)} templates of these particles was inverted: "
+            f"bright particles ({names})"
+        ), mask
+    return None, (
+        f"the {len(templates)} templates of these particles do not agree on the "
+        f"contrast ({names})"
+    ), mask
+
+
+def _common_mask(masks_of: dict[str, list[Artifact]]) -> Artifact | None:
+    """The template mask a sphere radius can come from.
+
+    A lane picks with one template per series, usually all made from one
+    reference, so the particles of a run descend from several templates, each
+    with its own mask. When every template has exactly one mask and the masks give the same
+    radius at the same pixel, any of them is the particles' radius; otherwise
+    none is."""
+
+    if not masks_of or any(len(masks) != 1 for masks in masks_of.values()):
+        return None
+    masks = [masks[0] for _, masks in sorted(masks_of.items())]
+    sizes = {
+        (mask.parameters.get("mask_radius_px"), mask.pixel_spacing_angstrom) for mask in masks
+    }
+    return masks[0] if len(sizes) == 1 else None
 
 
 def read_chosen_classes(
