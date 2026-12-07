@@ -403,7 +403,12 @@ with ArtiaX, each class a particle list drawn as its class average, and in
 3dmod, each class an object, in its own colour. To open them on your own
 computer, copy the series' folder whole. The end of
 [step 11 of the other tutorial](ryr1-without-assistant.md#11-read-the-classification-report)
-says what to look for.
+says how to use them in ChimeraX and 3dmod and what to look for. The assistant
+can tell you too, for instance:
+
+> How do I hide class 2 in 3dmod? What should I look for?
+
+It cannot see your screen: tell it what you see, and it answers from that.
 
 ## 11. A class to RELION 5 (optional)
 

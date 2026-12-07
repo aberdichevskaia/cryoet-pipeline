@@ -131,9 +131,13 @@ cryoet visualize-classes --run <project>/mra/<NAME> --class <C> --class <D>
 - ChimeraX and 3dmod are the person's to open, usually on their own computer:
   give them the lines it prints for each series, and say that the series'
   folder is to be copied whole, since the `.cxc` opens the files beside it.
-- What it prints about the averages' sign and the spheres' radius, and what it
-  refuses: [pipeline_map.md](../docs/agent/pipeline_map.md), "After the MRA:
-  `visualize-classes`".
+- Asked how to use them (a class hidden, the depth, the correlation) or what to
+  look for, answer from [pipeline_map.md](../docs/agent/pipeline_map.md),
+  "After the MRA: `visualize-classes`", which also says what it prints about
+  the averages' sign and the spheres' radius, and what it refuses. Give what
+  to look for as questions. You do not see their screen: ask what they see,
+  and treat their description as theirs; what it suggests is an impression,
+  and you say so.
 
 ## Never
 
