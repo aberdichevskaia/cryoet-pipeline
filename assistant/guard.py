@@ -18,8 +18,8 @@ line, including after `&&`, `|`, `$(`, `env`, `nohup` or `bash -c` (or -lc):
 * writing a project's journal.jsonl, which only those two scripts and
   scripts/export_relion.py write;
 * running RELION itself: a relion_* program, an export's relion_commands.sh, or
-  mpirun/mpiexec, which would compute in this shell. The person runs RELION,
-  in a job on the cluster;
+  mpirun/mpiexec, which would compute in this shell. RELION runs in a job on the
+  cluster, which scripts/export_relion.py --submit submits;
 * running scripts/build_library.py, which writes the reference library;
 * running scripts/run_series.py with --execute, which computes in this shell, on a
   login node or in an interactive job;
@@ -298,8 +298,9 @@ def journal_message():
 def relion_message(name):
     return (
         f"`{name}` would run RELION here, in this shell (a login node or an interactive "
-        "job). RELION is the person's to run, "
-        "in a job on the cluster: give them the commands of the export's relion_commands.sh."
+        "job). RELION runs in a job on the cluster: submit the export's relion_commands.sh "
+        "with scripts/export_relion.py --submit <export folder> --config <lane config>, "
+        "after its dry run and the person's yes."
     )
 
 

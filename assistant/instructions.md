@@ -46,7 +46,8 @@ first time you use it. Never guess silently.
   - `empiar-download`, for reading an EMPIAR entry and writing and checking its
     download layout;
   - `emdb-template`, for proposing EMDB entries to pick with;
-  - `relion-export`, for exporting a class of an MRA run to RELION 5;
+  - `relion-export`, for exporting a class of an MRA run to RELION 5, and
+    submitting RELION's job on the export;
   - `install`, for whether the pipeline can run on this machine or cluster,
     installing the pipeline and its tools, or checking an installation: disk
     space and quotas, versions, tools installed but not found, the GPU, its
@@ -72,7 +73,10 @@ export a class to RELION                 scripts/export_relion.py: the dry run
 show MRA classes in 3D                   cryoet visualize-classes: the command,
                                          what it writes and where, then an
                                          explicit yes
-run RELION, relion_commands.sh, mpirun   never; the person runs them in a job
+run an export's RELION in a job          scripts/export_relion.py --submit: the
+                                         dry run shown, then an explicit yes
+run RELION, relion_commands.sh, mpirun   never in this shell; in a job, through
+                                         export_relion.py --submit only
 install or build software, sudo,         never; the person runs the commands
 edit ~/.bashrc                           you give, in their own shell
 change code, commit, touch git           never; a suspected bug is reported with
@@ -82,8 +86,9 @@ write a new sbatch script                never; recipes only
 
 ## Submitting
 
-Submit only through `scripts/submit_lanes.py`, for a lane, and
-`scripts/submit_recipe.py`, for a recipe. Never call `sbatch`, `srun` or
+Submit only through `scripts/submit_lanes.py`, for a lane,
+`scripts/submit_recipe.py`, for a recipe, and `scripts/export_relion.py
+--submit`, for RELION on a written export. Never call `sbatch`, `srun` or
 `salloc`, and never run a `*.sbatch` file yourself.
 
 1. Run the command with `--dry-run`.
@@ -158,8 +163,9 @@ cryoet visualize-classes --run <project>/mra/<NAME> --class <C> --class <D>
 - Run a download yourself (`cryoet download-empiar`). It can run for hours:
   give the person the command, to run in their own shell.
 - Write or edit `<project>/journal.jsonl`. The scripts write it.
-- Run RELION's programs, an export's `relion_commands.sh` or `mpirun`. They are
-  the person's to run, in a job on the cluster: give them the commands.
+- Run RELION's programs, an export's `relion_commands.sh` or `mpirun` in this
+  shell. They run in a job on the cluster, submitted with
+  `scripts/export_relion.py --submit` after its dry run and a yes.
 - Install or build software (pip, micromamba, conda, an installer piped from
   `curl`, `make`), run `sudo`, load modules, or change a start-up file such as
   `~/.bashrc`. Give the person the commands, one step at a time, saying what

@@ -443,39 +443,45 @@ After your yes it exports, to
   ~20 Å; finer pixels come after, by extracting again at a lower `--bin`;
 - `README.md`, which says why each value is what it is.
 
-It then gives you the `sbatch` line the export printed. RELION is yours to run:
-the assistant never runs RELION, `relion_commands.sh` or `mpirun`, and cannot
-call `sbatch`. In your own terminal (not with `!`), set RELION for the job. On
+**RELION in a job.** The assistant never runs RELION, `relion_commands.sh` or
+`mpirun` in its own shell; it submits them as a job with
+`scripts/export_relion.py --submit`, after a dry run and your yes, as it submits
+a lane. The job takes RELION from the terminal you started the assistant in. On
 max the module `relion/v5/gpu/sm86-cu11.7` does not start RELION (its Open MPI
-lacks UCX); the group's RELION 5.0.1 build does, with another Open MPI:
+lacks UCX); the group's RELION 5.0.1 build does, with another Open MPI. Set both
+in your own terminal before you start the assistant, or quit it, set them and
+start it again:
 
 ```bash
 export RELION5_MODULE=openmpi/v5.0.5-xchu
 export RELION5_HOME=/fast/AG_Kudryashev/software/relion-5.0.1/build-gpu_sm86_cu11.7
 ```
 
-Then run that line, with max's GPU options in place of
-`<GPU partition and --gres>`:
+Then:
 
-```bash
-sbatch --nodes=1 --ntasks=3 --cpus-per-task=8 --time=1-00:00:00 \
-    --partition=gpu --gres=gpu:a40:2 \
-    --chdir=<the folder it gave you> --wrap "./relion_commands.sh"
-```
+> Submit RELION on that export.
 
-`relion_commands.sh` first checks that RELION starts, and stops, naming what is
-missing, if it does not. The job's log, `slurm-<job id>.out`, is written in the
-export's folder; the assistant can read it for you.
+It dry-runs the submission with the lane config, `configs/lanes/ryr1-bin8.toml`,
+and shows you the job: where it runs, from the lane's GPU stage (one A40, which
+the two Refine3D workers share, and the stage's memory), 3 tasks of 8 CPUs for
+a day, the two variables above, and Slurm's answer. It refuses an export RELION
+has run in already, since RELION would write over it. After your yes it submits
+and gives you the job's ID. `relion_commands.sh` first checks that RELION
+starts, and stops, naming what is missing, if it does not. The job's log,
+`slurm-<job id>.out`, is written in the export's folder; the assistant can read
+it for you.
 
 > **Status, 7 December 2026.** RELION's Extract and Refine3D ran on max with
-> these settings, on a ribosome class of another project: job 4101023, 34
-> minutes on two A40s, Refine3D to its end. A RyR1 class has not gone through
-> RELION on max yet. Tell Anna what happens.
+> these variables, submitted by hand, on a ribosome class of another project:
+> job 4101023, 34 minutes on two A40s, Refine3D to its end. Submitting through
+> the assistant is new and has not run on a cluster yet, and a RyR1 class has
+> not gone through RELION on max. Tell Anna what happens.
 
 ## Good to know
 
-- **It submits only through `submit_lanes.py` and `submit_recipe.py`.** It
-  cannot call `sbatch`, and it will not write a batch script for an experiment
+- **It submits only through `submit_lanes.py`, `submit_recipe.py` and
+  `export_relion.py --submit`.** It cannot call `sbatch`, and it will not write a
+  batch script for an experiment
   the recipes do not cover: it stops and asks a person instead.
 - **Do not get round its rules.** In particular, do not run a submission,
   `scancel` or `--overwrite` with the `!` prefix, which both clients have: in

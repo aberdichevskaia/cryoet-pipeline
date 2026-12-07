@@ -1,6 +1,6 @@
 ---
 name: relion-export
-description: Export a class of an MRA run to a folder RELION 5 runs as it is, for high-resolution refinement. Use when the person says a class of an MRA run looks right and wants it in RELION, asks to send particles or a class to RELION, or asks how to go on from MRA to RELION.
+description: Export a class of an MRA run to a folder RELION 5 runs as it is, for high-resolution refinement, and submit RELION's job on it. Use when the person says a class of an MRA run looks right and wants it in RELION, asks to send particles or a class to RELION, asks to run RELION on an export, or asks how to go on from MRA to RELION.
 ---
 
 # A class of an MRA run, for RELION 5
@@ -75,18 +75,60 @@ Tell the person:
 - that rlnTomoHand is -1, not measured for their data;
 - the next step: `relion_commands.sh` in the folder, Extract at the MRA's pixel,
   then a gold-standard Refine3D from the MRA poses. The folder's README.md says why.
-  Give the person the `sbatch` line the export printed last, with the folder already
-  in it, and the site's GPU options in place of its placeholder. Never make up the
-  folder: a job sent to a folder with no export fails at once (exit 127).
+  Offer to submit it (section 4).
 
-## 4. RELION itself
+## 4. RELION in a job
 
-Never run RELION, `relion_commands.sh` or `mpirun` yourself; the guard blocks them.
-On a login node they would take the node, and Refine3D needs MPI. Give the person
-the commands of `relion_commands.sh`, to run in a job on the cluster with their own
-resources: as many tasks as `MPI` ranks (3), `THREADS` CPUs each (8), and GPUs. The
-script takes RELION from the modules `RELION5_MODULE` names, from the installation
-`RELION5_HOME` names, or from PATH; its header says what works on this cluster.
+Never run RELION, `relion_commands.sh` or `mpirun` in this shell; the guard blocks
+them. On a login node or in an interactive job they would take the node, and
+Refine3D needs MPI. The export's job is submitted with `--submit`, as a lane is: the
+dry run, shown, an explicit yes, then the submission with `--reason`.
+
+```bash
+python3 scripts/export_relion.py --submit <project>/relion/<NAME>-class<C> \
+    --config <a lane config of the project> --dry-run
+```
+
+- `--submit` takes the folder the export wrote, as it printed it; never a folder
+  made up. `--config` is a lane config of the export's project, the one whose MRA
+  the class came from when there is one. The job runs where the lane's MRA stage
+  runs, or else its last GPU stage, with that stage's memory; `--stage <name>` only
+  when the person wants another. The job asks for its own tasks, CPUs
+  and time: 3 tasks of 8 CPUs and a day for a class (`--time` when the person wants
+  another limit), 1 task and 12 hours for picks or particles.
+- RELION comes from the environment of the shell you run in, which the job
+  inherits: `RELION5_MODULE`, `RELION5_HOME`, or PATH. When the dry run says RELION
+  would not be found, tell the person to set them in their own terminal and start
+  the assistant again from it; do not set them yourself. At MDC:
+  `RELION5_MODULE=openmpi/v5.0.5-xchu` and
+  `RELION5_HOME=/fast/AG_Kudryashev/software/relion-5.0.1/build-gpu_sm86_cu11.7`.
+  On cryoem.se: `RELION5_MODULE=relion/5.1`.
+
+Show the person what the dry run printed: the sbatch command (partition, GPUs,
+memory, time), the stage it came from and what was not taken from it, RELION's
+variables, Slurm's answer, and every problem. It refuses:
+
+- a folder RELION has run in (`Extract/`, `Refine3D/` or `Reconstruct/` there),
+  which RELION would write over: another run needs a new export (`--out`), or the
+  person moves those folders away themselves;
+- a second job on the same export while one is queued or running;
+- for a class, a stage that asks for no GPU;
+- `MPI` or `THREADS` set in the shell, which would change the job's ranks or threads;
+- a RELION the job would not find, and what Slurm refuses.
+
+Then ask whether to submit. After an explicit yes, within 30 minutes of the dry run,
+the same command without `--dry-run` and with `--reason "<what was asked, and by
+whom, in English>"`. A changed option, lane, variable or relion_commands.sh, or
+another person's or an older dry run, is refused: show the refusal, dry-run again
+and ask again. It prints the job's ID and its log, `slurm-<job id>.out` in the
+export's folder, which you can read for the person.
+
+The job reads and writes only the export's folder, so it neither waits for the
+project's jobs nor holds them up. Measured: a ribosome class at bin8 took 34 minutes
+on two A40s at MDC (job 4101023), and the course's RyR1 class 9 minutes on one A5000
+on cryoem.se. When it has ended, say whether Refine3D converged (its last lines name
+`run_class001.mrc`) and its resolution, and that at the MRA's pixel the run checks
+the export; it does not measure what the particle can reach.
 
 ## 5. What it does not do
 
