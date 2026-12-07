@@ -381,8 +381,93 @@ membrane with its axis along the normal.
 averaged 0.02 with a spread of 1.01 over 200 sets of 400 random axes, December
 2026. The filter ran by hand on HIV-1 Gag (TS_01, TS_43) on 9 October 2026, with
 the normal taken as the direction to the membrane, which a pick inside the
-bilayer does not have; the fitted plane that replaced it has not run on real
-data.
+bilayer does not have. The fitted plane that replaced it ran on the five RyR1
+series on max on 7 December 2026; what it did there is P-11.
+
+### P-11. The membrane filter drops particles seen from the top, and keeps bare membrane when the template carries one
+
+**Kind:** silent · **Evidence:** measured, on RyR1 only (five series, one MRA
+run)
+
+**Where it shows:** not in the filter's own QC, which looks healthy. On RyR1 it
+kept 54% of the picks, with 16 to 26 standard errors more near the normal than
+chance in each series. Picks in phase-randomised copies of one series gave +0.4,
+as chance does. The cost shows only against the classes of an MRA run of the
+same picks.
+
+**How to confirm:** run the filter as a dry run under a new label, then compare
+its per-pick tables with an MRA run of the same picks:
+
+```bash
+cryoet filter-picks --manifest outputs/<project>/manifests/<series>.json --registry outputs/<project>/artifacts.json --out outputs/<project> --variant <picks> --output-variant <picks>-mftest --normal-angle-deg 0 --dry-run
+```
+
+```bash
+python scripts/compare_filter_classes.py <mra run> --project outputs/<project> --filter-label <picks>-mftest
+```
+
+The script prints, for each class, the share the filter keeps. It also gives
+the share of axes within 30° of the beam, at the pick's pose and at the
+refined one. Random axes lie that close 13% of the time.
+
+**Causes, common to rare:**
+1. A membrane seen from the top lies flat in the lamella. Its normal is along
+   the beam, so the missing wedge removes it and MemBrain does not segment it.
+   The filter then measures the pick against another membrane, seen edge-on,
+   and drops it. So the filter judges side views only.
+2. A template that carries membrane matches bare membrane with its axis along
+   the normal (G-4 in [membranes.md](membranes.md)). The filter keeps that
+   membrane as readily as the protein.
+
+On RyR1 (template EMD-54612, which carries the SR membrane), against the three
+classes of `mra_pad_ssn_g2atan` iteration 5, with all 2,384 particles matched:
+
+| class | particles | kept | dropped with a normal: within 30° of the beam, pick / refined |
+|---|---|---|---|
+| 1, RyR1 on a membrane | 1,230 | 55% | 504: 72% / 54% |
+| 2, membrane and a dot | 854 | 69% | 253: 34% / 25% |
+| 3, noise | 300 | 8% | 272: 46% / 8% |
+
+The kept picks were 52% class 1 before and after the filter. The bare-membrane
+class rose from 36% to 46%, and the noise class fell from 13% to 2%. Of the
+kept picks, 92% had an axis the tilt range measured, and none lay within 30° of
+the beam. That checks the axes are the ones the filter judged. The noise class
+shows that pytom's poses lean toward the beam for poor matches (46%), while
+MRA's refined poses do not (8%). So class 1's 54% after refinement is real:
+those are top views.
+
+**What to try:**
+1. Leave the filter off unless the person asks for it (question 4a of
+   `lane_questions.md`). It can be worth it for a membrane protein whose
+   alignment does not converge without an orientation prior. There, side views
+   at a known orientation are worth more than every particle at an unknown
+   one.
+2. Before a lane uses it, run the dry run above on picks the lane has made.
+   Once an MRA run exists, run the comparison too.
+
+**What not to do:**
+- Read the share kept, or the excess near the normal, as a cleaner set when the
+  template carries membrane.
+- Pass picks whose axis the tilt range did not measure, to keep the top views:
+  that readmits about 90% of the noise the filter drops, whose pick axes are
+  unmeasured too.
+
+**When to stop and ask someone:** before a lane of a membrane-carrying template
+runs the filter for the cleaner set alone.
+
+**Applies to:** every version since the fitted-plane normal (commit c220782).
+Not yet measured on a template without membrane. The next test is HIV-1 Gag
+(EMPIAR-10164 with EMD-2638, a piece of the Gag lattice), against its own
+classes. First check in the map that it carries no membrane band. Then read the
+template axis off the map, as the lattice layer's normal, before the filter
+runs. Do not choose it as the axis that gives the largest excess.
+
+**Source:** max, 7 December 2026, Anna Berdichevskaia: `filter-picks
+--dry-run` on the RyR1 series 039, 096, 097, 125 and 161 (picks bin8-2x, label
+bin8-2x-mftest), and `scripts/compare_filter_classes.py` against
+`outputs/ryr1/dynamo/bin8-2x-pad/mra_pad_ssn_g2atan`. The decoys were bin8-null
+on 039. On the same day the lab decided to keep the filter as an opt-in step,
+off by default.
 
 ## Questions for reviewers
 

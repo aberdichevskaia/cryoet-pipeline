@@ -131,7 +131,9 @@ every membrane position, particle or not.
 
 **What to try:** nothing is built for it yet. Keep it in mind when reading the
 scores of a membrane protein, and tell the maintainer about any template with a
-membrane in it.
+membrane in it. The membrane filter does not help: on RyR1 it kept more of the
+bare-membrane class than of the RyR1-like class (P-11 in
+[picking.md](picking.md)).
 
 **Applies to:** templates of membrane proteins taken from maps of native
 membranes.
