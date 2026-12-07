@@ -193,7 +193,8 @@ or another client can read as well.
    - the journal.
 2. **The client's rules** are the second layer:
    - [settings.json](settings.json) lets the read-only scripts, dry runs,
-     `squeue` and `sacct` run without asking;
+     `squeue`, `sacct` and the help of `cryoet` and its commands
+     (`cryoet --help`, `cryoet <command> --help`) run without asking;
    - it asks before `scancel` and before writing anything in `configs/lanes/`;
    - it denies `sbatch`, `git`, `run_series.py --execute`, and edits to the
      code, the docs, the journal and its own files;
