@@ -57,7 +57,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import run_series  # noqa: E402
 
 # The step each QC type belongs to, so that its verdict lands in that step's
-# column. A type not listed here (denoising, pick filters, averages) is reported
+# column. A type not listed here (denoising, pick selections, averages) is reported
 # under its own name, after the chain.
 QC_STEP = {
     "motion_correction": "prepare-tilt-series",
@@ -71,6 +71,8 @@ QC_STEP = {
     "tomogram_segmentation": "segment-tomogram",
     "template_preparation": "prepare-template",
     "particle_picking": "pick-particles",
+    # A lane's [membrane_filter]; its QC carries the filtered picks' label.
+    "picks_membrane_filter": "filter-picks",
     "particle_extraction": "extract-particles",
 }
 # QC records that are pictures rather than verdicts.
@@ -92,6 +94,7 @@ SHORT = {
     "segment-tomogram": "membr",
     "prepare-template": "templ",
     "pick-particles": "pick",
+    "filter-picks": "filter",
     "visualize-picks": "view",
     "extract-particles": "extract",
 }

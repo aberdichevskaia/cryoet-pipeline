@@ -156,6 +156,17 @@ the repository root.
   Change one only with a reason, and write the reason.
 - **The template.** Ask the person for the EMDB entry or the map. If they know
   none, the `emdb-template` skill proposes one to three for them to choose.
+- **A membrane particle.** When question 4 is yes, always ask question 4a and
+  offer `[membrane_filter]` as `example.toml` writes it: `max_distance_angstrom`
+  from question 4, and `normal_angle_deg = 0` for a particle that crosses the
+  membrane or lies in a layer on it. Say what it does in one line: it keeps the
+  picks near the membrane whose template axis lies within 30° of the membrane
+  normal, which random orientations do 13% of the time. Say too what it cannot
+  tell: a template with membrane in it matches a bare membrane with its axis
+  along the normal, so those picks pass it (G-4 in
+  `docs/agent/playbook/membranes.md`). The axis is z, the symmetry axis when
+  `[pick] z_axis_symmetry` is set. For a map without symmetry, say the z axis may
+  not be the normal and the filter's QC will show it.
 - **The MRA.** Once the lane is filled in up to picking, ask question 10 of
   `docs/agent/lane_questions.md`: the MRA right after picking, or the picks
   looked at first? Either way write the `mra` stage of `example.toml`, with the
@@ -194,6 +205,7 @@ A lane with an `mra` stage:
 | "class x looks good: run only its particles again", with other settings or not | a config copy with `[mra] from_run` (the earlier run's name), `from_classes` (its class numbers, from its report), a new `name` if the default does not suit, and the changed keys; `--from-stage mra` |
 | "refine class x locally", "align class x against its own average", one class without classifying | a class run as above with `seeds = ["map"]`, `reference` = that run's average of class x after the iteration the particles come from (`<project>/mra/<run>/ite_<NNNN>/average_<x>.mrc`), and `global_rounds = 0`; the shift limit stays the rule's 3 px unless the person names another (`shift_limit_px`); `--from-stage mra` |
 | "a mask without the membrane", "mask the membrane out" | first the mask: `python3 scripts/make_mra_mask.py --box <the particles' box> --pixel <their A/px> --diameter <[pick] particle_diameter_angstrom> --z-from <px> --z-to <px> --average <the class average> --out <project>/masks/<name>.mrc`. Show the person the PNG it writes beside the mask, and change `--z-from` and `--z-to` until the bilayer lies outside the contour and the protein inside. Then the run's config copy names it in `[mra] mask_file` |
+| "filter the picks again", another angle tolerance or distance, "the filter dropped too many" | a config copy with the changed `[membrane_filter]` keys, each with its reason (the filter's QC, P-10 in `docs/agent/playbook/picking.md`), and its stages replaced by one CPU stage `from = "filter-picks"`, `until = "extract-particles"`, then the `mra` stage if the person wants the MRA again; `--from-stage` that stage and `--overwrite`, which replaces the filtered picks and the particles. The filter itself takes seconds |
 | "symmetry expansion", "C4 expansion", "each subunit on its own" | the local class run above with `symmetry_expansion = <N>` (4 for RyR1); `global_rounds = 0` is required. `symmetry_axis_offset_px = [ox, oy]` only from a measurement the person has, `scripts/rotational_symmetry.py --order <N>` on the class average; otherwise leave it out |
 
 For a class run again, name the earlier run and its iteration as the report

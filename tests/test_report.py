@@ -1891,6 +1891,36 @@ def test_a_long_picking_warning_points_to_the_warnings_page() -> None:
     assert len(lines) <= picking._PANEL_LINES
 
 
+def test_the_numbers_panel_says_how_many_picks_the_membrane_filter_kept_near_the_normal(
+    tmp_path: Path,
+) -> None:
+    qc = tmp_path / "filter_qc.json"
+    qc.write_text(json.dumps({"angle_rule": {"observed": 412, "expected_if_unrelated": 95.6}}))
+    report = _scored_report("TS_1", 30)
+    report.artifacts = replace(report.artifacts, picks=Artifact(
+        id="TS_1:picks:bin8-membrane", kind=ArtifactKind.PICKS, path=tmp_path / "kept.star",
+        variant="bin8-membrane",
+        parameters={"qc_path": str(qc), "membrane_filter": {
+            "picks": 900, "kept": 430, "normal_angle_deg": 0.0, "angle_tolerance_deg": 30.0}},
+    ))
+    figure = Figure()
+
+    picking._numbers_panel(figure.add_subplot(), report)
+
+    lines = figure.axes[0].texts[0].get_text().splitlines()
+    assert lines[1:4] == ["  kept 430 of 900", "  by distance, and axis to the normal",
+                          "  near it: 412; by chance: 96"]
+    assert len(lines) <= picking._PANEL_LINES
+
+    # Distance alone says so, with nothing on angles.
+    report.artifacts.picks.parameters["membrane_filter"]["normal_angle_deg"] = None
+    figure = Figure()
+    picking._numbers_panel(figure.add_subplot(), report)
+    lines = figure.axes[0].texts[0].get_text().splitlines()
+    assert lines[1:3] == ["  kept 430 of 900", "  by distance to a membrane"]
+    assert not any("by chance" in line for line in lines)
+
+
 # --- results written again after use ------------------------------------------------------
 
 

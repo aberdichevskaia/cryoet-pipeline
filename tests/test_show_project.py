@@ -318,6 +318,24 @@ def test_each_lane_sees_the_qc_of_its_own_alignment(tmp_path):
     }
 
 
+def test_a_lane_with_a_membrane_filter_sees_the_filter_s_qc_under_its_step(tmp_path):
+    """filter-picks writes its QC under the filtered picks' label, which is not the
+    lane's: the lane that runs it sees it, as its own step, and no other lane does."""
+    filtered = copy.deepcopy(TRUNK)
+    filtered["membrane_filter"] = {"normal_angle_deg": 0}
+    qc = _qc(tmp_path, "161", "picks_membrane_filter", "warning", variant="bin8-membrane")
+    project = tmp_path / "outputs" / "p"
+    (project / "artifacts.json").write_text(json.dumps({"artifacts": [qc]}))
+
+    def seen(config: dict) -> list[tuple[str | None, str]]:
+        return [(record["step"], record["status"]) for record in show_project.qc_records(
+            tmp_path, project, {"161"}, "bin8", _labels(config))]
+
+    assert _labels(filtered)["filter-picks"] == "bin8-membrane"
+    assert seen(filtered) == [("filter-picks", "warning")]
+    assert seen(TRUNK) == []
+
+
 def test_a_failure_is_the_lane_s_whose_label_its_step_ran_under(tmp_path):
     log = tmp_path / "slurm-p-align-aretomo-300.log"
     log.write_text(

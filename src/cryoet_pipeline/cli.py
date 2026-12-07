@@ -155,6 +155,8 @@ from cryoet_pipeline.models import (
 from cryoet_pipeline.particles_import import import_particles
 from cryoet_pipeline.pick_geometry import (
     AXIS_DIRECTIONS,
+    DEFAULT_ANGLE_TOLERANCE_DEG,
+    DEFAULT_NORMAL_PATCH_RADIUS_ANGSTROM,
     TEMPLATE_AXES,
     MembraneRule,
     filter_picks_by_membrane,
@@ -3692,7 +3694,14 @@ def filter_picks(
     ] = None,
     angle_tolerance_deg: Annotated[
         float | None,
-        typer.Option(min=0.0, max=90.0, help="How far from the expected angle a pick may be."),
+        typer.Option(
+            min=0.0,
+            max=90.0,
+            help="How far from the expected angle a pick may be. Default with an expected "
+            f"angle: {DEFAULT_ANGLE_TOLERANCE_DEG:g}, wide enough for the matching's angular "
+            "step and a normal fitted to a curved membrane; random axes fall within it of "
+            "the normal 13% of the time.",
+        ),
     ] = None,
     axis_direction: Annotated[
         str,
@@ -3704,8 +3713,21 @@ def filter_picks(
     ] = "either",
     template_axis: Annotated[
         str,
-        typer.Option(help="Template axis compared with the membrane normal: x, y or z."),
+        typer.Option(
+            help="Template axis compared with the membrane normal: x, y or z. z is the "
+            "symmetry axis of a map with z-axis symmetry, which for a membrane protein's "
+            "ring or channel is the normal."
+        ),
     ] = "z",
+    normal_patch_radius_angstrom: Annotated[
+        float,
+        typer.Option(
+            min=0.0,
+            help="Radius of the membrane around each pick that its normal is fitted to. "
+            "It must be wider than the segmentation is thick, so the patch is a plate; "
+            "picks where it is not have no normal and the angle rule drops them.",
+        ),
+    ] = DEFAULT_NORMAL_PATCH_RADIUS_ANGSTROM,
     dry_run: Annotated[
         bool,
         typer.Option(
@@ -3731,6 +3753,13 @@ def filter_picks(
         raise typer.BadParameter(
             f"expected one of {', '.join(TEMPLATE_AXES)}, got {template_axis!r}",
             param_hint="template-axis",
+        )
+    if normal_angle_deg is not None and angle_tolerance_deg is None:
+        angle_tolerance_deg = DEFAULT_ANGLE_TOLERANCE_DEG
+        typer.echo(f"angle tolerance: {angle_tolerance_deg:g} deg, the default")
+    if not normal_patch_radius_angstrom > 0:
+        raise typer.BadParameter(
+            "must be above 0", param_hint="normal-patch-radius-angstrom"
         )
     try:
         rule = MembraneRule(
@@ -3771,6 +3800,7 @@ def filter_picks(
         label=output_variant,
         rule=rule,
         template_axis=template_axis,
+        normal_patch_radius_angstrom=normal_patch_radius_angstrom,
         overwrite=overwrite,
         dry_run=dry_run,
     )
@@ -4593,11 +4623,24 @@ def extract_particles(
             "Use it to compare backends or binnings side by side."
         ),
     ] = None,
+    picks_variant: Annotated[
+        str | None,
+        typer.Option(
+            help="Label of the picks to cut, when it is not --variant: picks narrowed by "
+            "filter-picks carry a label of their own, and a lane writes its particles "
+            "under its own label all the same, the one its MRA reads."
+        ),
+    ] = None,
 ) -> None:
     """Crop cubic subvolumes from a tomogram at picked particle locations."""
 
     tilt_series_manifest = TiltSeriesManifest.model_validate_json(manifest.read_text())
     artifact_registry = ArtifactRegistry.load(registry)
+    if picks_variant is not None and (tomogram_mrc is not None or picks_star is not None):
+        raise typer.BadParameter(
+            "selects registered picks, which --tomogram-mrc and --picks-star bypass",
+            param_hint="picks-variant",
+        )
     if tomogram_mrc is None and picks_star is None:
         # The picks are found by label; the tomogram comes from what the picks
         # themselves recorded rather than from a second lookup on the same label.
@@ -4605,7 +4648,11 @@ def extract_particles(
         # the sweep's label while the tomogram they were found in keeps the lane's,
         # so asking for one label found the picks and lost the tomogram. Following
         # the recorded lineage cannot mismatch them, and needs no extra flag.
-        picks = _picks_artifact(artifact_registry, tilt_series_manifest, variant=variant)
+        picks = _picks_artifact(
+            artifact_registry,
+            tilt_series_manifest,
+            variant=variant if picks_variant is None else picks_variant,
+        )
         tomogram = _tomogram_from_picks(
             artifact_registry, picks, tilt_series_manifest, variant=variant
         )

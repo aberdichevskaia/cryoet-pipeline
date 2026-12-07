@@ -174,7 +174,8 @@ ENTERS_AS = {
 # [mra]. A section outside them is refused, as an unread key is: a [ctf] left in a
 # tomograms lane would look as if it applied.
 INPUT_SECTIONS = {
-    "tomograms": frozenset({"segment", "template", "pick", "extract", "executables"}),
+    "tomograms": frozenset({"segment", "template", "pick", "membrane_filter", "extract",
+                            "executables"}),
     "picks": frozenset({"pick", "extract"}),
     "particles": frozenset({"pick"}),
 }
@@ -289,6 +290,13 @@ LANE_KEYS: dict[str, frozenset[str]] = {
         "cut_off", "tophat_filter", "low_pass_angstrom", "random_phase_correction",
         "ctf_weighting", "per_tilt_weighting", "spectral_whitening", "gpu_ids",
         "volume_split", "use_segmentation_mask", "segmentation_mask_dilation_px",
+    }),
+    # filter-picks' options, one key each; present, the picks are narrowed by their
+    # distance and orientation to the membrane before extraction.
+    "membrane_filter": frozenset({
+        "max_distance_angstrom", "min_distance_angstrom", "normal_angle_deg",
+        "angle_tolerance_deg", "axis_direction", "template_axis",
+        "normal_patch_radius_angstrom",
     }),
     "extract": frozenset({"box_size_px", "pad_edges"}),
     # Read by scripts/submit_lanes.py and the MRA job through
@@ -539,8 +547,26 @@ def alignment_variant(cfg: dict[str, Any], source: str, variant: str) -> str | N
 
 
 def step_label(command: Command) -> str | None:
-    """The label a step's command carries, its --variant; None for a shared step."""
-    return command[command.index("--variant") + 1] if "--variant" in command else None
+    """The label a step writes under: its --output-variant where it reads one label
+    and writes another, as filter-picks does, else its --variant; None for a shared
+    step."""
+    for name in ("--output-variant", "--variant"):
+        if name in command:
+            return command[command.index(name) + 1]
+    return None
+
+
+FILTERED_SUFFIX = "-membrane"
+"""What a lane's [membrane_filter] adds to its label for the picks it keeps.
+filter-picks writes them under a label of their own, so the picks it read stay as
+they were; extraction reads these and writes the particles under the lane's label,
+which the MRA, the report and submit_lanes read."""
+
+
+def picks_label(cfg: dict[str, Any], lane: str) -> str:
+    """The label of the picks a lane extracts: its own, or with [membrane_filter]
+    the filtered ones'."""
+    return f"{lane}{FILTERED_SUFFIX}" if "membrane_filter" in cfg else lane
 
 
 def build_steps(cfg: dict[str, Any], project: Path, series: str) -> list[tuple[str, Command]]:
@@ -635,7 +661,7 @@ def build_steps(cfg: dict[str, Any], project: Path, series: str) -> list[tuple[s
             "[reconstruct] thickness must be set with patch tracking: patches cannot "
             "measure the sample depth (see configs/lanes/ribo-bin8.toml)"
         )
-    _check_picking(tmpl, pick, seg)
+    _check_picking(tmpl, pick, seg, cfg.get("membrane_filter"))
 
     def sub(template: str) -> str:
         return template.format(series=series)
@@ -842,7 +868,8 @@ def build_steps(cfg: dict[str, Any], project: Path, series: str) -> list[tuple[s
 
     return [*entry, *alignment, *_segmentation_steps(seg, common, lane),
             *_picking_steps(tmpl, pick, exe, common, lane),
-            *_extraction_steps(extract, common, lane)]
+            *_filter_steps(cfg.get("membrane_filter"), common, lane),
+            *_extraction_steps(extract, common, lane, picks_label(cfg, lane))]
 
 
 def _picking_sections(
@@ -870,7 +897,10 @@ def _picking_sections(
 
 
 def _check_picking(
-    tmpl: dict[str, Any], pick: dict[str, Any], seg: dict[str, Any] | None
+    tmpl: dict[str, Any],
+    pick: dict[str, Any],
+    seg: dict[str, Any] | None,
+    membrane_filter: dict[str, Any] | None = None,
 ) -> None:
     """The choices of a picking lane that contradict each other."""
     if ("emdb_id" in tmpl) == ("source_map" in tmpl):
@@ -889,6 +919,82 @@ def _check_picking(
         raise SystemExit(
             "[pick] use_segmentation_mask needs membranes, but there is no [segment] section"
         )
+    if membrane_filter is not None:
+        _check_membrane_filter(membrane_filter, pick)
+
+
+AXIS_DIRECTIONS = ("either", "toward", "away")
+TEMPLATE_AXES = ("x", "y", "z")
+
+
+def _check_membrane_filter(values: dict[str, Any], pick: dict[str, Any]) -> None:
+    """[membrane_filter] as filter-picks would refuse it, refused before the queue."""
+    if not pick.get("use_segmentation_mask"):
+        # filter-picks measures the picks against the membranes the search was
+        # masked with, and refuses picks searched without them.
+        raise SystemExit(
+            "[membrane_filter] needs [pick] use_segmentation_mask = true: the filter "
+            "measures the picks against the membranes their search was restricted to"
+        )
+    narrows = ("max_distance_angstrom", "min_distance_angstrom", "normal_angle_deg")
+    if not any(key in values for key in narrows) and values.get(
+        "axis_direction", "either"
+    ) == "either":
+        raise SystemExit(
+            "[membrane_filter] keeps every pick as it stands: give max_distance_angstrom "
+            "(how far from the membrane the particle reaches), normal_angle_deg (the "
+            "template axis's angle to the membrane normal), or both"
+        )
+    if "angle_tolerance_deg" in values and "normal_angle_deg" not in values:
+        raise SystemExit(
+            "[membrane_filter] angle_tolerance_deg is a tolerance around normal_angle_deg, "
+            "which is not set"
+        )
+    for key, choices in (("axis_direction", AXIS_DIRECTIONS), ("template_axis", TEMPLATE_AXES)):
+        if key in values and values[key] not in choices:
+            raise SystemExit(
+                f"[membrane_filter] {key} must be one of {', '.join(choices)}, "
+                f"not {values[key]!r}"
+            )
+    for key in narrows + ("angle_tolerance_deg", "normal_patch_radius_angstrom"):
+        value = values.get(key)
+        if value is not None and (
+            isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0
+        ):
+            raise SystemExit(f"[membrane_filter] {key} must be a number of at least 0")
+    for key in ("normal_angle_deg", "angle_tolerance_deg"):
+        if values.get(key) is not None and values[key] > 90:
+            raise SystemExit(f"[membrane_filter] {key} is at most 90 degrees")
+    low, high = values.get("min_distance_angstrom", 0), values.get("max_distance_angstrom")
+    if high is not None and not high > low:
+        raise SystemExit(
+            "[membrane_filter] max_distance_angstrom must be larger than min_distance_angstrom"
+        )
+
+
+def _filter_steps(
+    values: dict[str, Any] | None, common: Command, lane: str
+) -> list[tuple[str, Command]]:
+    """The picks narrowed to where and how the target sits on the membrane, when the
+    lane has [membrane_filter]. The tolerance and the patch radius, left out, are
+    filter-picks' defaults (30 deg, 100 A)."""
+    if values is None:
+        return []
+    return [
+        (
+            "filter-picks",
+            ["filter-picks", *common,
+             *flag("max-membrane-distance-angstrom", values.get("max_distance_angstrom")),
+             *flag("min-membrane-distance-angstrom", values.get("min_distance_angstrom")),
+             *flag("normal-angle-deg", values.get("normal_angle_deg")),
+             *flag("angle-tolerance-deg", values.get("angle_tolerance_deg")),
+             *flag("axis-direction", values.get("axis_direction")),
+             *flag("template-axis", values.get("template_axis")),
+             *flag("normal-patch-radius-angstrom", values.get("normal_patch_radius_angstrom")),
+             *flag("variant", lane),
+             *flag("output-variant", f"{lane}{FILTERED_SUFFIX}")],
+        ),
+    ]
 
 
 def _segmentation_steps(
@@ -979,9 +1085,12 @@ def _picking_steps(
 
 
 def _extraction_steps(
-    extract: dict[str, Any], common: Command, lane: str
+    extract: dict[str, Any], common: Command, lane: str, picks: str | None = None
 ) -> list[tuple[str, Command]]:
-    """The picks' preview, then the particles cut from the tomogram."""
+    """The picks' preview, then the particles cut from the tomogram. `picks` is the
+    label of the picks to cut, when it is not the lane's own: the particles still
+    carry the lane's."""
+    picks = lane if picks is None else picks
     return [
         # Look at the picks before spending the extraction on them: this writes
         # the tomogram with its picks for both ChimeraX and 3dmod. It registers
@@ -989,14 +1098,15 @@ def _extraction_steps(
         # any time without changing what the rest of the chain sees.
         (
             "visualize-picks",
-            ["visualize-picks", *common, *flag("variant", lane)],
+            ["visualize-picks", *common, *flag("variant", picks)],
         ),
         (
             "extract-particles",
             ["extract-particles", *common,
              *flag("box-size-px", extract["box_size_px"]),
              *flag("pad-edges", extract.get("pad_edges")),
-             *flag("variant", lane)],
+             *flag("variant", lane),
+             *flag("picks-variant", None if picks == lane else picks)],
         ),
     ]
 
@@ -1089,10 +1199,11 @@ def _imported_steps(
                 "tomograms enter without a CTF fit, so picking has none to weight by"
             )
         seg = cfg.get("segment")
-        _check_picking(tmpl, pick, seg)
+        _check_picking(tmpl, pick, seg, cfg.get("membrane_filter"))
         return [*entry, *_segmentation_steps(seg, common, lane),
                 *_picking_steps(tmpl, pick, exe, common, lane),
-                *_extraction_steps(extract, common, lane)]
+                *_filter_steps(cfg.get("membrane_filter"), common, lane),
+                *_extraction_steps(extract, common, lane, picks_label(cfg, lane))]
 
     pick = _require(cfg, "pick", ("particle_diameter_angstrom",),
                     "input = 'picks' (the check that the picks land on particles)")

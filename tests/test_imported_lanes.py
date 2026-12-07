@@ -103,11 +103,17 @@ FORMAT_ANSWERS = {
     (tomograms_lane(segment={"model": "$MEMBRAIN_CKPT"}),
      ["import-tomogram", "segment-tomogram", "prepare-template", "pick-particles",
       "visualize-picks", "extract-particles"]),
+    (tomograms_lane(segment={"model": "$MEMBRAIN_CKPT"}, membrane_filter={"normal_angle_deg": 0})
+     | {"pick": {"particle_diameter_angstrom": 250.0, "low_pass_angstrom": 30.0,
+                 "gpu_ids": "0", "use_segmentation_mask": True}},
+     ["import-tomogram", "segment-tomogram", "prepare-template", "pick-particles",
+      "filter-picks", "visualize-picks", "extract-particles"]),
     *[(picks_lane(name, **answers),
        ["import-tomogram", "import-picks", "visualize-picks", "extract-particles"])
       for name, answers in FORMAT_ANSWERS.items()],
     (particles_lane(particles_series={"TS_X": 1, "TS_02": 2}), ["import-particles"]),
-], ids=["tomograms", "tomograms+membranes", *FORMAT_ANSWERS, "particles"])
+], ids=["tomograms", "tomograms+membranes", "tomograms+membranes+filter", *FORMAT_ANSWERS,
+       "particles"])
 def test_each_imported_input_renders_commands_the_cli_accepts(config, steps):
     assert _assert_valid_commands(config, config["lane"]["input"]) == steps
 
@@ -196,8 +202,12 @@ def test_the_starter_config_as_a_tomograms_lane_is_told_every_section_it_does_no
      "[data] picked_in, read with picks_format pytom-star or csv or imod-model or dynamo-table"),
     (particles_lane(tomogram="data/x.mrc"), "[data] tomogram, read with input 'tomograms' or "
                                             "'picks'"),
+    # Imported picks were not searched against this pipeline's membranes, which is
+    # what the filter measures them against.
+    (picks_lane(**FORMAT_ANSWERS["pytom-star"]) | {"membrane_filter": {"normal_angle_deg": 0}},
+     "[membrane_filter]"),
 ], ids=["pick of picks", "extract of particles", "csv key with pytom", "picked_in of relion5",
-        "tomogram key of particles"])
+        "tomogram key of particles", "membrane filter of picks"])
 def test_what_an_imported_input_does_not_read_is_refused(config, named):
     with pytest.raises(SystemExit, match=re.escape(f"\n  {named}")):
         run_series.build_steps(config, Path("p"), "TS_01")

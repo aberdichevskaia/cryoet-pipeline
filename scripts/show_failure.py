@@ -90,6 +90,7 @@ STEP_DIRS: dict[str, tuple[str, ...]] = {
     "segment-tomogram": ("segmentations/{s}", "qc/{s}/segmentation"),
     "prepare-template": ("templates/{s}", "qc/{s}/template"),
     "pick-particles": ("picks/{s}", "qc/{s}/picking"),
+    "filter-picks": ("picks/{s}", "qc/{s}/picking"),
     "extract-particles": ("particles/{s}", "qc/{s}/particle_extraction"),
 }
 
