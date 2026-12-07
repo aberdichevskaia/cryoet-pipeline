@@ -88,6 +88,11 @@ What is not supported yet:
 
 - **Metadata without a SerialEM `.mdoc`.** Tilt angles, dose and frame names all
   come from the mdoc, unless the movie names carry them (`frames_pattern`).
+- **Job schedulers other than Slurm.** Lanes are submitted, chained and watched
+  with Slurm's own commands; PBS, Grid Engine, LSF and HTCondor are not
+  supported. Without Slurm, a lane's steps run one after another with
+  `scripts/run_series.py --execute`, which you start yourself
+  ([setup](docs/agent/setup.md#what-can-run-where)).
 - **Clusters other than ours.** The Slurm settings in the configs are for the
   Helmholtz Munich cluster: its partitions, the shared IMOD install, and the
   `cryoet-pipeline` conda environment.

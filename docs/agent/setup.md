@@ -179,6 +179,15 @@ correction or picking. Without Slurm, a lane's steps run one after another with
 `scripts/run_series.py --execute`, which the person runs; the lanes'
 submissions need Slurm.
 
+Slurm is the only job scheduler they work with. `submit_lanes.py` checks each
+stage with `sbatch --test-only` in its dry run, reads `squeue` before it
+submits, submits with `sbatch` and chains the stages with
+`--dependency=afterok`; `show_project.py` and `show_failure.py` read `sacct`;
+and `scripts/lane.sbatch` stops when it is not inside a Slurm job. PBS, Grid
+Engine, LSF and HTCondor are not supported. Under one of them,
+`run_series.py --execute` could go into a job script of its own; that has not
+been tried. Read in the code on 7 December 2026.
+
 ## Tools that are installed but not found
 
 On a cluster most tools are installed once for everyone, and a shell finds
