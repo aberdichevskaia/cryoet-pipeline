@@ -431,6 +431,16 @@ across the five series is 147 A and 19% of picks have a neighbour closer than
 290 A — closer than two ribosome centres can physically be. The fix is the
 already-existing `--pytom-extract-particle-diameter`, set to twice the diameter.
 Testing it needs a re-match, which is the first paragraph above.
+On 2026-12-07 MRA classes of ribo-mdc held such pairs: one ribosome picked
+twice, same x and y, z exactly pytom's radius plus one voxel apart, the two
+picks mostly in different classes. Decided then not to fix it at picking: on
+RyR1 one diameter would drop 43% of the picks, real neighbours with the
+duplicates, and keeping every real particle comes first. Duplicates are left
+for removal after alignment, by distance, in RELION or the RELION export. A
+lane can still ask for a separation (`[pick] min_separation_angstrom`,
+`--pytom-min-separation`), and pytom's own list is kept beside the picks.
+Doubling the extraction diameter would also have doubled pytom's margin at the
+volume's faces.
 
 **Lane B: the pipeline is alignment-limited, and that is the finding.** Five
 tilt-series of EMPIAR-11538 ran end to end and template matching found no

@@ -37,6 +37,7 @@ from cryoet_pipeline.models import (
     TomogramBranch,
 )
 from cryoet_pipeline.particles import pytom_template_shape
+from cryoet_pipeline.pick_spacing import Spacing, space_star
 from cryoet_pipeline.runtime import DevicePreference
 from cryoet_pipeline.score_preview import score_preview_from_mrc, write_score_preview
 from cryoet_pipeline.tool_versions import package_version_of
@@ -257,7 +258,18 @@ class PytomMatchPickBackend:
                     f"{extract_result.returncode}: {detail}; see {paths.log}"
                 )
 
-            particles_star = _find_output_file(temporary_root, suffix="_particles.star")
+            candidates_star = _find_output_file(temporary_root, suffix="_particles.star")
+            # Significance compares pytom's peaks with what noise gives over the
+            # search, under pytom's own exclusion, so it reads pytom's list; the
+            # rest of the report describes the picks handed on.
+            candidate_statistics = _read_star_statistics(candidates_star)
+            particles_star = temporary_root / "spaced_picks.star"
+            spacing, spacing_warning = _keep_picks_apart(
+                candidates_star,
+                particles_star,
+                candidate_statistics,
+                min_distance_px=_min_separation_px(context, voxel_spacing),
+            )
             statistics = _read_star_statistics(particles_star)
             picks_id = (
                 f"{manifest.tilt_series_id}:picks:{branch.value}:{self.name}"
@@ -269,8 +281,10 @@ class PytomMatchPickBackend:
                 particle_radius_px=_extraction_radius_px(context, job_json),
             )
             search = _search_statistics(job_json)
-            significance = _significance_verdict(statistics, search)
-            warnings = [one for one in (spread_warning, significance.warning) if one]
+            significance = _significance_verdict(candidate_statistics, search)
+            warnings = [
+                one for one in (spacing_warning, spread_warning, significance.warning) if one
+            ]
             report = PicksQc(
                 tilt_series_id=manifest.tilt_series_id,
                 backend=self.name,
@@ -294,6 +308,14 @@ class PytomMatchPickBackend:
                 requested_particle_count=number_of_particles,
                 recommended_particle_count=recommended,
                 expected_particle_count=expected,
+                pytom_particle_count=candidate_statistics.particle_count,
+                min_separation_px=spacing.min_distance_px if spacing is not None else None,
+                dropped_too_close=len(spacing.dropped) if spacing is not None else None,
+                dropped_distance_px_median=(
+                    float(np.median([pick.distance_px for pick in spacing.dropped]))
+                    if spacing is not None and spacing.dropped
+                    else None
+                ),
                 status=QcStatus.WARNING if warnings else QcStatus.PASS,
                 warnings=warnings,
             )
@@ -318,6 +340,7 @@ class PytomMatchPickBackend:
 
             _replace_output(job_json, paths.job_json)
             _replace_output(particles_star, paths.particles_star)
+            _replace_output(candidates_star, paths.candidates_star)
             _replace_output(temporary_report, paths.report)
             # pytom's plot of the score distribution against the noise fit it
             # cut at: the only picture of why the cut-off landed where it did.
@@ -370,6 +393,14 @@ class PytomMatchPickBackend:
                 "pytom_number_of_particles": number_of_particles,
                 "pytom_recommended_particles": recommended,
                 "pytom_expected_particles": expected,
+                # How many peaks pytom extracted, and how many of them were
+                # dropped for sitting closer than the minimum distance to a
+                # better one: the same particle picked twice, or a neighbour
+                # nearer than the distance (pick_spacing says which costs what).
+                "pytom_candidates": candidate_statistics.particle_count,
+                "pytom_candidates_path": str(paths.candidates_star),
+                "min_separation_px": spacing.min_distance_px if spacing is not None else None,
+                "dropped_too_close": len(spacing.dropped) if spacing is not None else None,
                 "pytom_template_path": str(template),
                 "tomogram_mask_coverage": mask_coverage,
                 # Recorded because its absence is otherwise invisible: a match
@@ -549,6 +580,7 @@ class _PickingPaths:
         picks_dir: Path,
         qc_dir: Path,
         particles_star: Path,
+        candidates_star: Path,
         job_json: Path,
         report: Path,
         log: Path,
@@ -561,6 +593,7 @@ class _PickingPaths:
         self.picks_dir = picks_dir
         self.qc_dir = qc_dir
         self.particles_star = particles_star
+        self.candidates_star = candidates_star
         self.job_json = job_json
         self.report = report
         self.log = log
@@ -572,7 +605,13 @@ class _PickingPaths:
 
     @property
     def outputs(self) -> tuple[Path, ...]:
-        return (self.particles_star, self.job_json, self.report, self.log)
+        return (
+            self.particles_star,
+            self.candidates_star,
+            self.job_json,
+            self.report,
+            self.log,
+        )
 
     @property
     def volumes(self) -> tuple[Path, ...]:
@@ -622,6 +661,9 @@ def _picking_paths(
         picks_dir=picks_dir,
         qc_dir=qc_dir,
         particles_star=picks_dir / f"{prefix}_particles.star",
+        # pytom's own list, before picks closer than the minimum distance were
+        # dropped. Not named *_particles.star, which scripts glob for picks.
+        candidates_star=picks_dir / f"{prefix}_pytom_candidates.star",
         job_json=picks_dir / f"{prefix}_job.json",
         scores_volume=picks_dir / f"{prefix}_scores.mrc",
         angles_volume=picks_dir / f"{prefix}_angles.mrc",
@@ -1119,6 +1161,48 @@ def _searched_depth_px(job_json: Path, tomogram_shape: tuple[int, ...] | None) -
         return None
     # Canonical tomograms are (Z, Y, X), so the thickness is the first axis.
     return tomogram_shape[0]
+
+
+def _min_separation_px(context: BackendContext, voxel_spacing_angstrom: float) -> float | None:
+    """How close two picks may sit before the weaker goes, in voxels; None for no limit.
+
+    `pytom_min_separation` in angstrom. Unset or zero, pytom's list is handed on
+    as it is, its picks half an extraction diameter apart: a separation of a
+    whole diameter drops real neighbours too (pick_spacing says how many), and
+    keeping every real particle came first (2026-12-07).
+    """
+
+    distance = _optional_non_negative_float_parameter(context, "pytom_min_separation")
+    if distance is None or distance == 0:
+        return None
+    return distance / voxel_spacing_angstrom
+
+
+def _keep_picks_apart(
+    candidates: Path,
+    destination: Path,
+    statistics: _PicksStatistics,
+    *,
+    min_distance_px: float | None,
+) -> tuple[Spacing | None, str | None]:
+    """Write the picks to hand on, and say why they are pytom's list unchanged if they are.
+
+    Fewer than two picks have no pair to compare, so they are copied as they
+    are; so are picks with no x, y and z, which is worth a warning, since
+    the distance was asked for and not applied.
+    """
+
+    if min_distance_px is None or statistics.particle_count < 2:
+        shutil.copyfile(candidates, destination)
+        return None, None
+    spacing = space_star(candidates, destination, min_distance_px)
+    if spacing is None:
+        shutil.copyfile(candidates, destination)
+        return None, (
+            f"pytom's picks have no x, y and z coordinates, so they were not kept "
+            f"{min_distance_px:.1f} voxels apart"
+        )
+    return spacing, None
 
 
 def _extraction_radius_px(context: BackendContext, job_json: Path) -> int | None:

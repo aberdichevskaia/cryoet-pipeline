@@ -48,7 +48,9 @@ lane TOML
   submission of `submit_lanes.py` is appended to `<project>/journal.jsonl`. An
   entry holds the plan, the user and the client. A submission also stores the
   config text, its diff against the lane file it was copied from, the commit,
-  `--reason` and the job IDs.
+  `--reason` and the job IDs. Since 24 November 2026 a dry run that would
+  refuse, for a project folder not made yet, is not recorded: it says so and
+  leaves no folder behind.
 - **Recipe scripts go through `scripts/submit_recipe.py`,** with the same checks
   and the same journal: `ctf-window`, `pick-ablation`, `null-decoys`, `repick` and
   `average` (`--list` says what each runs). One recipe is one job, named
@@ -457,6 +459,9 @@ checks the files and the answers on the imports' lists before the queue.
 - Keys, all in `[pick]` unless stated:
   - `particle_diameter_angstrom`* → `--pytom-particle-diameter`;
   - `extract_particle_diameter_angstrom` → `--pytom-extract-particle-diameter`;
+  - `min_separation_angstrom` → `--pytom-min-separation`: of two picks closer
+    than that, the lower-scoring one is dropped after extraction. Left out,
+    off: pytom's picks as they are, half the extraction diameter apart;
   - `z_axis_symmetry` → `--pytom-z-axis-symmetry`;
   - `number_of_particles` → `--pytom-number-of-particles`. Left out, it is
     twice what pytom recommends;
@@ -481,9 +486,12 @@ checks the files and the answers on the imports' lists before the queue.
     executable flags;
   - `[lane] variant` → `--variant`.
 - `--device cuda` is always added.
-- Writes: `picks/<TS>/`; QC in `qc/<TS>/picking/`.
-- QC records how many picks there are, their scores against the noise of the
-  search (where one false positive is expected, how many picks sit above that),
+- Writes: `picks/<TS>/`, pytom's own list beside the picks as
+  `*_pytom_candidates.star`; QC in `qc/<TS>/picking/`.
+- QC records how many picks there are, how many of pytom's were dropped for
+  sitting closer than the minimum separation to a better one and how far from
+  it (the median), their scores against the noise of the search (read from
+  pytom's list: where one false positive is expected, how many picks sit above that),
   and whether the picks are confined in z or spread through the volume. A
   doubtful significance or a doubtful z spread gives a warning. The z spread is
   read against a uniform fill of the depth pytom searched, less one particle
@@ -493,6 +501,10 @@ checks the files and the answers on the imports' lists before the queue.
 
 ### 14′. `filter-picks` — only with `[membrane_filter]`
 
+- Off unless the person asks for it (question 4a of `lane_questions.md`): it
+  judges side views only. A membrane flat in the lamella is not segmented, so
+  the particles seen from the top are dropped, and a template that carries
+  membrane keeps bare-membrane hits (P-11 in the playbook, measured on RyR1).
 - Needs `[pick] use_segmentation_mask = true`: the picks are measured against the
   membranes their search was restricted to.
 - Keys, all in `[membrane_filter]`:
@@ -595,6 +607,40 @@ checks the files and the answers on the imports' lists before the queue.
   centres of several classes, not picks.
 - It writes each series' tomogram again, as large as the tomogram (some
   300–400 MB a series for RyR1 at bin8, measured at MDC).
+- Opening it, usually on the person's own computer, with the series' folder
+  copied whole:
+  - ChimeraX: `chimerax <TS>_open_in_chimerax.cxc`, in a fresh session. Each
+    class is a particle list of ArtiaX, its average drawn at every particle;
+    the Model Panel (Tools → Models) turns a class on and off. The `.cxc`'s
+    `surfaceLevel` lines set each class's level at its average's mean + 2 sd;
+    the same command, typed in ChimeraX, changes it.
+  - 3dmod: `3dmod <TS>.mrc <TS>_classes.mod`. Each class is an object named
+    "class C (n)". Page Up and Page Down move through z. A particle is a circle
+    on every slice its sphere crosses, or only on its central slice with "Show
+    spheres on-section only" (Edit → Object → Type, one object at a time). `v`
+    opens the Model View, the spheres in 3D; its Edit → Object List turns
+    classes on and off. Each particle's MRA correlation is stored in the
+    model: in the Model View, Edit → Objects, panel Values, "Show stored
+    values", then "Turn off Low" hides the particles below the Black and White
+    levels, or "False color" colours them by correlation in place of their
+    class's colour.
+  - The 3dmod menus are from IMOD 5.1.12's manual; nobody has clicked through
+    them on this export yet.
+- What to look at, as questions for the person, who sees it and you do not:
+  - Does each average sit on its particle's density in the tomogram? One off
+    the density is a wrong shift, or a pick on something else.
+  - Does a class keep to some series, or to some places: the membranes, the
+    lamella's edge, empty ice? A class away from where the particle can be is
+    worth a look as noise or a contaminant.
+  - Do two averages overlap? Two picks of one particle are two particles to
+    the MRA, each with its own class, which may differ;
+    `scripts/check_class_repeats.py` counts such close pairs and how many are
+    split between classes.
+  - Are two classes one particle seen two ways? The missing wedge can split a
+    particle by its orientation to z: such classes mix in space, their
+    averages turned differently, and for a membrane protein they sit on
+    membranes facing different ways (top views where a membrane lies flat in
+    the tomogram, side views where it runs through its depth).
 - First run on real data on 7 December 2026, on max: ribo-mdc's
   `bin8-g2-60a-sbn`, classes 1 and 2, five series, 2109 particles.
 

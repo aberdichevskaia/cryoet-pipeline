@@ -98,22 +98,42 @@ the person and the date as its source.
    `segmentation_mask_dilation_px` in tomogram pixels. If no, leave the mask
    off, since with it a cytosolic particle is searched for only next to
    membranes. `[segment]` can then be deleted, which skips the segmentation.
-   - 4a. **Only if it does: does it cross the membrane, or lie in a layer on
-     it, with one orientation to it (a channel, a ring, a lattice under the
-     membrane)? Or does it only sit near membranes?** Ask this of every membrane
-     particle; the default for a transmembrane protein is yes. Yes: write
+   - 4a. **Only if it does: tell the person that a membrane filter exists and
+     that it is not safe, and write it only if they ask for it.** It is off by
+     default. `[membrane_filter]` runs filter-picks between picking and
+     extraction, in seconds, and keeps the picks within a distance of a
+     segmented membrane whose template axis lies within 30° of its normal. Say
+     in a few lines what it did on RyR1 (P-11 in
+     `docs/agent/playbook/picking.md`):
+     - it drops the particles seen from the top: a membrane flat in the lamella
+       is lost to the missing wedge, so it is never segmented, and the filter
+       measures those picks against another membrane. It dropped 45% of the
+       RyR1-like class, mostly top views;
+     - with a template that carries membrane it keeps bare membrane, which also
+       lies along the normal: 69% of the bare-membrane class against 55% of the
+       RyR1-like class, so the share of RyR1 did not rise;
+     - what it removes well is picks away from membranes: 92% of the noise
+       class.
+
+     It can be worth it for a membrane protein whose alignment does not converge
+     without an orientation prior, where side views at a known orientation are
+     worth more than every particle at an unknown one. If the person wants it,
+     ask: **does it cross the membrane, or lie in a layer on it, with one
+     orientation to it (a channel, a ring, a lattice under the membrane)? Or
+     does it only sit near membranes?** Crosses it or lies in a layer: write
      `[membrane_filter]` with `max_distance_angstrom` (the answer to 4 in Å) and
-     `normal_angle_deg = 0`: it keeps the picks within that distance whose
-     template axis lies within 30° of the membrane normal, on either side of the
-     membrane. It runs between picking and extraction and takes seconds. Say what
-     the axis is: z, the symmetry axis of a map with `[pick] z_axis_symmetry`,
-     which for a membrane protein's ring or channel is the normal. For a map
-     without symmetry say that its z axis may not be the normal, and that the
-     filter's QC then shows no more picks near the normal than if axes and
-     normals were unrelated. Only near membranes, or not known: write
-     `[membrane_filter]` with `max_distance_angstrom` alone. A protein whose
-     orientation is fixed but tilted, as a viral spike or a peripheral protein
-     can be, takes `normal_angle_deg` from the person only.
+     `normal_angle_deg = 0`, on either side of the membrane. Say what the axis
+     is: z, the symmetry axis of a map with `[pick] z_axis_symmetry`, which for
+     a membrane protein's ring or channel is the normal. For a map without
+     symmetry say that its z axis may not be the normal, and that the filter's
+     QC then shows no more picks near the normal than if axes and normals were
+     unrelated. Only near membranes, or not known: write `[membrane_filter]`
+     with `max_distance_angstrom` alone. A protein whose orientation is fixed
+     but tilted, as a viral spike or a peripheral protein can be, takes
+     `normal_angle_deg` from the person only. Either way suggest a dry run
+     first, `cryoet filter-picks ... --dry-run` on picks the lane has made, and,
+     once an MRA run exists, `scripts/compare_filter_classes.py`, which says
+     which classes the filter would drop.
 5. **Only if no card says it: are the movies gain-corrected? If not, which file
    is the gain reference, and how is it rotated and flipped?** This fills
    `[motion] gain_reference`, `gain_rotation` and `gain_flip`.
@@ -236,10 +256,11 @@ defaults, `example.toml`). "Unset" means the key is left out of the config.
 | `[pick] z_axis_symmetry` | person | unset unless the person asks, and only for a template whose symmetry axis is its z axis, as `example.toml` says |
 | `[pick] random_phase_correction, per_tilt_weighting, spectral_whitening, tophat_filter` | rule | the values of `example.toml` |
 | `[pick] ctf_weighting, extract_particle_diameter_angstrom` | rule | unset: the code's defaults |
+| `[pick] min_separation_angstrom` | person | unset: off, pytom's picks as they are, half an extraction diameter apart; duplicates are removed after alignment, in RELION or the RELION export. Set (of two picks closer than this, the lower-scoring one goes) only when the person asks, knowing it drops real neighbours as well: one diameter dropped 43% of RyR1's picks |
 | `[pick] volume_split` | rule | unset, unless picking runs out of GPU memory, as `example.toml` says |
 | `[pick] use_segmentation_mask, segmentation_mask_dilation_px` | person | question 4 |
-| `[membrane_filter] max_distance_angstrom` | person | question 4, in Å: the same reach as the dilation, measured as a distance rather than a box. Needs `[pick] use_segmentation_mask = true` |
-| `[membrane_filter] normal_angle_deg` | person, rule | question 4a: 0 for a particle that crosses the membrane or lies in a layer on it; unset for one that only sits near membranes |
+| `[membrane_filter] max_distance_angstrom` | person | no section unless the person asks for the filter after question 4a's warning. Then question 4, in Å: the same reach as the dilation, measured as a distance rather than a box. Needs `[pick] use_segmentation_mask = true` |
+| `[membrane_filter] normal_angle_deg` | person, rule | question 4a, once the person asked for the filter: 0 for a particle that crosses the membrane or lies in a layer on it; unset for one that only sits near membranes |
 | `[membrane_filter] angle_tolerance_deg, template_axis, normal_patch_radius_angstrom` | rule | unset: filter-picks' defaults, 30°, z, 100 Å. The tolerance only from the filter's QC, the axis only for a map whose normal is another axis, the radius only when the QC says the membrane is no plate there |
 | `[membrane_filter] min_distance_angstrom, axis_direction` | person | unset. `axis_direction` (toward or away) only once a run's QC shows which way the template axis points |
 | `[extract] box_size_px` | rule | required in every lane: an even number near 2 × diameter / tomogram pixel, by the lab's rule |
