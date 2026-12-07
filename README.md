@@ -93,9 +93,16 @@ What is not supported yet:
   supported. Without Slurm, a lane's steps run one after another with
   `scripts/run_series.py --execute`, which you start yourself
   ([setup](docs/agent/setup.md#what-can-run-where)).
-- **Clusters other than ours.** The Slurm settings in the configs are for the
-  Helmholtz Munich cluster: its partitions, the shared IMOD install, and the
-  `cryoet-pipeline` conda environment.
+- **Slurm clusters other than Munich, max and cryoem.se.** The lane configs
+  carry the Slurm settings of the three clusters the pipeline has run on, in
+  each stage's `sbatch` list (partition, GPU, memory, QOS or reservation):
+  Helmholtz Munich (`example.toml`, `gag-bin8.toml`, `ribo-bin8.toml`), MDC's
+  max (`ribo-mdc.toml` and the `ryr1-*` lanes) and cryoem.se in Stockholm
+  (`ribo-stockholm.toml` and the Stockholm tutorial lanes). On another Slurm
+  cluster those lists take its own partitions and GPU names, and its tools
+  have to be installed and found; `python3 scripts/show_setup.py` checks a
+  host before anything is installed ([setup](docs/agent/setup.md)). It has not
+  been tried on a fourth cluster.
 
 ### 0. One-time setup
 
