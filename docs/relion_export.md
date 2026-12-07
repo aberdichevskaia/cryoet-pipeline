@@ -159,9 +159,55 @@ and class, unchanged, at most 30 minutes old, or it is refused. The dry run prin
 what each series' rows fall back on (no dose, no CTF model, order from z values), so
 a missing dose is given with `--dose-per-tilt` before anything is written. The
 client allows the dry run alone; the export asks the person. The guard blocks RELION
-itself (relion_* programs, an export's relion_commands.sh, mpirun, mpiexec): those
-run in a job on the cluster, by the person. Tried in a live session on cryoem.se in
-Stockholm, where it worked.
+itself in the assistant's shell (relion_* programs, an export's relion_commands.sh,
+mpirun, mpiexec), where it would take a login node or an interactive job. Tried in a
+live session on cryoem.se in Stockholm, where it worked. Since 7 December 2026 the
+assistant also submits RELION's job on the export, with `--submit` (next section),
+under the same gate.
+
+### Submitting RELION (7 December 2026)
+
+`scripts/export_relion.py --submit <export folder> --config <lane config>` submits
+an export's relion_commands.sh as a Slurm job. Until then the export printed an
+sbatch line with a placeholder for the GPU options, which the person filled in and
+ran; the assistant, which may not call sbatch, could only hand it over.
+
+- **Where it runs.** From a stage of the lane config, as a recipe's job runs where
+  the lane's step does (scripts/submit_recipe.py): `--stage`, or else of the stages
+  that ask for a GPU (for a class) or for none (for picks or particles) the one that
+  runs the MRA, or the last, nearest to RELION's work (the RyR1 frame lanes' motion
+  stage asks for a GPU as well). Of its sbatch options the job takes
+  the partition, QOS, account, reservation, constraint, clusters, GPUs and memory.
+  Its tasks, CPUs and time are relion_commands.sh's: 3 tasks of 8 CPUs on one node
+  and a day for a class, 1 task and 12 hours for picks or particles (`--time`
+  changes the limit). It runs in the export's folder (`--chdir`), named
+  `relion-<folder>`, with `--export=ALL`.
+- **RELION** comes from the submitting shell's environment, as relion_commands.sh
+  reads it in the job: `RELION5_MODULE`, `RELION5_HOME`, `RELION5_MPI_TMPDIR`,
+  `USE_GPU`. The dry run prints them and the submission must find them unchanged.
+- **Refused**, in the dry run as at the submission: a folder that holds no finished
+  export; a relion_commands.sh that is missing or not executable; a folder RELION
+  has run in (`Extract/`, `Refine3D/`, `Reconstruct/`), which relion_commands.sh
+  would write over; a job of the same export still queued or running (by the
+  journal, or by its name and work folder in squeue); for a class, a stage that asks
+  for no GPU; `MPI` or `THREADS` set in the shell, which would reach the job and
+  change the ranks or threads it asked for; `$RELION5_HOME` without
+  `bin/relion_refine`, or no `RELION5_HOME`, `RELION5_MODULE` or `relion_refine` on
+  PATH; and whatever Slurm refuses, asked with `sbatch --test-only`. A module is
+  only named: whether it starts RELION is relion_commands.sh's first check, in the
+  job, before anything runs.
+- **Journal.** Every dry run and submission goes into the export's project's
+  journal.jsonl under `relion`, with the job's ID once sbatch has given it. From the
+  assistant a submission needs `--reason` and must be the same person's last dry run
+  of the same export, unchanged (sbatch options, lane config, stage, the variables,
+  relion_commands.sh), at most 30 minutes old.
+- **Beside the series' jobs.** The job reads and writes only the export's folder:
+  the export wrote its own binned tilt images there. So it waits for no job of the
+  project, and scripts/submit_lanes.py's check for busy series lets it by
+  (`APART`): lanes, recipes and MRA runs do not wait for it either.
+
+Tested on stand-ins (tests/test_export_relion_script.py); not yet submitted this way
+on a cluster.
 
 ## Built: the tilt geometry
 

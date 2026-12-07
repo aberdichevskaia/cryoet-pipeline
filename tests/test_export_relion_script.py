@@ -286,3 +286,311 @@ def test_the_diameter_comes_from_the_plan_or_half_the_box(tmp_path) -> None:
         json.dumps({"setup": {"variables": {"diameter_angstrom": 340.0}}})
     )
     assert script.particle_diameter(run, 52, 13.44) == 340.0
+
+
+# --submit: an export's relion_commands.sh in a Slurm job, after its dry run.
+
+GPU_STAGE = ("--partition=gpu", "--gres=gpu:a40:1", "--cpus-per-task=8", "--mem=64G")
+CPU_STAGE = ("--partition=normal", "--cpus-per-task=8", "--mem=32G")
+
+
+def _stage(script, name, sbatch, *, mra=False):
+    return script.submit_lanes.Stage(
+        name=name, start=script.run_series.MRA_STEP if mra else "import-tilt-stack",
+        end="extract-particles", time="10:00:00", sbatch=tuple(sbatch), env=frozenset(),
+    )
+
+
+def _export(tmp_path, *, kind="class"):
+    """A finished export as relion_commands.sh's job sees it: its run record, naming the
+    project's registry, and the commands."""
+
+    from cryoet_pipeline.runs import RunInput, RunRecord
+
+    project = tmp_path / "proj"
+    folder = project / "relion" / "run2-class1"
+    folder.mkdir(parents=True)
+    content = {"particles": ["TS_01:picks:pytom"]} if kind == "particles" else {"run": "r", "class": 1}
+    record = RunRecord(
+        id="e1", step="export-relion", step_version=3, backend="relion5", backend_version=1,
+        content_params=content, fingerprint="f", status="succeeded",
+        inputs=[RunInput(slot="registry", path=str(project / "artifacts.json"), fingerprint="f")],
+        started_at="2026-12-07T16:00:00+00:00", ended_at="2026-12-07T16:01:00+00:00",
+    )
+    (folder / "run.json").write_text(record.model_dump_json())
+    commands = folder / "relion_commands.sh"
+    commands.write_text("#!/usr/bin/env bash\necho RELION\n")
+    commands.chmod(0o755)
+    return folder, project
+
+
+@pytest.fixture
+def submitting(tmp_path, monkeypatch):
+    """export_relion.py --submit on a synthetic export and lane: who runs it, the queue,
+    Slurm's answer and sbatch are stand-ins; the journal is the project's own file."""
+
+    from types import SimpleNamespace
+
+    script = _script()
+    lanes = script.submit_lanes
+    folder, project = _export(tmp_path)
+    config = tmp_path / "lane.toml"
+    config.write_text("[run]\nproject = 'proj'\n")
+    home = tmp_path / "relion-5.0.1"
+    (home / "bin").mkdir(parents=True)
+    (home / "bin" / "relion_refine").write_text("")
+    for key in (*script.RELION_VARIABLES, *script.RELION_FIXED):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("RELION5_MODULE", "openmpi/v5.0.5-xchu")
+    monkeypatch.setenv("RELION5_HOME", str(home))
+    state = SimpleNamespace(
+        script=script, folder=folder, project=project, config=config, assistant=False,
+        stages=[_stage(script, "cpu", CPU_STAGE), _stage(script, "gpu", GPU_STAGE)],
+        queue=[], slurm=(None, "to start at 2026-12-07T17:00:00 on maxg11"), sbatch=[],
+    )
+    monkeypatch.setattr(
+        script.run_series, "read_config", lambda path: (config.read_text(), {})
+    )
+    monkeypatch.setattr(
+        lanes, "plan",
+        lambda cfg, path: lanes.Plan(config=path, project="proj", series=(),
+                                     stages=tuple(state.stages)),
+    )
+    monkeypatch.setattr(
+        lanes, "_who",
+        lambda: {"user": "anna", "host": "maxg12", "assistant": state.assistant, "client": {}},
+    )
+    monkeypatch.setattr(lanes, "queued_jobs", lambda: state.queue)
+    monkeypatch.setattr(script, "relion_slurm", lambda options: state.slurm)
+
+    def sbatch(command):
+        state.sbatch.append(command)
+        return "4101023"
+
+    monkeypatch.setattr(script, "relion_sbatch", sbatch)
+
+    def run(*extra):
+        return script.main(["--submit", str(folder), "--config", str(config), *extra])
+
+    def journal():
+        import json
+
+        path = project / "journal.jsonl"
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    state.run, state.journal = run, journal
+    return state
+
+
+def test_the_dry_run_takes_where_the_job_runs_from_the_lanes_gpu_stage(submitting, capsys):
+    assert submitting.run("--dry-run") == 0
+    out = capsys.readouterr()
+    assert "would refuse" not in out.err
+    command = next(line for line in out.out.splitlines() if "sbatch --parsable" in line)
+    assert (
+        "--nodes=1 --ntasks=3 --cpus-per-task=8 --time=1-00:00:00 --partition=gpu "
+        "--gres=gpu:a40:1 --mem=64G --job-name=relion-run2-class1 "
+        f"--chdir={submitting.folder.resolve()} --export=ALL --wrap ./relion_commands.sh"
+    ) in command
+    assert "stage 'gpu'" in out.out and "not taken from it: --cpus-per-task=8" in out.out
+    assert "$RELION5_MODULE = openmpi/v5.0.5-xchu" in out.out
+    assert "Slurm: to start at" in out.out
+    [row] = submitting.journal()
+    assert row["event"] == "dry-run" and row["recipe"] == "relion" and row["problems"] == []
+    assert row["plan"]["stage"] == "gpu" and row["plan"]["kind"] == "class"
+    assert submitting.sbatch == []
+
+
+def test_the_assistant_submits_the_dry_run_it_showed_and_only_once(
+    submitting, monkeypatch, capsys
+):
+    submitting.assistant = True
+    assert submitting.run("--reason", " ") == 2
+    assert "needs --reason" in capsys.readouterr().err
+    assert submitting.run("--reason", "Anna asked to refine class 1") == 2
+    assert "no dry run of it is on record" in capsys.readouterr().err
+    assert submitting.run("--dry-run") == 0
+    monkeypatch.setenv("RELION5_MODULE", "relion/v5/gpu/sm86-cu11.7")
+    assert submitting.run("--reason", "Anna asked to refine class 1") == 2
+    assert "$RELION5_MODULE differs" in capsys.readouterr().err
+    assert submitting.run("--dry-run") == 0
+    assert submitting.run("--reason", "Anna asked to refine class 1") == 0
+    out = capsys.readouterr().out
+    assert "submitted: job 4101023" in out
+    assert str(submitting.folder.resolve() / "slurm-4101023.out") in out
+    [command] = submitting.sbatch
+    assert command[:2] == ["sbatch", "--parsable"] and command[-2:] == ["--wrap", "./relion_commands.sh"]
+    events = [row["event"] for row in submitting.journal()]
+    assert events == ["dry-run", "dry-run", "submit", "submitted"]
+    closing = submitting.journal()[-1]
+    assert closing["jobs"] == {"relion": "4101023"} and closing["recipe"] == "relion"
+    assert submitting.run("--reason", "Anna asked to refine class 1") == 2
+    assert "it was submitted at" in capsys.readouterr().err
+    assert len(submitting.sbatch) == 1
+
+
+def test_a_person_submits_without_a_dry_run_on_record(submitting):
+    assert submitting.run() == 0
+    assert len(submitting.sbatch) == 1
+
+
+def _ran(state, monkeypatch):
+    (state.folder / "Refine3D").mkdir()
+
+
+def _cpu_lane(state, monkeypatch):
+    state.stages = [_stage(state.script, "cpu", CPU_STAGE)]
+
+
+def _mpi(state, monkeypatch):
+    monkeypatch.setenv("MPI", "4")
+
+
+def _no_relion(state, monkeypatch):
+    monkeypatch.delenv("RELION5_HOME")
+    monkeypatch.delenv("RELION5_MODULE")
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+
+
+def _empty_home(state, monkeypatch):
+    monkeypatch.setenv("RELION5_HOME", str(state.folder.parent))
+
+
+def _journaled_job(state, monkeypatch):
+    lanes = state.script.submit_lanes
+    lanes.write_journal(str(state.project), {
+        "event": "submitted", "recipe": "relion", "id": "s1",
+        "config": str(state.folder.resolve()), "jobs": {"relion": "77"},
+    })
+    state.queue = [{"id": "77", "name": "relion-run2-class1", "state": "RUNNING"}]
+
+
+def _named_job(state, monkeypatch):
+    state.queue = [{"id": "78", "name": "relion-run2-class1", "state": "PENDING",
+                    "workdir": str(state.folder)}]
+
+
+def _slurm_refuses(state, monkeypatch):
+    state.slurm = ("Slurm refuses the job: invalid partition specified: gpu", None)
+
+
+def _not_executable(state, monkeypatch):
+    (state.folder / "relion_commands.sh").chmod(0o644)
+
+
+@pytest.mark.parametrize(
+    "setup, said",
+    [
+        (_ran, "RELION has run in"),
+        (_cpu_lane, "asks for a GPU: name one with --stage"),
+        (_mpi, "$MPI set in this shell"),
+        (_no_relion, "RELION would not be found in the job"),
+        (_empty_home, "has no bin/relion_refine"),
+        (_journaled_job, "job 77 (relion-run2-class1, running) runs this export's RELION"),
+        (_named_job, "job 78 (relion-run2-class1, pending) runs this export's RELION"),
+        (_slurm_refuses, "invalid partition specified"),
+        (_not_executable, "is not executable"),
+    ],
+)
+def test_the_dry_run_names_what_the_submission_refuses(
+    submitting, monkeypatch, capsys, setup, said
+):
+    setup(submitting, monkeypatch)
+    assert submitting.run("--dry-run") == 0
+    assert f"would refuse: " in (err := capsys.readouterr().err) and said in err
+    assert submitting.journal()[-1]["problems"]
+    assert submitting.run() == 2
+    assert said in capsys.readouterr().err
+    assert submitting.sbatch == []
+
+
+def test_a_class_needs_a_gpu_stage_even_when_named(submitting, capsys):
+    assert submitting.run("--stage", "cpu") == 2
+    assert "stage 'cpu'" in (err := capsys.readouterr().err) and "Refine3D needs one" in err
+    assert submitting.run("--stage", "gpu2") == 2
+    assert "has no stage 'gpu2'; its stages: cpu, gpu" in capsys.readouterr().err
+
+
+def test_a_job_of_the_same_name_in_another_folder_is_another_exports(submitting, tmp_path):
+    other = tmp_path / "other"
+    other.mkdir()
+    submitting.queue = [{"id": "79", "name": "relion-run2-class1", "state": "RUNNING",
+                         "workdir": str(other)}]
+    assert submitting.run() == 0
+
+
+def test_picks_or_particles_take_the_stage_without_a_gpu(submitting, tmp_path, capsys):
+    import shutil
+
+    shutil.rmtree(submitting.project)
+    _export(tmp_path, kind="particles")
+    assert submitting.run("--dry-run") == 0
+    out = capsys.readouterr()
+    assert "would refuse" not in out.err
+    assert "--ntasks=1 --cpus-per-task=8 --time=12:00:00 --partition=normal --mem=32G" in out.out
+    assert "gres" not in next(line for line in out.out.splitlines() if "sbatch --parsable" in line)
+
+
+def test_of_several_stages_the_mra_one_or_the_last_is_taken() -> None:
+    """The RyR1 frame lanes ask for a GPU in their motion stage too: the job goes where
+    the lane's later work runs, not where MotionCor3 does."""
+
+    script = _script()
+    lanes = script.submit_lanes
+    motion = _stage(script, "motion", ("--partition=gpu", "--gres=gpu:a40:1", "--mem=16G"))
+    gpu, mra = _stage(script, "gpu", GPU_STAGE), _stage(script, "mra", GPU_STAGE, mra=True)
+    align, cpu = _stage(script, "align", CPU_STAGE), _stage(script, "cpu", CPU_STAGE)
+
+    def lane(*stages):
+        return lanes.Plan(config=Path("lane.toml"), project="p", series=(), stages=stages)
+
+    assert script.relion_stage(lane(motion, align, cpu, gpu), None, gpu=True) == (gpu, None)
+    assert script.relion_stage(lane(motion, align, cpu, gpu), None, gpu=False) == (cpu, None)
+    assert script.relion_stage(lane(motion, mra, gpu), None, gpu=True) == (mra, None)
+    assert script.relion_stage(lane(motion, gpu), "motion", gpu=True) == (motion, None)
+    stage, why = script.relion_stage(lane(align, cpu), None, gpu=True)
+    assert stage is None and "no stage of lane.toml asks for a GPU" in why
+
+
+def test_only_a_finished_export_is_submitted(submitting, capsys):
+    record = submitting.folder / "run.json"
+    record.write_text(record.read_text().replace('"export-relion"', '"mra"'))
+    assert submitting.run("--dry-run") == 2
+    assert "holds a run of mra, not an export to RELION" in capsys.readouterr().err
+    record.unlink()
+    assert submitting.run("--dry-run") == 2
+    assert "holds no finished export" in capsys.readouterr().err
+
+
+def test_submit_takes_no_export_options() -> None:
+    with pytest.raises(SystemExit):
+        _script().main(["--submit", "x", "--config", "lane.toml", "--class", "1"])
+    with pytest.raises(SystemExit):
+        _script().main(["--run", "r", "--class", "1", "--stage", "gpu"])
+
+
+def test_lanes_and_recipes_let_an_exports_relion_job_by(tmp_path) -> None:
+    """busy: a RELION job reads and writes only its export's folder, so it holds up no
+    series; the same journal entries under a recipe's name would."""
+
+    script = _script()
+    lanes = script.submit_lanes
+    assert script.RELION_ACTION in lanes.APART
+    project = tmp_path / "proj"
+    lane = lanes.Plan(config=tmp_path / "lane.toml", project=str(project),
+                      series=("TS_01",), stages=())
+    jobs = [{"id": "77", "name": "relion-run2-class1", "state": "RUNNING"}]
+    for recipe, expected in (("relion", []), ("repick", ["may be any of them"])):
+        if (project / "journal.jsonl").exists():
+            (project / "journal.jsonl").unlink()
+        lanes.write_journal(str(project), {
+            "event": "submit", "recipe": recipe, "id": "s1", "config": "x",
+            "plan": {"recipe": recipe, "config": "x", "series": None},
+        })
+        lanes.write_journal(str(project), {
+            "event": "submitted", "recipe": recipe, "id": "s1", "config": "x",
+            "jobs": {recipe: "77"},
+        })
+        found = lanes.busy({}, lane, jobs)
+        assert len(found) == len(expected)
+        assert all(text in line for text, line in zip(expected, found, strict=True))

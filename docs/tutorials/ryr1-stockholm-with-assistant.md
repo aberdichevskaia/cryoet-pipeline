@@ -827,35 +827,40 @@ After your yes it exports, to
   ~20 Å; finer pixels come after, by extracting again at a lower `--bin`;
 - `README.md`, which says why each value is what it is.
 
-It then gives you the `sbatch` line the export printed. RELION is yours to run:
-the assistant never runs RELION, `relion_commands.sh` or `mpirun`, and cannot
-call `sbatch`. `relion_commands.sh` takes RELION from your `PATH`, from the
-modules `RELION5_MODULE` names, and from an installation `RELION5_HOME` names.
-On cryoem.se the module is `relion/5.1`. In your own terminal (not with `!`),
-set it for the job, which takes it from your shell:
+**RELION in a job.** The assistant never runs RELION, `relion_commands.sh` or
+`mpirun` in its own shell; it submits them as a job with
+`scripts/export_relion.py --submit`, after a dry run and your yes, as it submits
+a lane. `relion_commands.sh` takes RELION from your `PATH`, from the modules
+`RELION5_MODULE` names, and from an installation `RELION5_HOME` names, as the
+terminal you started the assistant in has them. On cryoem.se the module is
+`relion/5.1`: set it in your own terminal before you start the assistant, or
+quit it, set it and start it again:
 
 ```bash
 export RELION5_MODULE=relion/5.1
 ```
 
-Then run that line, with the course's GPU options in place of
-`<GPU partition and --gres>`: one A5000, which the two Refine3D workers share,
-and the course's 40 GB.
+Then:
 
-```bash
-sbatch --nodes=1 --ntasks=3 --cpus-per-task=8 --time=1-00:00:00 \
-    --partition=cryo5000 --reservation=tomo --gres=gpu:a5000:1 --mem=40G \
-    --chdir=<the folder it gave you> --wrap "./relion_commands.sh"
-```
+> Submit RELION on that export.
 
-`relion_commands.sh` first checks that RELION starts, and stops, naming what is
-missing, if it does not. The job's log, `slurm-<job id>.out`, is written in the
-export's folder; the assistant can read it for you.
+It dry-runs the submission with the course's lane config,
+`docs/tutorials/ryr1/ryr1-tutorial-stockholm.toml`, and shows you the job: where
+it runs, from the lane's MRA stage (one A5000, which the two Refine3D workers
+share, the reservation and the course's 40 GB), 3 tasks of 8 CPUs for a day,
+`RELION5_MODULE`, and Slurm's answer. It refuses an export RELION has run in
+already, since RELION would write over it. After your yes it submits and gives
+you the job's ID. `relion_commands.sh` first checks that RELION starts, and
+stops, naming what is missing, if it does not. The job's log,
+`slurm-<job id>.out`, is written in the export's folder; the assistant can read
+it for you. Submitting through the assistant is new (7 December 2026) and has
+not run on a cluster yet: tell Anna what happens.
 
 ## Good to know
 
-- **It submits only through `submit_lanes.py` and `submit_recipe.py`.** It
-  cannot call `sbatch` or `srun`, and it will not write a batch script for an
+- **It submits only through `submit_lanes.py`, `submit_recipe.py` and
+  `export_relion.py --submit`.** It cannot call `sbatch` or `srun`, and it will
+  not write a batch script for an
   experiment the recipes do not cover: it stops and asks a person instead.
 - **Do not get round its rules.** In particular, do not run an install, a
   submission, `scancel` or `--overwrite` with the `!` prefix, which both

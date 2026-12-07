@@ -36,12 +36,26 @@ Such an export has no reference/: relion_commands.sh extracts and, when the pick
 have poses, reconstructs the average at them; refinement is left to the person.
 Picks with no poses, or only some, go as positions only.
 
-Nothing is submitted, and relion_commands.sh has not been run by the export.
+The export submits nothing, and has not run relion_commands.sh. --submit then runs
+it in a Slurm job, after its own dry run:
 
-Every dry run and export goes into the project's journal.jsonl, through
-scripts/submit_lanes.py's journal, and an export from an agentic client (the
-assistant) needs --reason and must be the same person's last dry run of the same
-run and class, unchanged, at most 30 minutes old, as a submission must.
+    python scripts/export_relion.py --submit <project>/relion/<NAME>-class1 \\
+        --config configs/lanes/<lane>.toml --dry-run
+
+The job takes where it runs and its memory from a stage of that lane (--stage, or of
+its GPU stages for a class the MRA's, else the last), and asks for relion_commands.sh's
+own tasks, CPUs and time. It runs in the export's folder with the shell's environment, from which
+relion_commands.sh takes RELION ($RELION5_MODULE, $RELION5_HOME). The dry run refuses
+a folder RELION has run in, a second job on the same export, a stage without a GPU
+for a class's Refine3D, $MPI or $THREADS set in the shell, and a RELION the job would
+not find, and asks Slurm with sbatch --test-only. The job reads and writes only the
+export's folder, so it neither waits for the series' jobs nor holds them up.
+
+Every dry run, export and submission goes into the project's journal.jsonl, through
+scripts/submit_lanes.py's journal, and an export or submission from an agentic client
+(the assistant) needs --reason and must be the same person's last dry run of the same
+run and class, or of the same export's job, unchanged, at most 30 minutes old, as a
+lane's submission must.
 
 --relion-check <relion_tomo_reconstruct_particle> then has RELION reconstruct the
 exported class from the tilt images at the exported poses (no CTF, at the MRA's
@@ -51,14 +65,18 @@ as written correlates best of its eight axis reversals, twice the next, within
 half a voxel.
 
 Exit status 0 on success (and a passing check), 1 when the check fails, 2 on a
-usage error or a run that cannot be exported.
+usage error, a run that cannot be exported or a submission that is refused.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
+import re
+import shlex
+import shutil
 import subprocess
 import sys
 import uuid
@@ -93,9 +111,10 @@ from cryoet_pipeline.relion_export import (
     write_particles,
     write_tomogram_set,
 )
-from cryoet_pipeline.runs import RunInput, files_fingerprint, writing
+from cryoet_pipeline.runs import RunInput, completed, files_fingerprint, writing
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import run_series  # noqa: E402  (a lane config, read as submit_lanes.py reads it)
 import submit_lanes  # noqa: E402  (the journal and the dry-run gate of submissions)
 
 # Step version 2 (11 November 2026): halves balanced over the whole class.
@@ -362,18 +381,21 @@ def refusal(
     reason: str | None,
     rows: list[dict[str, Any]],
     now: datetime,
+    what: str = "an export",
+    then: str = "export",
 ) -> str | None:
-    """Why an export may not be written now, or None. Only an agentic client is held
-    to the dry run it showed, as for a submission: --reason, and the person's own last
-    dry run of this run and class, unchanged and at most 30 minutes old."""
+    """Why an export (or with --submit, its RELION job) may not go ahead now, or None.
+    Only an agentic client is held to the dry run it showed, as for a submission:
+    --reason, and the person's own last dry run of the same, unchanged and at most 30
+    minutes old."""
 
     if not who["assistant"]:
         return None
     if not (reason or "").strip():
-        return "an export from the assistant needs --reason: what was asked, and by whom"
+        return f"{what} from the assistant needs --reason: what was asked, and by whom"
     why = submit_lanes.unshown(rows, record, who["user"], now)
     if why:
-        return f"{why}; dry-run it, show the dry run, and export after a yes"
+        return f"{why}; dry-run it, show the dry run, and {then} after a yes"
     return None
 
 
@@ -1034,6 +1056,350 @@ def relion_check(plan: ExportPlan, relion: str, threads: int) -> bool:
     return bool(outcome["passed"])
 
 
+# An export's RELION run in a Slurm job (--submit): its dry run shown, the journal, and
+# from the assistant a yes, as for a lane's submission. Until 7 December 2026 the
+# assistant only printed the sbatch line, for the person to run.
+
+RELION_ACTION = "relion"
+"""What the project's journal calls the submission of an export's relion_commands.sh.
+scripts/submit_lanes.py lets such jobs by (APART): they touch no series' files."""
+RELION_FOLDERS = ("Extract", "Refine3D", "Reconstruct")
+"""What relion_commands.sh writes in the export's folder: one of them there, RELION
+has run here, and would write over it."""
+RELION_JOB = {
+    # Slurm tasks (relion_commands.sh's MPI ranks), CPUs per task (its THREADS) and the
+    # time limit, as submit_hint and particles_submit_hint give them. A class's
+    # Refine3D runs under mpirun; a picks or particles export runs no mpirun.
+    "class": (3, 8, "1-00:00:00"),
+    "particles": (1, 8, "12:00:00"),
+}
+RELION_VARIABLES = ("RELION5_MODULE", "RELION5_HOME", "RELION5_MPI_TMPDIR", "USE_GPU")
+"""What relion_commands.sh reads from the job's environment, which sbatch hands on
+from the shell that submits it: shown in the dry run, and held to it."""
+RELION_FIXED = ("MPI", "THREADS")
+"""relion_commands.sh's ranks and threads, which the job's tasks and CPUs are asked
+for: set in this shell, they would reach the job and differ from what it asked."""
+# The options of a lane's stage the job takes: where it runs, and its memory. Its
+# tasks, CPUs and time are RELION's own, above.
+_RELION_KEPT = re.compile(
+    r"^--(partition|qos|account|reservation|constraint|clusters|gres|gpus|gpus-per-node"
+    r"|mem|mem-per-cpu|mem-per-gpu)="
+)
+_GPU_OPTION = re.compile(r"^--(gres=(\S*,)?gpu\b|gpus(-per-node)?=)")
+
+
+def relion_export_of(folder: Path) -> tuple[str, str]:
+    """What a folder's export holds, "class" or "particles", and its project as the
+    journal names it; ValueError when the folder holds no finished export."""
+
+    record = completed(folder)
+    if record is None:
+        raise ValueError(f"{folder} holds no finished export: no run.json of a run that succeeded")
+    if record.step != STEP:
+        raise ValueError(f"{folder} holds a run of {record.step}, not an export to RELION")
+    registry = next((one.path for one in record.inputs if one.slot == "registry"), None)
+    if registry is None:
+        raise ValueError(f"the run record of {folder} names no project registry")
+    path = Path(registry)
+    if not path.is_absolute():
+        path = submit_lanes.ROOT / path  # the scripts run from the repo root
+    kind = "particles" if "particles" in record.content_params else "class"
+    return kind, submit_lanes._repo_relative(path.parent)
+
+
+def asks_gpu(options: tuple[str, ...] | list[str]) -> bool:
+    return any(_GPU_OPTION.match(option) for option in options)
+
+
+def relion_stage(
+    lane: submit_lanes.Plan, name: str | None, gpu: bool
+) -> tuple[submit_lanes.Stage | None, str | None]:
+    """The lane's stage whose sbatch options say where the RELION job runs, or a
+    problem: the stage --stage names, or else of the stages that ask for a GPU (for a
+    class's Refine3D) or for none (for a particles export), the one that runs the MRA,
+    or else the last: the nearest to RELION's work, extraction and averaging, rather
+    than motion correction or alignment (the RyR1 lanes' motion stage asks for a GPU
+    too)."""
+
+    stages = lane.stages
+    if name is not None:
+        named = [stage for stage in stages if stage.name == name]
+        if not named:
+            return None, (
+                f"{lane.config} has no stage {name!r}; its stages: "
+                + ", ".join(stage.name for stage in stages)
+            )
+        return named[0], None
+    fits = [stage for stage in stages if asks_gpu(stage.sbatch) == gpu]
+    if not fits:
+        wanted = "a GPU" if gpu else "no GPU"
+        return None, f"no stage of {lane.config} asks for {wanted}: name one with --stage"
+    mra = [stage for stage in fits if stage.is_mra]
+    return (mra[0] if len(mra) == 1 else fits[-1]), None
+
+
+def relion_missing(environ: dict[str, str] | os._Environ[str]) -> str | None:
+    """Why the job would not find RELION, from what this shell hands it, or None.
+    A module is only named here: whether it starts RELION is relion_commands.sh's
+    first check, in the job, before anything runs."""
+
+    home = environ.get("RELION5_HOME")
+    if home:
+        if not (Path(home) / "bin" / "relion_refine").is_file():
+            return f"$RELION5_HOME is {home}, which has no bin/relion_refine"
+        return None
+    if environ.get("RELION5_MODULE"):
+        return None
+    if shutil.which("relion_refine", path=environ.get("PATH")):
+        return None
+    return (
+        "RELION would not be found in the job: $RELION5_HOME and $RELION5_MODULE are unset "
+        "and no relion_refine is on PATH. Set them in the shell this runs from, which the "
+        "job takes them from; relion_commands.sh's header says what works at MDC"
+    )
+
+
+def relion_jobs(project: str, folder: Path, jobs: list[dict[str, str]]) -> list[str]:
+    """Problems: jobs still queued or running on this export's RELION, by the journal
+    or by their name and work folder, which sbatch --chdir sets to the export's."""
+
+    ours = {
+        str(job)
+        for row in submit_lanes.read_journal(project)
+        if row.get("event") == "submitted" and row.get("recipe") == RELION_ACTION
+        and row.get("config") == str(folder)
+        for job in (row.get("jobs") or {}).values()
+    }
+    found = []
+    for job in jobs:
+        here = job["name"] == f"relion-{folder.name}" and job.get("workdir") is not None
+        if here:
+            try:
+                here = Path(job["workdir"]).samefile(folder)
+            except OSError:
+                here = False
+        if job["id"].split("_", 1)[0] in ours or here:
+            found.append(
+                f"job {job['id']} ({job['name']}, {job['state'].lower()}) runs this export's "
+                "RELION already, in the same folder: submit after it has ended, and only if "
+                "it wrote nothing there"
+            )
+    return found
+
+
+def relion_slurm(options: list[str]) -> tuple[str | None, str | None] | None:
+    """What Slurm says of the job, asked with sbatch --test-only, which submits
+    nothing: (problem, None) or (None, what it said); None where there is no sbatch."""
+
+    command = ["sbatch", "--test-only", *options, "--wrap", "./relion_commands.sh"]
+    try:
+        result = subprocess.run(
+            command, cwd=submit_lanes.ROOT, capture_output=True, text=True,
+            timeout=submit_lanes.SBATCH_TEST_SECONDS,
+        )
+    except FileNotFoundError:
+        return None
+    except subprocess.TimeoutExpired:
+        return (
+            f"sbatch --test-only gave no answer in {submit_lanes.SBATCH_TEST_SECONDS:g} s, "
+            "so whether Slurm takes the job is unknown", None,
+        )
+    lines = [line.strip() for line in (result.stderr + result.stdout).splitlines()]
+    said = " ".join(line for line in lines if line) or f"exit {result.returncode}"
+    if result.returncode != 0:
+        return f"Slurm refuses the job: {said}", None
+    return None, submit_lanes._TEST_JOB.sub("", said, count=1)
+
+
+def relion_sbatch(command: list[str]) -> str:
+    """Run sbatch, and return the job's ID."""
+    try:
+        result = subprocess.run(
+            command, cwd=submit_lanes.ROOT, check=True, capture_output=True, text=True
+        )
+    except subprocess.CalledProcessError as error:
+        said = (error.stderr or "").strip() or f"exit {error.returncode}"
+        raise submit_lanes.SubmitError(f"sbatch refused it: {said}", []) from error
+    except OSError as error:
+        raise submit_lanes.SubmitError(f"could not run sbatch: {error}", []) from error
+    # --parsable prints "id;cluster" on a multi-cluster setup.
+    return result.stdout.strip().split(";")[0]
+
+
+def submit_relion(args: argparse.Namespace, argv: list[str] | None) -> int:
+    """--submit: an export's relion_commands.sh in a Slurm job, on the stage options of
+    a lane of its project. The dry run prints the sbatch command and every problem;
+    the submission is refused while there is one."""
+
+    folder = args.submit.resolve()
+    try:
+        kind, project = relion_export_of(folder)
+    except ValueError as error:
+        print(f"cannot submit: {error}", file=sys.stderr)
+        return 2
+    text, cfg = run_series.read_config(args.config)
+    lane = submit_lanes.plan(cfg, args.config)
+    tasks, threads, default_time = RELION_JOB[kind]
+    problems: list[str] = []
+
+    commands = folder / "relion_commands.sh"
+    if not commands.is_file():
+        problems.append(f"{folder} has no relion_commands.sh")
+    elif not os.access(commands, os.X_OK):
+        problems.append(f"{commands} is not executable; the job runs it as ./relion_commands.sh")
+    ran = [f"{name}/" for name in RELION_FOLDERS if (folder / name).exists()]
+    if ran:
+        problems.append(
+            f"RELION has run in {folder} before ({', '.join(ran)} there), and "
+            "relion_commands.sh would write over it: export again to a new --out, or move "
+            "them away yourself"
+        )
+    stage, why = relion_stage(lane, args.stage, gpu=kind == "class")
+    if why:
+        problems.append(why)
+    elif stage is not None and kind == "class" and not asks_gpu(stage.sbatch):
+        problems.append(
+            f"stage {stage.name!r} of {args.config} asks for no GPU, and Refine3D needs one: "
+            "name a GPU stage with --stage"
+        )
+    kept = [option for option in (stage.sbatch if stage else ()) if _RELION_KEPT.match(option)]
+    left = [option for option in (stage.sbatch if stage else ()) if not _RELION_KEPT.match(option)]
+    fixed = [key for key in RELION_FIXED if key in os.environ]
+    if fixed:
+        problems.append(
+            f"{', '.join('$' + key for key in fixed)} set in this shell would reach the job "
+            f"and change relion_commands.sh's ranks or threads from the {tasks} task(s) of "
+            f"{threads} CPUs it asks for: unset {' '.join(fixed)}"
+        )
+    missing = relion_missing(os.environ)
+    if missing:
+        problems.append(missing)
+    try:
+        queued = submit_lanes.queued_jobs()
+    except subprocess.CalledProcessError as error:
+        said = (error.stderr or "").strip() or f"exit {error.returncode}"
+        problems.append(f"squeue failed ({said}), so it is unknown whether this RELION runs already")
+        queued = []
+    if queued is None:
+        print("not checked whether this RELION runs already: no squeue here", file=sys.stderr)
+    problems += relion_jobs(project, folder, queued or [])
+
+    options = [
+        "--nodes=1", f"--ntasks={tasks}", f"--cpus-per-task={threads}",
+        f"--time={args.time or default_time}", *kept,
+        f"--job-name=relion-{folder.name}", f"--chdir={folder}", "--export=ALL",
+    ]
+    said = None
+    if stage is not None:
+        slurm = relion_slurm(options)
+        if slurm is not None:
+            refused, said = slurm
+            if refused:
+                problems.append(refused)
+    command = ["sbatch", "--parsable", *options, "--wrap", "./relion_commands.sh"]
+    record = {
+        "recipe": RELION_ACTION,
+        "config": str(folder),
+        "series": None,
+        "project": project,
+        "kind": kind,
+        "commands_sha256": (
+            hashlib.sha256(commands.read_bytes()).hexdigest() if commands.is_file() else None
+        ),
+        "lane": submit_lanes._repo_relative(args.config),
+        "lane_sha256": hashlib.sha256(text.encode()).hexdigest(),
+        "stage": stage.name if stage else None,
+        "sbatch": options,
+        "env": {key: os.environ.get(key, "") for key in RELION_VARIABLES},
+    }
+
+    what = (
+        "Extract, then a gold-standard Refine3D from the MRA's poses"
+        if kind == "class" else "Extract, and the average at the picks' poses where they have them"
+    )
+    print(f"# RELION in a job: {folder}")
+    print(f"  relion_commands.sh of a {kind} export: {what}")
+    if stage is not None:
+        print(f"  where: stage {stage.name!r} of {args.config}: {' '.join(kept) or 'nothing set'}")
+        if left:
+            print(
+                f"  not taken from it: {' '.join(left)}; the job asks for {tasks} task(s) of "
+                f"{threads} CPUs on one node"
+            )
+    for key in RELION_VARIABLES:
+        print(f"  ${key} = {os.environ[key]}" if os.environ.get(key) else f"  ${key} unset")
+    print(f"  {shlex.join(command)}")
+    if said:
+        print(f"  Slurm: {said}")
+    for problem in problems:
+        print(f"{'would refuse' if args.dry_run else 'refused'}: {problem}", file=sys.stderr)
+    if problems and not args.dry_run:
+        return 2
+    who = submit_lanes._who()
+    if not args.dry_run:
+        why = refusal(
+            record, who, args.reason, submit_lanes.read_journal(project), datetime.now(UTC),
+            what="a submission", then="submit",
+        )
+        if why:
+            print(f"refused: {why}", file=sys.stderr)
+            return 2
+
+    # Journaled before sbatch, as a lane is: one dry run stands for one submission.
+    entry: dict[str, Any] = {
+        **who,
+        "at": submit_lanes._now(),
+        "recipe": RELION_ACTION,
+        "config": record["config"],
+        "argv": [sys.argv[0], *(sys.argv[1:] if argv is None else argv)],
+        "plan": record,
+        "plan_sha256": submit_lanes._digest(record),
+        "reason": args.reason,
+    }
+    if args.dry_run:
+        entry |= {"event": "dry-run", "problems": problems}
+    else:
+        entry |= {"event": "submit", "id": uuid.uuid4().hex[:12],
+                  "code": submit_lanes.code_version()}
+    try:
+        journal = submit_lanes.write_journal(project, entry)
+    except OSError as error:
+        if not args.dry_run:
+            print(f"refused: cannot write the project's journal: {error}", file=sys.stderr)
+            return 2
+        print(f"not journaled: {error}", file=sys.stderr)
+    else:
+        print(f"recorded in {submit_lanes._repo_relative(journal)}")
+    if args.dry_run:
+        if who["assistant"]:
+            print(submit_lanes.next_step(bool(problems)))
+        print("dry run: nothing submitted")
+        return 0
+
+    closing = {"config": record["config"], "recipe": RELION_ACTION, "id": entry["id"],
+               "user": who["user"]}
+    try:
+        job = relion_sbatch(command)
+    except submit_lanes.SubmitError as error:
+        _close_relion(project, closing, "submit-failed", jobs={}, error=str(error))
+        print(f"refused: {error}", file=sys.stderr)
+        return 2
+    _close_relion(project, closing, "submitted", jobs={RELION_ACTION: job})
+    print(f"submitted: job {job}")
+    print(f"log: {folder / f'slurm-{job}.out'}   watch: squeue -u $USER")
+    return 0
+
+
+def _close_relion(project: str, closing: dict[str, Any], event: str, **fields: Any) -> None:
+    """The entry that says how a journaled submission ended."""
+    try:
+        submit_lanes.write_journal(
+            project, {"at": submit_lanes._now(), "event": event, **closing, **fields}
+        )
+    except OSError as error:
+        print(f"not journaled: {error}", file=sys.stderr)  # the job is queued regardless
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--run", type=Path, help="<project>/mra/<NAME>, with --class")
@@ -1086,7 +1452,49 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--threads", type=int, default=int(os.environ.get("SLURM_CPUS_PER_TASK", "8"))
     )
+    parser.add_argument(
+        "--submit",
+        type=Path,
+        metavar="EXPORT",
+        help="instead of exporting: submit a written export's relion_commands.sh as a Slurm "
+        "job, with --config",
+    )
+    parser.add_argument(
+        "--config",
+        type=Path,
+        help="with --submit: a lane config of the project, whose stage says where the job "
+        "runs and its memory",
+    )
+    parser.add_argument(
+        "--stage",
+        help="with --submit: that stage, by name (default: of the lane's GPU stages for a "
+        "class, or its stages without a GPU for picks or particles, the MRA's, else the "
+        "last)",
+    )
+    parser.add_argument(
+        "--time",
+        help="with --submit: the job's time limit (default: 1-00:00:00 for a class, "
+        "12:00:00 for picks or particles)",
+    )
     args = parser.parse_args(argv)
+    if args.submit is not None:
+        given = [
+            option for option, value in (
+                ("--run", args.run), ("--class", args.channel), ("--particles", args.particles),
+                ("--box", args.box), ("--iteration", args.iteration), ("--agree", args.agree),
+                ("--project", args.project), ("--out", args.out),
+                ("--stack-binning", args.stack_binning), ("--min-distance", args.min_distance),
+                ("--dose-per-tilt", args.dose_per_tilt), ("--relion-check", args.relion_check),
+            )
+            if value is not None
+        ]
+        if given:
+            parser.error(f"--submit runs an export written already: leave out {', '.join(given)}")
+        if args.config is None:
+            parser.error("--submit needs --config, a lane config of the export's project")
+        return submit_relion(args, argv)
+    if args.config is not None or args.stage is not None or args.time is not None:
+        parser.error("--config, --stage and --time go with --submit")
     if args.particles:
         if args.run or args.channel is not None or args.agree or args.iteration is not None:
             parser.error("--particles exports picks or stacks, not a class: leave out "
@@ -1161,6 +1569,10 @@ def main(argv: list[str] | None = None) -> int:
         else submit_hint(plan.out)
     )
     print(f"next, RELION in a job (README.md): {hint}")
+    print(
+        f"or, with the journal's checks: python3 scripts/export_relion.py --submit {plan.out} "
+        "--config <a lane config of the project> --dry-run"
+    )
     if args.relion_check:
         return 0 if relion_check(plan, args.relion_check, args.threads) else 1
     return 0

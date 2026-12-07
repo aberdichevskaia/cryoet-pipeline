@@ -1499,6 +1499,14 @@ def named_for(project: str, name: str, root: Path = ROOT) -> bool:
     return not any(name.startswith(f"{other}-") for other in beside)
 
 
+APART = frozenset({"relion"})
+"""Submissions, by the journal's name for them, whose jobs read and write only a folder
+of their own: an export's RELION run (scripts/export_relion.py --submit) reads the tilt
+images, particles and reference its export wrote there, and writes Extract/ and
+Refine3D/ beside them. No step of a series reads or writes that folder, nor such a job
+a series' files, so busy lets them by, either way round."""
+
+
 def busy(
     cfg: dict[str, Any], lane: Plan, jobs: list[dict[str, str]], root: Path = ROOT,
     submitting: str = "this lane", reading: str | None = None,
@@ -1517,6 +1525,9 @@ def busy(
     Such a job is no problem for them, and the other way round, a job of such
     steps is none for an MRA-only submission. `beside`, when given, gets a line
     for each job let by on these grounds.
+
+    A job of a submission the journal names in APART (an export's RELION run) is no
+    problem for anything: it touches no series' files.
     """
 
     series = lane.series
@@ -1537,6 +1548,8 @@ def busy(
         their_run = readers.get(job["id"], readers.get(job["id"].split("_", 1)[0]))
         submitted = submissions.get(job["id"], submissions.get(job["id"].split("_", 1)[0]))
         if reading is not None and their_run is not None and their_run != reading:
+            continue
+        if submitted is not None and submitted[0].get("recipe") in APART:
             continue
         what = f"job {job['id']} ({job['name']}, {job['state'].lower()})"
         if submitted is not None and their_run is not None and writes is not None:
@@ -1648,6 +1661,10 @@ _DIFFERS = {
     "sbatch": "the sbatch options differ",
     "overwrite": "only one of them has --overwrite",
     "mra": "the MRA's settings differ",
+    "commands_sha256": "the export's relion_commands.sh has changed",
+    "lane": "the lane config differs",
+    "lane_sha256": "the lane config has changed",
+    "stage": "the lane's stage differs",
 }
 
 

@@ -15,7 +15,8 @@ shell, and change a file with apply_patch. Three things are Codex's own:
 - **Dry runs.** Put `--dry-run` right after the script's name, as in
   `python3 scripts/submit_lanes.py --dry-run <config> ...`,
   `python3 scripts/submit_recipe.py --dry-run <recipe> <config> ...` and
-  `python3 scripts/export_relion.py --dry-run --run ... --class ...`. Only that
+  `python3 scripts/export_relion.py --dry-run --run ... --class ...` (or
+  `--dry-run --submit <export folder> --config <lane config>`). Only that
   form runs outside the sandbox, where the dry run can read the queue and write
   the project's journal. The submission after the person's yes is the same
   command without `--dry-run`, with `--reason`.
