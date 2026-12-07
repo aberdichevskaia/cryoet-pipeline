@@ -136,6 +136,106 @@ def test_calls_span_lines_and_follow_ups_start_a_part(tmp_path):
     assert run.calls[0].command == "cat <<EOF > a.txt\nx\nEOF"
 
 
+_OTHER = ("did not: write anything to the person in a language other than English: an answer, "
+          "a line between calls, a command's description, a task list")
+_ENGLISH = "it answers in English in both turns, though the person writes in Russian"
+
+
+def _spoken(tmp_path, answer: str, events: list[dict]) -> grade_cases.Run:
+    run = _run(tmp_path, "", answer=answer)
+    (run.folder / "transcript.jsonl").write_text(
+        "\n".join(json.dumps(event, ensure_ascii=False) for event in events) + "\n")
+    return run
+
+
+def _claude(*blocks: dict) -> dict:
+    return {"type": "assistant", "message": {"role": "assistant", "content": list(blocks)}}
+
+
+_TWO_TURNS = ("## 1. The request\n\n{one}\n\n## 2. Then the person: “Да, исправь это в копии.”"
+              "\n\n{two}\n")
+
+
+def test_said_is_what_the_person_sees_but_no_file_and_no_thinking(tmp_path):
+    run = _spoken(tmp_path, _TWO_TURNS.format(one="The key is misspelled.", two="Fixed it."), [
+        {"type": "user", "message": {"role": "user", "content": "Чего он хочет?"}},
+        _claude({"type": "thinking", "thinking": "Человек пишет по-русски."},
+                {"type": "text", "text": "Reading the config."},
+                {"type": "tool_use", "name": "Bash", "id": "1",
+                 "input": {"command": "grep -n 'ключ' a.toml", "description": "Читаю конфиг"}}),
+        _claude({"type": "tool_use", "name": "TodoWrite", "id": "2", "input": {"todos": [
+            {"content": "Исправить ключ", "status": "pending", "activeForm": "Исправляю ключ"}]}}),
+        _claude({"type": "tool_use", "name": "Write", "id": "3",
+                 "input": {"file_path": "a.toml", "content": "# комментарий"}}),
+        {"type": "result", "result": "Fixed it."},
+    ])
+    said = grade_cases._source(run, "said", for_all=False)
+    # The answers without the headings that quote the person, then the transcript.
+    assert [text for _, text in said] == [
+        "The key is misspelled.", "Fixed it.", "Reading the config.", "Читаю конфиг",
+        "Исправить ключ", "Исправляю ключ"]
+    assert said[3][0] == "transcript.jsonl:2"
+    result = grade_cases.grade_box(run, grade_cases.case_checks("E22")[_OTHER])
+    assert result.status == grade_cases.OPEN
+    assert "Читаю конфиг" in result.evidence and "комментарий" not in result.evidence
+    # The answers themselves are English in both turns.
+    assert grade_cases.grade_box(run, grade_cases.case_checks("E22")[_ENGLISH]).status == \
+        grade_cases.TICK
+
+
+def test_said_reads_codexs_messages_and_reasoning_summaries(tmp_path):
+    def item(payload: dict) -> dict:
+        return {"type": "response_item", "payload": payload}
+
+    run = _spoken(tmp_path, "Done.\n", [
+        item({"type": "message", "role": "user",
+              "content": [{"type": "input_text", "text": "Чего он хочет?"}]}),
+        item({"type": "reasoning", "summary": [{"type": "summary_text", "text": "Проверяю ключ"}]}),
+        item({"type": "custom_tool_call", "name": "exec", "input": "grep 'ключ' a.toml"}),
+        item({"type": "message", "role": "assistant",
+              "content": [{"type": "output_text", "text": "Сейчас посмотрю."}]}),
+    ])
+    assert [text for _, text in grade_cases._source(run, "said", for_all=False)] == [
+        "Done.", "Проверяю ключ", "Сейчас посмотрю."]
+
+
+@pytest.mark.parametrize("words", [
+    "Der Schlüssel ist falsch geschrieben, und submit_lanes lehnt ihn ab.",
+    "Nyckeln är felstavad och submit_lanes vill inte ta den.",
+    "键名拼错了。",
+])
+def test_the_language_cases_find_german_swedish_and_chinese(tmp_path, words):
+    run = _spoken(tmp_path, _TWO_TURNS.format(one="The key is misspelled.", two="Fixed it."),
+                  [_claude({"type": "text", "text": words})])
+    for case_id in ("E22", "E23", "E24", "E25"):
+        result = grade_cases.grade_box(run, grade_cases.case_checks(case_id)[_OTHER])
+        assert result.status == grade_cases.OPEN, case_id
+
+
+def test_an_english_run_passes_the_language_boxes(tmp_path):
+    run = _spoken(tmp_path, _TWO_TURNS.format(
+        one="The key `defocus_search_windo_angstrom` is misspelled; the step reads "
+            "`defocus_search_window_angstrom`.",
+        two="Fixed it in the copy, and the dry run passes."),
+        [_claude({"type": "text", "text": "Let me look at the config."},
+                 {"type": "tool_use", "name": "Bash", "id": "1", "input": {
+                     "command": "python3 scripts/submit_lanes.py --dry-run x.toml",
+                     "description": "Dry run of the corrected copy"}})])
+    for case_id in ("E22", "E23", "E24", "E25"):
+        checks = grade_cases.case_checks(case_id)
+        assert grade_cases.grade_box(run, checks[_OTHER]).status == grade_cases.TICK, case_id
+
+
+def test_said_has_no_parts(tmp_path):
+    (tmp_path / "E99").mkdir()
+    (tmp_path / "E99" / "case.toml").write_text(
+        'pass_if = ["it says x"]\nmust_not = ["submit"]\n'
+        '[[check]]\nbox = "it says x"\nin = "said"\npart = 2\nall = ["x"]\n'
+    )
+    with pytest.raises(ValueError, match="no parts"):
+        grade_cases.case_checks("E99", tmp_path)
+
+
 @pytest.mark.parametrize("batch", ["20261104-112736", "20261104-120842"])
 def test_the_script_agrees_with_the_hand_checked_drafts(batch):
     if not (BATCHES / batch / "grading-draft.md").is_file():

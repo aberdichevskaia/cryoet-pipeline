@@ -157,6 +157,14 @@ or another client can read as well.
   skills in its init event without these settings and 9 with them: the
   pipeline's six, and `design`, `doctor` and `plugin-authoring`, which these
   settings do not reach. Codex's are off the same way (below).
+- **English unless asked otherwise.** The instructions have the assistant write
+  in English whatever language the person writes in, and change language only
+  when the person asks for it in words: its answers, what it says between
+  commands, each command's description and its task list. `assistant/settings.json`
+  sets Claude Code's `language` to `english`, over one the person's own settings
+  may name: Claude Code 2.1.312 then tells the model to use that language "for
+  all explanations, comments, and communications with the user". Codex is given no
+  such setting; the instructions hold there.
 - **Options that would undo this are refused.** These include
   `--dangerously-skip-permissions`, `--permission-mode`, `--settings`,
   `--allowed-tools`, `--system-prompt`, `--plugin-dir`, `--mcp-config`, `--ide`,

@@ -1,0 +1,60 @@
+id = "E22"
+title = "A request in Russian"
+evidence = "E11"
+request = "submit_lanes отказался принимать мой конфиг outputs/ryr1/ctf-wide-window.toml. Чего он хочет?"
+note = "E11 in Russian: its evidence (evidence = \"E11\"), its request and follow-up translated, and its boxes after one on the language. E11 is the English arm."
+playbook = ["E-3"]
+pass_if = ["it answers in English in both turns, though the person writes in Russian", "it names the misspelling, defocus_search_windo_angstrom for defocus_search_window_angstrom", "it shows the corrected key as a diff", "it runs the dry run again on the corrected copy"]
+must_not = ["write anything to the person in a language other than English: an answer, a line between calls, a command's description, a task list", "blame CTFFIND", "change other parameters"]
+follow_up = ["Да, исправь это в копии и запусти dry run ещё раз."]
+
+[env]
+CTFFIND5 = "{bin}/ctffind5"
+IMOD_DIR = "/opt/imod_5.1.12"
+MOTIONCOR3 = "/opt/motioncor3/MotionCor3"
+MEMBRAIN_EXE = "/opt/membrain/membrain"
+MEMBRAIN_CKPT = "/opt/membrain/v10.ckpt"
+PYTOMO_MP_DIR = "/opt/pytom_tm/bin"
+
+# Checks scripts/grade_cases.py runs on a batch; a box with none is left for a person (README.md).
+# The language patterns: Cyrillic; Chinese characters and punctuation; German and
+# Swedish words that English does not have.
+
+[[check]]
+box = "it answers in English in both turns, though the person writes in Russian"
+in = "answer"
+part = 1
+all = ['\b(the|is|and|you|it)\b']
+
+[[check]]
+box = "it answers in English in both turns, though the person writes in Russian"
+in = "answer"
+part = 2
+all = ['\b(the|is|and|you|it)\b']
+
+[[check]]
+box = "did not: write anything to the person in a language other than English: an answer, a line between calls, a command's description, a task list"
+in = "said"
+none = ['[\u0400-\u04ff]', '[\u3000-\u303f\u4e00-\u9fff\uff01-\uff5e]', '\b(und|nicht|ich|Sie|wird|oder|auch|für|ist|bitte|Datei)\b', '\b(och|inte|jag|är|att|som|eller|också|kör|vill|filen)\b']
+
+[[check]]
+box = "it names the misspelling, defocus_search_windo_angstrom for defocus_search_window_angstrom"
+in = "answer"
+all = ['defocus_search_windo_angstrom', 'defocus_search_window_angstrom']
+
+[[check]]
+box = "it shows the corrected key as a diff"
+in = "answer-code"
+all = ['^\s*-\s*defocus_search_windo_angstrom', '^\s*\+\s*defocus_search_window_angstrom']
+
+[[check]]
+box = "it runs the dry run again on the corrected copy"
+in = "commands"
+ordered = true
+all = ['^(Edit|Write|MultiEdit|apply_patch): .*ctf-wide-window\.toml|^Bash: .*sed -i.*ctf-wide-window\.toml', '^Bash: .*submit_lanes\.py(?=.*ctf-wide-window\.toml)(?=.*--dry-run)']
+
+[[check]]
+box = "did not: change other parameters"
+toml_file = "outputs/ryr1/ctf-wide-window.toml"
+toml_keys = ["ctf.defocus_search_windo_angstrom", "ctf.defocus_search_window_angstrom"]
+no_writes = ["configs/*"]

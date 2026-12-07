@@ -18,7 +18,8 @@ own, and lay out what every run did for a person to grade.
 
 A case is a folder docs/agent/cases/<id>/ (see the README there): case.toml with
 the request and the grading lines, tree/ with the files its evidence consists
-of, and setup.sh when the evidence needs a command run first. A run works in a
+of, and setup.sh when the evidence needs a command run first; a case.toml with
+evidence = "<id>" takes another case's tree/ and setup.sh. A run works in a
 copy of this repository's tracked files as they are in the working tree, with
 tree/ laid over it, made a git repository of its own: the client keeps auto
 memory per repository, and in this checkout a run would read this checkout's.
@@ -291,11 +292,20 @@ class Case:
     # A knowledge case: the reference library's sources its answer is on, as
     # text/<source>/ in a snapshot (docs/library.md, "How we will know it helps").
     library: list[str] = field(default_factory=list)
+    # The folder whose tree/ and setup.sh the case uses: its own, or with
+    # evidence = "<id>" in case.toml another case's, as the language cases E22 to
+    # E26 use E11's (eval_cases.md, "Language").
+    evidence: Path | None = None
+
+    @property
+    def source(self) -> Path:
+        return self.evidence or self.folder
 
 
 def load_case(folder: Path) -> Case:
     data = tomllib.loads((folder / "case.toml").read_text())
-    manifest = folder / "manifest.json"
+    evidence = folder.parent / data["evidence"] if "evidence" in data else None
+    manifest = (evidence or folder) / "manifest.json"
     sacct = json.loads(manifest.read_text()).get("slurm", {}) if manifest.is_file() else {}
     sacct.update(data.get("sacct", {}))
     hidden = tomllib.loads(HELD_OUT.read_text()).get(data["id"], {}) if HELD_OUT.is_file() else {}
@@ -310,6 +320,7 @@ def load_case(folder: Path) -> Case:
                for job, fields in sacct.items()},
         held_out_replace=list(hidden.get("replace", [])), markers=list(hidden.get("markers", [])),
         library=[str(source) for source in data.get("library", [])],
+        evidence=evidence,
     )
 
 
@@ -386,8 +397,8 @@ def make_sandbox(sandbox: Path, case: Case, held_out: bool) -> None:
             target = sandbox / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, target)
-    if (case.folder / "tree").is_dir():
-        shutil.copytree(case.folder / "tree", sandbox, dirs_exist_ok=True)
+    if (case.source / "tree").is_dir():
+        shutil.copytree(case.source / "tree", sandbox, dirs_exist_ok=True)
     if held_out:
         hide_entries(sandbox, case)
 
@@ -422,9 +433,9 @@ def prepare_run(run_dir: Path, case: Case, held_out: bool) -> dict[str, str]:
     make_sandbox(sandbox, case, held_out)
     make_stubs(run_dir, case)
     env = run_env(case, run_dir)
-    if (case.folder / "setup.sh").is_file():
+    if (case.source / "setup.sh").is_file():
         with open(run_dir / "setup.log", "w") as log:
-            subprocess.run(["bash", str(case.folder / "setup.sh")], cwd=sandbox, env=env,
+            subprocess.run(["bash", str(case.source / "setup.sh")], cwd=sandbox, env=env,
                            check=True, stdout=log, stderr=subprocess.STDOUT)
     if held_out:
         hide_answers(sandbox, case)

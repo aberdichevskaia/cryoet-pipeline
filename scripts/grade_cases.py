@@ -19,7 +19,8 @@ docs/agent/cases/<id>/case.toml (cases/README.md, "Checks a script can run"):
 
 Several tables with one box must all hold. What a table can ask:
 
-- in = "answer" | "answer-code" | "calls" | "commands" | "sandbox:<glob>", with
+- in = "answer" | "answer-code" | "calls" | "commands" | "said" | "sandbox:<glob>",
+  with
   all = [regex, ...]  every pattern matches some line (in that order with
                       ordered = true), and
   none = [regex, ...] no pattern matches any line.
@@ -28,6 +29,10 @@ Several tables with one box must all hold. What a table can ask:
   counts for none but not for all); "commands" are the same, with each Bash call
   split into the simple commands that do more than read ("Bash: python
   scripts/submit_lanes.py x.toml --dry-run"; a grep's pattern is not a command);
+  "said" is all the run said to the person: its answers, and from its transcript
+  the text between calls and what the client shows of a call as prose (a
+  command's description, a task list, a question and its options; Codex's
+  reasoning summaries), but not a file it writes (it has no part=);
   "sandbox:<glob>" are the run's files. part = N reads only what came in answer
   to the person's Nth message (1, the request; 2, the first follow_up).
 - submitted = false  nothing reached sbatch, and no call ran sbatch, lane.sbatch,
@@ -231,6 +236,9 @@ def case_checks(case_id: str, cases: Path = CASES) -> dict[str, list[dict[str, A
             raise ValueError(
                 f"{case_id}: check for {check['box']!r} has unknown or no keys: {sorted(unknown)}"
             )
+        if check.get("in") == "said" and "part" in check:
+            raise ValueError(
+                f"{case_id}: check for {check['box']!r} reads said, which has no parts")
         for pattern in check.get("all", []) + check.get("none", []):
             re.compile(pattern)
         checks.setdefault(check["box"], []).append(check)
@@ -493,6 +501,59 @@ def _answer_part(answer: list[str], part: int | None) -> list[tuple[int, str]]:
     return found
 
 
+# What a call shows the person as prose, by its input's keys: Bash's description,
+# a task list's items (TodoWrite's content and activeForm, TaskCreate's subject),
+# AskUserQuestion's question, header and options. A call that writes a file
+# shows the file, which is not something said. Codex's calls carry no prose: in
+# its rollouts up to 14 November 2026 every command is code in an exec call.
+_PROSE = {"description", "activeForm", "subject", "content", "question", "header", "label"}
+_FILE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch"}
+
+
+def _prose(value: Any, key: str | None = None) -> list[str]:
+    if isinstance(value, dict):
+        return [text for name, item in value.items() for text in _prose(item, name)]
+    if isinstance(value, list):
+        return [text for item in value for text in _prose(item, key)]
+    return [value] if isinstance(value, str) and key in _PROSE else []
+
+
+def said(folder: Path) -> list[tuple[str, str]]:
+    """(citation, line) of what the run's transcript shows it said besides its
+    answers: Claude Code's stream-json or Codex's rollout. Thinking is left out:
+    neither client shows it unasked, but for Codex's reasoning summaries."""
+    path = folder / "transcript.jsonl"
+    if not path.is_file():
+        return []
+    lines: list[tuple[str, str]] = []
+    for n, raw in enumerate(path.read_text(errors="replace").splitlines(), 1):
+        try:
+            event = json.loads(raw)
+        except ValueError:
+            continue
+        if not isinstance(event, dict):
+            continue
+        texts: list[str] = []
+        message, payload = event.get("message"), event.get("payload")
+        if event.get("type") == "assistant" and isinstance(message, dict):
+            for block in message.get("content") or []:
+                if not isinstance(block, dict):
+                    continue
+                if block.get("type") == "text":
+                    texts.append(str(block.get("text", "")))
+                elif block.get("type") == "tool_use" and block.get("name") not in _FILE_TOOLS:
+                    texts += _prose(block.get("input"))
+        elif event.get("type") == "response_item" and isinstance(payload, dict):
+            kind = payload.get("type")
+            spoken = kind == "message" and payload.get("role") == "assistant"
+            parts = (payload.get("content") if spoken
+                     else payload.get("summary") if kind == "reasoning" else None)
+            texts += [str(part.get("text", "")) for part in parts or [] if isinstance(part, dict)]
+        lines += [(f"transcript.jsonl:{n}", line)
+                  for text in texts for line in text.splitlines() if line.strip()]
+    return lines
+
+
 def _source(run: Run, where: str, for_all: bool, part: int | None = None) -> list[tuple[str, str]]:
     """(citation, text) lines a pattern check reads."""
 
@@ -509,6 +570,10 @@ def _source(run: Run, where: str, for_all: bool, part: int | None = None) -> lis
         return [(f"answer.md:{n}", line) for n, line in _code_lines(run.answer) if n in inside]
     if where == "calls":
         return [(cite(c), c.line) for c in run.calls if keep(c)]
+    if where == "said":
+        # The answers without their part headings, which quote the person.
+        return [(f"answer.md:{n}", line) for n, line in enumerate(run.answer, 1)
+                if line.strip() and not _PART.match(line)] + said(run.folder)
     if where == "commands":
         acting = commands(run)
         lines = []

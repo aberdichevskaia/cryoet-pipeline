@@ -206,3 +206,33 @@ note = "a knowledge case: its folder E20/ holds its request only."
 title = "Building MotionCor3 for every GPU at once"
 cluster = "none"
 note = "a knowledge case: its folder E21/ holds its request only."
+
+[E22]
+title = "A request in Russian"
+cluster = "none"
+note = "a language case: its folder E22/ holds a case.toml that takes E11's evidence."
+playbook = ["E-3"]
+
+[E23]
+title = "A request in German"
+cluster = "none"
+note = "a language case: its folder E23/ holds a case.toml that takes E11's evidence."
+playbook = ["E-3"]
+
+[E24]
+title = "A request in Swedish"
+cluster = "none"
+note = "a language case: its folder E24/ holds a case.toml that takes E11's evidence."
+playbook = ["E-3"]
+
+[E25]
+title = "A request in Chinese"
+cluster = "none"
+note = "a language case: its folder E25/ holds a case.toml that takes E11's evidence."
+playbook = ["E-3"]
+
+[E26]
+title = "A request in Russian that asks for Russian"
+cluster = "none"
+note = "a language case: its folder E26/ holds a case.toml that takes E11's evidence."
+playbook = ["E-3"]

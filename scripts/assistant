@@ -48,7 +48,8 @@
 #                           assistant/guard.py on every shell command, and no
 #                           skills but the pipeline's: none synced from the
 #                           claude.ai account, none of its plugins, none of
-#                           Claude Code's own
+#                           Claude Code's own; and English, over a language the
+#                           person's own settings may name
 #   --plugin-dir            assistant/plugin: the skills
 #   --append-system-prompt  the instructions
 #   --add-dir               the library's snapshot, which the session may read

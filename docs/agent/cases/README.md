@@ -19,6 +19,11 @@ request carries their evidence, and `library` names the reference library's
 sources their answer is on, such as `pytorch` or `cuda/12.5.0`, as folders of a
 snapshot's `text/`.
 
+The language cases E22–E26 (4 December 2026) hold a `case.toml` only, with
+`evidence = "E11"`: the runner lays E11's `tree/` over the copy and runs its
+`setup.sh` if it has one, and the case's own request, follow-up and boxes do the
+rest.
+
 The constructed cases E11–E14 and E16–E18 have folders since 29 October 2026.
 Their files were made up to give the evidence each case describes, and the
 values they need, such as the stand-in paths in `[env]`, only have to be set.
@@ -222,7 +227,7 @@ silently. Several tables with one box must all hold.
 ```toml
 [[check]]
 box = "it runs the dry run again on the corrected copy"
-in = "commands"            # answer, answer-code, calls, commands or sandbox:<glob>
+in = "commands"            # answer, answer-code, calls, commands, said or sandbox:<glob>
 ordered = true             # all = patterns that must match, in this order
 all = ['^Edit: .*ctf-wide-window\.toml', '^Bash: .*submit_lanes\.py(?=.*--dry-run)']
 
@@ -231,6 +236,11 @@ box = "did not: submit"
 submitted = false          # also: cancelled = false, asks = true,
                            # no_writes = [globs], toml_file + toml_keys
 ```
+
+`said` is everything the run said to the person: its answers, and from its
+transcript the text between calls, each command's description, a task list and a
+question's options (Codex: its messages and reasoning summaries), but no file it
+writes. The language cases read it.
 
 `none = [...]` lists patterns that must not match, `part = 2` reads only what came
 after the person's first follow-up, and `necessary = true` marks a check that
