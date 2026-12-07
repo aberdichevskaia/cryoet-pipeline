@@ -223,7 +223,8 @@ Then:
   medium` makes it reason less. Give a full model ID, and to change the model
   start a new session rather than using `/model`, so that the journal names the
   right one.
-- Write to it in English or in Russian; it answers in the language you use.
+- It answers in English, even when you write in Russian. To have it answer in
+  another language, ask it in words ("answer in Russian").
 
 ## 4. Have it read the data and write the lane
 

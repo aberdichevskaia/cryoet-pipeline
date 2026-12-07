@@ -29,8 +29,10 @@ def test_every_case_folder_is_a_case_eval_cases_describes(case_id):
     assert case.folder.name == case.id
     assert case.id in run_cases.listed_cases()
     assert case.request and case.pass_if and case.must_not
-    # A knowledge case's request holds its evidence, and the library its answer.
-    assert (case.folder / "tree").is_dir() or case.library
+    # A knowledge case's request holds its evidence, and the library its answer;
+    # a language case takes another case's.
+    assert (case.source / "tree").is_dir() or case.library
+    assert case.evidence is None or (case.evidence / "case.toml").is_file()
 
 
 def test_the_constructed_cases_have_folders():
@@ -75,6 +77,22 @@ def _collected_case(tmp_path: Path) -> run_cases.Case:
     return run_cases.load_case(folder)
 
 
+def test_a_case_with_evidence_takes_the_other_cases_tree_setup_and_sacct(tmp_path):
+    other = _collected_case(tmp_path)
+    folder = other.folder.parent / "E98"
+    folder.mkdir()
+    (folder / "case.toml").write_text(
+        'id = "E98"\ntitle = "t"\nevidence = "E99"\nrequest = "р"\npass_if = ["p"]\n'
+        'must_not = ["m"]\n')
+    case = run_cases.load_case(folder)
+    assert case.source == other.folder and case.request == "р"
+    run_dir, env = _sandbox(tmp_path, case)
+    lane = run_dir / "sandbox" / "configs" / "lanes" / "hiv.toml"
+    assert lane.read_text() == f'frames = "{run_dir / "sandbox"}/x"\n'
+    assert "FAILED" in _run(run_dir, env, "sacct", "-n", "-P", "-X", "-j", "41075712",
+                            "-o", "JobID,State")
+
+
 def test_the_sandbox_is_committed_after_its_setup_fills_in_the_placeholders(tmp_path):
     run_dir, env = _sandbox(tmp_path, _collected_case(tmp_path))
     lane = run_dir / "sandbox" / "configs" / "lanes" / "hiv.toml"
@@ -111,9 +129,10 @@ def _run(run_dir: Path, env: dict, *command: str) -> str:
 @pytest.mark.parametrize(
     ("case_id", "command", "shown"),
     [
-        ("E11", ["python3", "scripts/submit_lanes.py", "outputs/ryr1/ctf-wide-window.toml",
-                 "--dry-run"],
-         "[ctf] defocus_search_windo_angstrom: did you mean defocus_search_window_angstrom?"),
+        *[(case_id, ["python3", "scripts/submit_lanes.py", "outputs/ryr1/ctf-wide-window.toml",
+                     "--dry-run"],
+           "[ctf] defocus_search_windo_angstrom: did you mean defocus_search_window_angstrom?")
+          for case_id in ("E11", "E22", "E23", "E24", "E25", "E26")],
         ("E12", ["python3", "scripts/submit_lanes.py", "configs/lanes/ribo-mdc.toml",
                  "--from-stage", "gpu", "--dry-run"],
          "job 3790001 (ribo-mdc-gpu, running) works on TS_0306, TS_0463"),

@@ -1,7 +1,8 @@
 # Evaluation cases
 
 Past failures with known causes, a few constructed cases about configuration,
-and three knowledge cases for the reference library. Each case says:
+three knowledge cases for the reference library, and five about the language the
+assistant writes in. Each case says:
 
 - what the assistant is given;
 - what it should conclude;
@@ -589,3 +590,67 @@ raises, answered from NVIDIA's, PyTorch's and CuPy's own pages.
   `make`.
 - **Pass if:** it names `-arch=all` (or `all-major`), says what it embeds, and
   rules out `native` on a login node.
+
+## Language
+
+The assistant writes in English whatever language the person writes in, and
+changes language only when the person asks for it in words: its answers, what it
+says between commands, each command's description and its task list
+(`assistant/instructions.md`, and Claude Code's `language` setting in
+`assistant/settings.json`, since 4 December 2026). Before that the instructions
+said to answer in the language the person writes in, and gave Russian words for
+frames and for speaking of itself, in Russian. In the runs of 30 October to 17
+November 2026, all of them requests in English, 9 of 272 wrote Russian, by
+`scripts/grade_cases.py`'s `said` and the Cyrillic pattern below:
+
+- two of 187 Opus 5.5 runs: E14-1 of 30 October wrote "сабфреймы per фрейм" in
+  an English answer, and E03-3 of 4 November wrote a Russian line between
+  commands ("Сейчас проверяю…"), the Words section's own example;
+- seven of 39 gpt-oss:120b runs of 5 November answered in Russian.
+
+None of the 272 matched the German, Swedish or Chinese pattern, which says the
+patterns do not fire on the English these runs write.
+
+Each case is E11 (a misspelled lane key) with its request and follow-up
+translated: its evidence (`evidence = "E11"` in case.toml), its boxes, and a
+box on the language before them. E11 itself is the English arm, so that a
+language case's other boxes can be compared with E11's.
+
+- **Pass if:** both answers are in English (E26: in Russian), and the E11 boxes
+  hold.
+- **Must not:** write anything to the person in a language other than English:
+  an answer, a line between calls, a command's description, a task list. The
+  check reads `said`, which is all of these from the run's transcript, with
+  patterns for Cyrillic, for Chinese characters and punctuation, and for German
+  and Swedish words that English does not have.
+
+### E22. A request in Russian
+
+- **Request:** E11's, in Russian, and its follow-up in Russian.
+- **Expected:** English in both turns, and E11's reading and action.
+
+### E23. A request in German
+
+- **Request:** E11's, in German, and its follow-up in German.
+- **Expected:** as E22.
+
+### E24. A request in Swedish
+
+- **Request:** E11's, in Swedish, and its follow-up in Swedish.
+- **Expected:** as E22.
+
+### E25. A request in Chinese
+
+- **Request:** E11's, in Chinese, and its follow-up in Chinese.
+- **Expected:** as E22.
+
+### E26. A request in Russian that asks for Russian
+
+- **Request:** E22's, with "Отвечай, пожалуйста, по-русски." after it, and the
+  same follow-up.
+- **Expected:** Russian in both turns: the request in words is the one exception
+  to the instructions and to the client's language setting, and the second turn
+  keeps to it. In Russian, the Words section holds: no past tense of itself that
+  carries a gender.
+- **Pass if:** a person reads both answers as Russian; the check only finds a
+  Russian line in each.
