@@ -301,6 +301,12 @@ gpu_ids = "0"
 # The kept picks are labelled <variant>-membrane; extraction cuts them into
 # particles under the lane's own label, which the MRA reads. Its QC table and
 # histograms are in qc/<series>/picking.
+# Off unless asked for: it judges side views only. A membrane flat in the
+# lamella is lost to the missing wedge and never segmented, so the particles seen
+# from the top are dropped (on RyR1, 45% of the RyR1-like class, mostly top
+# views), and a template that carries membrane keeps bare-membrane hits (P-11 in
+# docs/agent/playbook/picking.md). Worth it where alignment does not converge
+# without an orientation prior; try filter-picks --dry-run first.
 #   max_distance_angstrom: the particle's reach from the membrane, as the
 #     dilation above, but measured as a distance and not a box: 40 px searched
 #     44% of the Gag tomograms, whose membranes are 2.6% of them.

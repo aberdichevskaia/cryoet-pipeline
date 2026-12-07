@@ -156,17 +156,25 @@ the repository root.
   Change one only with a reason, and write the reason.
 - **The template.** Ask the person for the EMDB entry or the map. If they know
   none, the `emdb-template` skill proposes one to three for them to choose.
-- **A membrane particle.** When question 4 is yes, always ask question 4a and
-  offer `[membrane_filter]` as `example.toml` writes it: `max_distance_angstrom`
-  from question 4, and `normal_angle_deg = 0` for a particle that crosses the
-  membrane or lies in a layer on it. Say what it does in one line: it keeps the
-  picks near the membrane whose template axis lies within 30° of the membrane
-  normal, which random orientations do 13% of the time. Say too what it cannot
-  tell: a template with membrane in it matches a bare membrane with its axis
-  along the normal, so those picks pass it (G-4 in
-  `docs/agent/playbook/membranes.md`). The axis is z, the symmetry axis when
-  `[pick] z_axis_symmetry` is set. For a map without symmetry, say the z axis may
-  not be the normal and the filter's QC will show it.
+- **A membrane particle.** When question 4 is yes, always tell the person that
+  the membrane filter exists and that it is not safe, as question 4a says, and
+  write `[membrane_filter]` only if they ask for it: it is off by default. Say
+  what it does in one line: it keeps the picks near a segmented membrane whose
+  template axis lies within 30° of the membrane normal, which random
+  orientations do 13% of the time. Say what it cost on RyR1 (P-11 in
+  `docs/agent/playbook/picking.md`): it dropped the particles seen from the top,
+  whose membrane, flat in the lamella, the missing wedge removes and MemBrain
+  never segments; and a template with membrane in it matches a bare membrane
+  with its axis along the normal, so those picks pass it (G-4 in
+  `docs/agent/playbook/membranes.md`) and the target's share did not rise. Say
+  where it can still help: a membrane protein whose alignment does not converge
+  without an orientation prior. If they want it, write it as `example.toml`
+  does: `max_distance_angstrom` from question 4, and `normal_angle_deg = 0` for a
+  particle that crosses the membrane or lies in a layer on it. The axis is z,
+  the symmetry axis when `[pick] z_axis_symmetry` is set. For a map without
+  symmetry, say the z axis may not be the normal and the filter's QC will show
+  it. Suggest a dry run first, and `scripts/compare_filter_classes.py` once an
+  MRA run exists.
 - **The MRA.** Once the lane is filled in up to picking, ask question 10 of
   `docs/agent/lane_questions.md`: the MRA right after picking, or the picks
   looked at first? Either way write the `mra` stage of `example.toml`, with the
