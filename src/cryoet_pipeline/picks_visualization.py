@@ -76,6 +76,15 @@ See the module docstring: IMOD's Z is a section index and its X and Y are not.
 EXPORT_RECORD = "export.json"
 """Beside the model: which picks and tomogram it was written from."""
 
+CLASSES_RECORD = "classes_view.json"
+"""Beside a model of MRA classes (`class_visualization`): which run, iteration and
+classes it was written from.
+
+Named apart from EXPORT_RECORD on purpose: import-picks --derived-from takes an
+edit of a picks model back as picks, and refuses a folder holding this record,
+since that model holds refined centres of several classes, not picks.
+"""
+
 _DEFAULT_SPHERE_RADIUS_PX = 5
 """What a pick is drawn as when nothing in the registry says how big it is.
 
@@ -587,6 +596,24 @@ def _write_tomogram_mrc(
             data = np.array(mrc.data, dtype=np.float32)
     if data.ndim != 3:
         raise ValueError(f"expected a 3D tomogram, got shape {data.shape}: {source}")
+    return write_volume_mrc(
+        data, destination, voxel_size_angstrom=voxel_size_angstrom, negate=negate
+    )
+
+
+def write_volume_mrc(
+    data: np.ndarray,
+    destination: Path,
+    *,
+    voxel_size_angstrom: float,
+    negate: bool = False,
+) -> _VolumeStatistics:
+    """Write a (z, y, x) array as an MRC, its sign flipped with `negate`, and return
+    the statistics of what was written (`_write_tomogram_mrc` says why both)."""
+
+    data = np.asarray(data, dtype=np.float32)
+    if data.ndim != 3:
+        raise ValueError(f"expected a 3D volume, got shape {data.shape}: {destination}")
     if negate:
         data = -data
     with mrcfile.new(destination, overwrite=True) as mrc:

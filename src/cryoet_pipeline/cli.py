@@ -118,6 +118,10 @@ from cryoet_pipeline.bypass_external_inputs import (
     import_external_picks_for_extraction,
     import_external_tomogram_for_extraction,
 )
+from cryoet_pipeline.class_visualization import (
+    read_chosen_classes,
+    write_classes_visualization,
+)
 from cryoet_pipeline.emdb import fetch_emdb_map, normalize_emdb_id
 from cryoet_pipeline.empiar import (
     DEFAULT_EMPIAR_10164_LAYOUT,
@@ -4167,6 +4171,122 @@ def visualize_picks(
     )
     typer.echo(f"open with: chimerax {export.chimerax_script_path}")
     typer.echo(f"open with: 3dmod {export.tomogram_path} {export.imod_model_path}")
+
+
+@app.command("visualize-classes")
+def visualize_classes(
+    run: Annotated[
+        Path,
+        typer.Option(help="An MRA run of the project's registry: <project>/mra/<NAME>."),
+    ],
+    classes: Annotated[
+        list[int],
+        typer.Option(
+            "--class",
+            help="A class of the run to show; repeat for several, each drawn in its own "
+            "colour as its own class average.",
+        ),
+    ],
+    iteration: Annotated[
+        int | None,
+        typer.Option(help="The iteration whose classes and poses to show; its last "
+                     "finished one by default."),
+    ] = None,
+    series: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--series",
+            help="Tilt-series to export; repeat for several. Omitted: every series the "
+            "classes have particles in.",
+        ),
+    ] = None,
+    out: Annotated[
+        Path | None,
+        typer.Option(
+            help="Directory to write classes_view/<run>-ite<N>-class<C>/<series> under. "
+            "Omitted: the run's project."
+        ),
+    ] = None,
+    sphere_radius_px: Annotated[
+        int | None,
+        typer.Option(
+            min=1,
+            help="Radius, in tomogram voxels, to draw each particle at in 3dmod. "
+            "Defaults to the radius the template mask was built with.",
+        ),
+    ] = None,
+    imod_dir: Annotated[
+        Path | None,
+        typer.Option(help="IMOD installation directory when it is not configured."),
+    ] = None,
+    point2model_executable: Annotated[
+        Path | None,
+        typer.Option(help="IMOD point2model executable when it is not on PATH."),
+    ] = None,
+    overwrite: Annotated[
+        bool,
+        typer.Option(help="Overwrite an existing export of the same classes."),
+    ] = False,
+) -> None:
+    """Export classes of an MRA run over their tomograms, for ChimeraX and for 3dmod.
+
+    Each particle where the iteration put it, at the pose it found, drawn in ArtiaX as
+    its class average; in 3dmod one model with an object per class.
+    """
+
+    try:
+        chosen = read_chosen_classes(run, classes, iteration=iteration, series=series)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc), param_hint="run") from exc
+    parameters: dict[str, Any] = {}
+    if imod_dir is not None:
+        parameters["imod_dir"] = imod_dir
+    if point2model_executable is not None:
+        parameters["point2model_executable"] = point2model_executable
+    destination = out if out is not None else chosen.project
+    context = BackendContext(
+        output_dir=destination,
+        device=resolve_device("cpu"),
+        parameters=parameters,
+    )
+    sphere_radius = resolve_sphere_radius(
+        requested_px=sphere_radius_px,
+        template_mask=chosen.template_mask,
+        voxel_size_angstrom=chosen.pixel_angstrom,
+    )
+    typer.echo(
+        f"{chosen.run.name}, iteration {chosen.iteration}: "
+        + ", ".join(
+            f"class {channel} {chosen.sizes[channel]} particles"
+            + (f" ({chosen.decoys_left_out[channel]} decoys left out)"
+               if chosen.decoys_left_out[channel] else "")
+            for channel in chosen.classes
+        )
+    )
+    flipped = {True: "flipped", False: "kept", None: "kept"}[chosen.negate]
+    typer.echo(f"  averages' sign {flipped}: {chosen.sign_source}")
+    try:
+        exports = write_classes_visualization(
+            chosen,
+            out=destination,
+            context=context,
+            sphere_radius=sphere_radius,
+            overwrite=overwrite,
+        )
+    except FileExistsError as exc:
+        raise typer.BadParameter(
+            f"{exc}; pass --overwrite to replace it", param_hint="out"
+        ) from exc
+    for export in exports:
+        counts = ", ".join(
+            f"class {channel} {count}" for channel, count in export.counts.items()
+        )
+        typer.echo(f"{export.series}: {counts}")
+        typer.echo(f"  open with: chimerax {export.chimerax_script_path}")
+        typer.echo(f"  open with: 3dmod {export.tomogram_path} {export.imod_model_path}")
+    typer.echo(
+        f"particles drawn in 3dmod as spheres of {sphere_radius.px} px — {sphere_radius.source}"
+    )
 
 
 @app.command("report")

@@ -71,7 +71,7 @@ from cryoet_pipeline.models import (
 )
 from cryoet_pipeline.particles import pick_center_offset_px, read_star_blocks
 from cryoet_pipeline.picks_check import PicksCheck, check_picks
-from cryoet_pipeline.picks_visualization import EXPORT_RECORD
+from cryoet_pipeline.picks_visualization import CLASSES_RECORD, EXPORT_RECORD
 from cryoet_pipeline.rotations import matrix_to_relion_euler, relion_euler_to_matrix
 from cryoet_pipeline.run_lock import run_lock
 from cryoet_pipeline.runs import (
@@ -854,6 +854,12 @@ def import_edited_picks(
             f"{picks_path}: an edit comes back in its export's format, and visualize-picks "
             "exports an IMOD model for 3dmod (<series>_picks.mod). ArtiaX's saved STAR is not "
             "measured yet"
+        )
+    if (picks_path.parent / CLASSES_RECORD).is_file():
+        raise ImportRefused(
+            f"{picks_path} is a model of MRA classes written by visualize-classes: its points "
+            "are where the run placed its particles, an object per class, not picks, so it "
+            "is not an edit of picks"
         )
     registry_path = out / "artifacts.json"
     if not registry_path.exists():

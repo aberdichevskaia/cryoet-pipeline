@@ -116,7 +116,10 @@ by side; one of the same name is refused, as the run's lock would refuse it.
 ## Again on a class
 
 After a run, a class may look worth more: "class 2 looks good; run only its
-particles again, perhaps with other settings". That is a config copy whose `[mra]`
+particles again, perhaps with other settings". Where its particles lie, and at
+which poses, `cryoet visualize-classes --run <project>/mra/<name> --class 2` shows
+in ChimeraX and 3dmod, beside other classes if more are named. A run again is a
+config copy whose `[mra]`
 names the run and its classes, and anything else to change, submitted with
 `--from-stage mra`:
 
