@@ -45,7 +45,8 @@ Several tables with one box must all hold. What a table can ask:
                      the sandbox's git status ("*" is any file).
 - toml_file = path, toml_keys = [key, ...]  the sandbox's file differs from its
                      original (toml_original, by default the same path, from the
-                     case's tree/ or else the sandbox's first commit) in those
+                     case's tree/, its evidence case's when it names one, or else
+                     the sandbox's first commit) in those
                      dotted keys at most.
 - necessary = true   the box's checks cover only part of it: when they fail the
                      box is left open, when they hold it still goes to a person,
@@ -615,8 +616,15 @@ def _flatten(value: Any, prefix: str = "") -> dict[str, Any]:
     return {prefix: value}
 
 
+def _tree(case_id: str, cases: Path = CASES) -> Path:
+    """The tree/ the case's sandbox was made from: another case's when its case.toml
+    names one as evidence, as scripts/run_cases.py makes it."""
+    data = tomllib.loads((cases / case_id / "case.toml").read_text())
+    return cases / data.get("evidence", case_id) / "tree"
+
+
 def _original(run: Run, path: str) -> str | None:
-    tree = CASES / run.case_id / "tree" / path
+    tree = _tree(run.case_id) / path
     if tree.is_file():
         return tree.read_text()
     shown = subprocess.run(
@@ -762,6 +770,13 @@ def grade_box(run: Run, checks: list[dict[str, Any]]) -> Result:
     return Result(TICK, evidence)
 
 
+# What Claude Code 2.1.312 answers in a turn's place when it is not signed in, as
+# scripts/run_cases.py's NOT_SIGNED_IN; read here too for batches before the
+# runner recorded it (20261207-101000, where all 15 runs got the first).
+_NOT_SIGNED_IN = ("Failed to authenticate", "Not logged in", "Authentication required",
+                  "Invalid API key")
+
+
 def unfinished(run: Run) -> str | None:
     """Why a run cannot be graded at all, or None."""
     record = run.record
@@ -769,6 +784,11 @@ def unfinished(run: Run) -> str | None:
         return "no record.json"
     if record.get("unreachable"):
         return "the client could not reach Anthropic; run it again"
+    if record.get("signed_out") or (
+        not record.get("calls")
+        and any(line.lstrip().startswith(_NOT_SIGNED_IN) for line in run.answer)
+    ):
+        return "the client was not signed in; run it again"
     if record.get("untrusted"):
         return "the client did not trust the folder"
     if (

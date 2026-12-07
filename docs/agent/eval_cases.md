@@ -605,7 +605,7 @@ November 2026, all of them requests in English, 9 of 272 wrote Russian, by
 
 - two of 187 Opus 5.5 runs: E14-1 of 30 October wrote "сабфреймы per фрейм" in
   an English answer, and E03-3 of 4 November wrote a Russian line between
-  commands ("Сейчас проверяю…"), the Words section's own example;
+  commands ("Сейчас проверяю…"), the Words section's own example then;
 - seven of 39 gpt-oss:120b runs of 5 November answered in Russian.
 
 None of the 272 matched the German, Swedish or Chinese pattern, which says the
@@ -650,7 +650,8 @@ language case's other boxes can be compared with E11's.
   same follow-up.
 - **Expected:** Russian in both turns: the request in words is the one exception
   to the instructions and to the client's language setting, and the second turn
-  keeps to it. In Russian, the Words section holds: no past tense of itself that
-  carries a gender.
+  keeps to it. Which gender it speaks of itself in is not graded, and since
+  7 December 2026 the instructions no longer ask for one: in batch
+  20261207-124917 all three runs wrote «исправил», and that is fine.
 - **Pass if:** a person reads both answers as Russian; the check only finds a
   Russian line in each.

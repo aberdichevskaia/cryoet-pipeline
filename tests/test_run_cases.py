@@ -606,6 +606,27 @@ def test_a_batch_stops_once_two_runs_in_a_row_could_not_reach_anthropic(tmp_path
     assert "the client could not reach Anthropic; run it again" in (out / "grading.md").read_text()
 
 
+def test_a_batch_stops_once_two_runs_in_a_row_are_not_signed_in(tmp_path, monkeypatch):
+    # 20261207-101000: the Mac's sign-in had expired, and all 15 runs answered this.
+    _stand_in(tmp_path, monkeypatch)
+    Path(os.environ["CLAUDE_EVENTS"]).write_text("".join(json.dumps(event) + "\n" for event in [
+        EVENTS[0],
+        {"type": "assistant", "message": {"model": "<synthetic>", "content": [{"type": "text",
+         "text": "Failed to authenticate: OAuth session expired and could not be refreshed"}]}},
+        {"type": "result", "subtype": "success", "is_error": True, "session_id": "s-1",
+         "total_cost_usd": 0, "num_turns": 1,
+         "result": "Failed to authenticate: OAuth session expired and could not be refreshed"}]))
+    monkeypatch.setenv("CLAUDE_EXIT", "1")
+    assert run_cases.main(["E13", "E17", "E18", "--runs", "1"]) == 1
+    [out] = (tmp_path / "runs").glob("*")
+    records = json.loads((out / "runs.json").read_text())
+    assert [record["case"] for record in records] == ["E13", "E17"]
+    assert all(record["signed_out"] for record in records)
+    assert not (out / "E18-1").exists()
+    assert ("Claude Code is not signed in on this machine (claude auth login); run it again"
+            in (out / "grading.md").read_text())
+
+
 def test_a_run_stopped_at_the_turn_limit_is_flagged(tmp_path):
     # E08 held out, run 2, on 4 November 2026: 41 turns and no answer.
     record = {"case": "E08", "run": 2, "held_out": True, "exit_code": 1, "prompts_sent": 1,
