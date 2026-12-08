@@ -52,7 +52,12 @@
 # $EXPORT/${NAME}_classification_report.pdf, TEMPLATE drawn in it as in Dynamo's
 # reports. SHIFT_LIMIT (px of the particles' box, 3 unless given) is how far a
 # particle may move from its box centre in every round, Dynamo's area_search with
-# area_search_modus 1. SYMMETRY_EXPANSION=4 (not Dynamo's) reads every particle four
+# area_search_modus 1. ROUNDS, ITERATIONS_PER_ROUND ("1 1 1 2 3": one number or one
+# per round) and REFINE_LEVELS (0 to 4, one or one per round) change the schedule's
+# rounds (5 for coarse_to_fine, its low-pass in equal steps from FIRST_LOWPASS to
+# LAST_LOWPASS; 1 for fixed), each round's iterations (1 per round; 5 for fixed) and how
+# often each iteration refines its angular grid, halving the step (2: three passes
+# against the iteration's one reference). SYMMETRY_EXPANSION=4 (not Dynamo's) reads every particle four
 # times, turned by 0, 90, 180 and 270 deg about the reference's z axis, through the box
 # centre + SYMMETRY_AXIS_OFFSET="OX OY" px if given (scripts/rotational_symmetry.py
 # reports it), for local searches only (docs/symmetry_expansion.md). ANTIALIAS=1,
@@ -157,7 +162,8 @@ if [[ -n "${SOURCE:-}" || -n "${EXPORT:-}" || -n "${SPLIT:-}" ]]; then
         for variable in LANE DECOY_LANE SEEDS REFERENCE SCHEDULE FIRST_LOWPASS LAST_LOWPASS \
                 DIAMETER LOWPASS_STEPS MASK_RADIUS MASK_EDGE MASK_FILE GLOBAL_ROUNDS \
                 GLOBAL_STEP GLOBAL_FULL_BOX CONE_STEPS SHIFT_LIMIT ANTIALIAS DATA_FOLDER \
-                SYMMETRY_EXPANSION SYMMETRY_AXIS_OFFSET; do
+                SYMMETRY_EXPANSION SYMMETRY_AXIS_OFFSET ROUNDS ITERATIONS_PER_ROUND \
+                REFINE_LEVELS; do
             if [[ -n "${!variable:-}" ]]; then
                 echo "REFUSED: $variable is set, but a lane's MRA takes its settings from" \
                      "[mra] in $CONFIG; unset it" >&2
@@ -271,7 +277,8 @@ if [[ -n "${SOURCE:-}${EXPORT:-}${SPLIT:-}" ]]; then
             MASK_EDGE:--mask-edge MASK_FILE:--mask-file REFERENCE:--reference \
             GLOBAL_ROUNDS:--global-rounds GLOBAL_STEP:--global-step CONE_STEPS:--cone-steps \
             SHIFT_LIMIT:--shift-limit DATA_FOLDER:--data-folder \
-            SYMMETRY_EXPANSION:--symmetry-expansion; do
+            SYMMETRY_EXPANSION:--symmetry-expansion ROUNDS:--rounds \
+            ITERATIONS_PER_ROUND:--iterations-per-round REFINE_LEVELS:--refine-levels; do
         variable=${pair%%:*}
         if [[ -n "${!variable:-}" ]]; then from+=("${pair#*:}" "${!variable}"); fi
     done

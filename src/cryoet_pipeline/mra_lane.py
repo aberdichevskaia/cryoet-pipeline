@@ -25,7 +25,17 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from cryoet_pipeline.mra_setup import ROUNDS, SHIFT_LIMIT, START_POSES, SUBSET, Round, search_rounds
+from cryoet_pipeline.mra_setup import (
+    ITERATIONS,
+    REFINE_LEVELS,
+    ROUNDS,
+    SHIFT_LIMIT,
+    START_POSES,
+    SUBSET,
+    Round,
+    schedule_shape,
+    search_rounds,
+)
 from cryoet_pipeline.symmetry_expansion import SymmetryExpansion
 
 SECTION = "mra"
@@ -54,6 +64,16 @@ class MraSettings(BaseModel):
     reference: str | None = None
     """The map a 'map' seed refines from, in the particles' box, from the repo root."""
     schedule: Literal["fixed", "coarse_to_fine"] | None = None
+    rounds: int | None = Field(default=None, ge=1)
+    """How many rounds; default the schedule's, 5 for 'coarse_to_fine' (the low-pass in
+    equal steps from the first round's to the last's), 1 for 'fixed', which has no other."""
+    iterations: int | list[int] | None = None
+    """Each round's iterations, one number or one per round; default 1 per round for
+    'coarse_to_fine', 5 for 'fixed'. Each iteration averages its classes once."""
+    refine_levels: int | list[int] | None = None
+    """How often each iteration refines its angular grid around a particle's best angle,
+    halving the step, one number (0 to 4) or one per round; default 2: three passes over
+    the angles, all against that iteration's one reference."""
     first_lowpass_nyquist: float | None = Field(default=None, ge=1.0)
     """The first round's low-pass in multiples of the particles' Nyquist; default 2."""
     last_lowpass_nyquist: float | None = Field(default=None, ge=1.0)
@@ -149,14 +169,16 @@ class MraSettings(BaseModel):
                 raise ValueError(f"the 'fixed' schedule searches one band (2..16 Fourier px) "
                                  f"in 5 deg steps; {', '.join(given)} is for 'coarse_to_fine'")
         schedule = self.schedule or "coarse_to_fine"
-        if self.global_rounds is not None and self.global_rounds > ROUNDS[schedule]:
+        count, _, _ = schedule_shape(schedule, self.rounds, self.iterations,
+                                     self.refine_levels)
+        if self.global_rounds is not None and self.global_rounds > count:
             raise ValueError(f"global_rounds is at most the schedule's rounds, "
-                             f"{ROUNDS[schedule]} for {schedule}")
+                             f"{count} for {schedule}")
         steps = self.cone_steps
-        if isinstance(steps, list) and (len(steps) not in (1, ROUNDS[schedule])
+        if isinstance(steps, list) and (len(steps) not in (1, count)
                                         or not all(step > 0 for step in steps)):
             raise ValueError(f"cone_steps is one positive number or one per round "
-                             f"({ROUNDS[schedule]} for {schedule}); got {steps}")
+                             f"({count} for {schedule}); got {steps}")
         if isinstance(steps, (int, float)) and not steps > 0:
             raise ValueError(f"cone_steps must be positive; got {steps}")
         offset = self.symmetry_axis_offset_px
@@ -230,6 +252,13 @@ class LaneMra:
         value: str | None = self.values["start_poses"].value
         return value
 
+    def shape(self) -> tuple[int, list[int], list[int]]:
+        """The schedule's rounds, each round's iterations and each round's refinement
+        levels, as the setup takes them (`mra_setup.schedule_shape`)."""
+        values = self.values
+        return schedule_shape(values["schedule"].value, values["rounds"].value,
+                              values["iterations"].value, values["refine_levels"].value)
+
     def run(self, root: Path = Path()) -> Path:
         """The run's folder."""
         return root / self.project / "mra" / self.name
@@ -258,6 +287,8 @@ class LaneMra:
             "mask_file": Path(values["mask_file"]) if values["mask_file"] else None,
             "reference_file": Path(values["reference"]) if values["reference"] else None,
             "subset": int(values["subset"]),
+            "rounds": values["rounds"], "iterations": values["iterations"],
+            "refine_levels": values["refine_levels"],
         }
         if values["schedule"] == "coarse_to_fine":
             first, last = self.lowpass_angstrom(pixel_size)
@@ -318,7 +349,8 @@ class LaneMra:
         """The search of every round, as the setup will make it."""
         options = self.options(pixel_size)
         keys = ("schedule", "first_lowpass", "last_lowpass", "diameter", "lowpass_steps",
-                "global_rounds", "global_step", "global_full_box", "cone_steps", "antialias")
+                "global_rounds", "global_step", "global_full_box", "cone_steps", "antialias",
+                "rounds", "iterations", "refine_levels")
         return search_rounds(box, pixel_size, **{key: options[key] for key in keys
                                                  if key in options})
 
@@ -380,8 +412,25 @@ class LaneMra:
             lines.append(line("subsets", f"{values['subset'].value:,} particles per subset or "
                               "blob seed", "subset"))
         schedule = values["schedule"].value
-        rounds_total = ROUNDS[schedule]
-        lines.append(line("schedule", f"{schedule}, {rounds_total} round(s)", "schedule"))
+        rounds_total, per_round, levels = self.shape()
+        source = values["schedule"].source
+        if values["rounds"].value is not None:
+            source += f"; rounds: {values['rounds'].source}"
+        lines.append(f"{'schedule':<12} {schedule}, {rounds_total} round(s)   ({source})")
+        every = (f"{per_round[0]} per round" if len(set(per_round)) == 1
+                 else f"{' '.join(map(str, per_round))} in rounds 1 to {rounds_total}")
+        lines.append(line("iterations", f"{every}, {sum(per_round)} in all; each iteration "
+                          "averages its classes once", "iterations"))
+        refine = (f"{levels[0]}" if len(set(levels)) == 1
+                  else f"{' '.join(map(str, levels))} in rounds 1 to {rounds_total}")
+        passes = (f"{levels[0] + 1} passes" if len(set(levels)) == 1
+                  else "one pass more than its round's number")
+        coarser = (values["global_step"].value is not None and values["global_rounds"].value)
+        lines.append(line("refine", f"{refine}: each iteration searches the angles in "
+                          f"{passes}, the step halved each time, all against its one "
+                          "reference" + ("; a global round from its coarser grid as often as "
+                                         "it takes to reach its own step" if coarser else ""),
+                          "refine_levels"))
         if schedule == "coarse_to_fine":
             ends = []
             for end in ("first", "last"):
@@ -565,6 +614,18 @@ def lane_mra(cfg: dict[str, Any]) -> LaneMra:
         "symmetry_expansion": given("symmetry_expansion", None, "rule: none"),
         "symmetry_axis_offset": given("symmetry_axis_offset_px", None,
                                       "rule: through the box centre"),
+        # None when not given too: the schedule's own, as before these keys.
+        "rounds": given("rounds", None, f"rule: the schedule's, {ROUNDS[schedule.value]}"),
+        "iterations": (Value(None, f"rule: {ITERATIONS[schedule.value]} per round")
+                       if settings.iterations is None else
+                       Value([int(one) for one in (settings.iterations
+                                                   if isinstance(settings.iterations, list)
+                                                   else [settings.iterations])], "lane")),
+        "refine_levels": (Value(None, f"rule: {REFINE_LEVELS}")
+                          if settings.refine_levels is None else
+                          Value([int(one) for one in (settings.refine_levels
+                                                      if isinstance(settings.refine_levels, list)
+                                                      else [settings.refine_levels])], "lane")),
     }
     if values["decoy_label"].value == label:
         raise LaneMraError(f"[mra] decoy_label must differ from the particles' label, {label!r}")

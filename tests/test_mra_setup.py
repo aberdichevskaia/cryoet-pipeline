@@ -135,6 +135,57 @@ def test_ryr1_bin8_searches_as_its_dynamo_projects_did() -> None:
     assert rounds[2].settings(52).dim == 0
 
 
+def test_rounds_iterations_and_refine_levels_shape_the_schedule() -> None:
+    # Given as the schedule's own, they change nothing.
+    usual = search_rounds(*CZII, schedule="coarse_to_fine", global_rounds=2)
+    assert search_rounds(*CZII, schedule="coarse_to_fine", global_rounds=2, rounds=5,
+                         iterations=1, refine_levels=[2]) == usual
+    assert search_rounds(*CZII, schedule="fixed", iterations=5, refine_levels=2) == \
+        search_rounds(*CZII, schedule="fixed")
+    # Eight rounds step from 40 to 22 A as five did, more finely; the last two run longer.
+    rounds = search_rounds(*CZII, schedule="coarse_to_fine", global_rounds=2, rounds=8,
+                           iterations=[1, 1, 1, 1, 1, 1, 2, 3], refine_levels=3)
+    assert [r.low for r in rounds] == [12, 13, 14, 15, 16, 18, 20, 22]
+    assert [r.iterations for r in rounds] == [1, 1, 1, 1, 1, 1, 2, 3]
+    assert {r.refine for r in rounds} == {3}
+    assert [r.is_global for r in rounds] == [True, True] + [False] * 6
+    assert rounds[-1].describe(8, *CZII) == (
+        "round 8: 3 iteration(s), low-pass 22 px (21.8 A), "
+        "cone and in-plane 12.9 deg in 4.3 deg steps refined 3 times by 2 to 0.5 deg")
+    assert rounds[0].settings(CZII[0]).refine == 3
+    # One level per round; a global round from a coarser grid refines at least as often
+    # as it takes to reach its own step (45 -> 7.9 deg: 3 times).
+    rounds = search_rounds(*CZII, schedule="coarse_to_fine", global_rounds=1, global_step=45,
+                           refine_levels=[1, 0, 0, 1, 4])
+    assert [r.refine for r in rounds] == [3, 0, 0, 1, 4]
+    assert search_rounds(*CZII, schedule="coarse_to_fine", global_rounds=1, global_step=45,
+                         refine_levels=4)[0].refine == 4
+    # 'fixed' is one band: more of it is more iterations, and fewer refinements are coarser.
+    fixed = search_rounds(*CZII, schedule="fixed", iterations=8, refine_levels=0)
+    assert [(r.iterations, r.low, r.refine) for r in fixed] == [(8, 16, 0)]
+
+
+@pytest.mark.parametrize("shape, refusal", [
+    ({"schedule": "fixed", "rounds": 2}, "one band in one round, not 2"),
+    ({"schedule": "coarse_to_fine", "rounds": 1}, "at least 2 rounds"),
+    ({"schedule": "coarse_to_fine", "rounds": 0}, "whole number above 0"),
+    ({"schedule": "coarse_to_fine", "rounds": True}, "whole number above 0"),
+    ({"schedule": "coarse_to_fine", "iterations": 0}, "iterations must be at least 1"),
+    ({"schedule": "coarse_to_fine", "iterations": 1.5}, "iterations must be a whole number"),
+    ({"schedule": "coarse_to_fine", "iterations": [1, 2]}, r"one per round \(5 rounds\)"),
+    ({"schedule": "coarse_to_fine", "rounds": 3, "iterations": [1, 1, 1, 1, 1]},
+     r"one per round \(3 rounds\)"),
+    ({"schedule": "coarse_to_fine", "refine_levels": 5}, "from 0 to 4"),
+    ({"schedule": "coarse_to_fine", "refine_levels": [-1]}, "from 0 to 4"),
+    ({"schedule": "coarse_to_fine", "rounds": 3, "cone_steps": [3, 3, 3, 3, 3]},
+     r"one per round \(3 rounds\)"),
+    ({"schedule": "coarse_to_fine", "rounds": 3, "global_rounds": 4}, "schedule's 3 rounds"),
+])
+def test_a_schedule_of_impossible_shape_is_refused(shape, refusal) -> None:
+    with pytest.raises(ValueError, match=refusal):
+        search_rounds(*CZII, **shape)
+
+
 def _export(root: Path) -> Path:
     """Twelve particles (two phantoms) and their initial.tbl, as scripts/export_dynamo.py
     lays an export out: 42 columns, the pixel size in column 36."""
@@ -286,6 +337,27 @@ def test_a_table_with_another_wedge_type_is_refused(tmp_path: Path) -> None:
         "\n".join(" ".join(f"{value:.12g}" for value in row) for row in table) + "\n")
     with pytest.raises(ValueError, match="ftype 1"):
         _plan(export)
+
+
+def test_the_schedules_shape_reaches_only_the_search(tmp_path: Path) -> None:
+    export = _export(tmp_path)
+    usual = _plan(export)
+    shaped = _plan(export, rounds=3, iterations=[1, 1, 2], refine_levels=[1, 0, 0])
+    assert [(s.low, s.refine) for s in shaped.settings] == [(3.0, 1), (4.0, 0), (7.0, 0),
+                                                            (7.0, 0)]
+    assert shaped.mra == [True] * 4 and len(shaped.cards) == 4
+    assert [r["iterations"] for r in shaped.setup["derived"]["rounds"]] == [1, 1, 2]
+    # The setup's results do not depend on them: its variables, seeds and mask stay.
+    assert shaped.setup["variables"] == usual.setup["variables"]
+    for channel, reference in usual.references.items():
+        np.testing.assert_array_equal(shaped.references[channel], reference)
+    np.testing.assert_array_equal(shaped.soft_mask, usual.soft_mask)
+    with pytest.raises(ValueError, match=r"one per round \(3 rounds\)"):
+        _plan(export, rounds=3, cone_steps=[3, 3, 3, 3, 3])
+    with pytest.raises(ValueError, match=r"rounds \(3 for coarse_to_fine\)"):
+        _plan(export, rounds=3, global_rounds=4)
+    with pytest.raises(ValueError, match="one band in one round"):
+        _plan(export, schedule="fixed", rounds=2)
 
 
 def test_the_shift_limit_reaches_every_round_and_only_the_search(tmp_path: Path) -> None:

@@ -97,6 +97,30 @@ def test_a_new_run_is_set_up_from_an_export_without_dynamo(tmp_path: Path) -> No
     assert both.returncode == 2 and "one of them" in both.stderr
 
 
+def test_rounds_iterations_and_refine_levels_are_asked_for_by_flag(tmp_path: Path) -> None:
+    export = _export(tmp_path)
+    shaped = ("--export", str(export), "--name", "mra_s", "--seeds", "noise noise",
+              "--mask-radius", "5", "--schedule", "coarse_to_fine", "--first-lowpass", "50",
+              "--rounds", "2", "--iterations-per-round", "1 2", "--refine-levels", "0")
+    # Only the first iteration is computed; the setup's record names every round.
+    result = _run(*shaped, "--iterations", "1", "--device", "numpy")
+    assert result.returncode == 0, result.stderr
+    assert "round 2: 2 iteration(s), low-pass 7 px" in result.stdout
+    assert "refined 0 times" in result.stdout
+    asked = json.loads((export / "mra_s" / "plan.json").read_text())
+    assert [(one["iterations"], one["refine"]) for one in asked["setup"]["derived"]["rounds"]] \
+        == [(1, 0), (2, 0)]
+    assert asked["iterations"][0]["search"]["refine"] == 0
+    wrong = _run(*shaped[:-1], "two", "--device", "numpy")
+    assert wrong.returncode == 1 and "REFUSED: --refine-levels takes whole numbers" in wrong.stderr
+    fixed = _run("--export", str(export), "--name", "x", "--seeds", "noise noise",
+                 "--rounds", "2", "--device", "numpy")
+    assert fixed.returncode == 1 and "one band in one round" in fixed.stderr
+    # A Dynamo project searches as Dynamo set it up.
+    project = _run(str(export / "mra_t"), "--rounds", "3", "--device", "numpy")
+    assert project.returncode == 2 and "--rounds sets up a new run" in project.stderr
+
+
 def test_a_computed_project_is_run_again_and_compared(tmp_path: Path) -> None:
     # A computed project in Dynamo's layout, made by the port itself: the same code again,
     # in the run-record layout, agrees everywhere.

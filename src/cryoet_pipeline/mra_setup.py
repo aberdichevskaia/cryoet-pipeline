@@ -73,6 +73,17 @@ RNG_SEED = 20261016
 """The one seed of every plan's random order, orientations and noise."""
 SEED_KINDS = ("subset", "blob", "noise")
 ROUNDS = {"fixed": 1, "coarse_to_fine": 5}
+"""Each schedule's rounds unless `rounds` is given (dynamo_mra_setup.m's). 'fixed'
+searches one band, so it has one round; more of it is more iterations."""
+ITERATIONS = {"fixed": 5, "coarse_to_fine": 1}
+"""Each round's iterations unless `iterations` is given (dynamo_mra_setup.m's)."""
+REFINE_LEVELS = 2
+"""How many times an iteration refines its angular grid around the best angle so far,
+halving the step, unless `refine_levels` is given: 2 is three passes over the angles,
+all against the one reference of that iteration (Dynamo's `refine`; dynamo_mra_setup.m's
+2). The reference changes only between iterations."""
+MAX_REFINE_LEVELS = 4
+"""The most `SearchSettings` takes."""
 LOWPASS_STEPS = ("angstrom", "fourier")
 TAG, SHIFTS, ANGLES, FTYPE, TILTS, PIXEL = 0, slice(3, 6), slice(6, 9), 12, slice(13, 15), 35
 """The export table's columns the setup reads (Dynamo's 1, 4-6, 7-9, 13, 14-15, 36)."""
@@ -250,6 +261,66 @@ def _linspace(first: float, last: float, count: int) -> list[float]:
     return values
 
 
+def _whole(value: Any) -> bool:
+    return isinstance(value, (int, np.integer)) and not isinstance(value, bool)
+
+
+def _per_round(name: str, value: int | Sequence[int] | None, default: int, count: int,
+               low: int, high: int | None = None) -> list[int]:
+    """`value` for each of `count` rounds: one number for all, or one per round."""
+
+    if value is None:
+        return [default] * count
+    given: list[Any] = ([value] if _whole(value) else list(value)
+                        if isinstance(value, (list, tuple)) else [])
+    if not given or not all(_whole(one) for one in given):
+        raise ValueError(f"{name} must be a whole number, or a list of them with one per "
+                         f"round; got {value!r}")
+    values = [int(one) for one in given]
+    if len(values) == 1:
+        values = values * count
+    if len(values) != count:
+        raise ValueError(f"{name} is one number or one per round ({count} rounds); got "
+                         f"{len(values)}: {values}")
+    if any(one < low or (high is not None and one > high) for one in values):
+        allowed = f"from {low} to {high}" if high is not None else f"at least {low}"
+        raise ValueError(f"{name} must be {allowed}; got {values}")
+    return values
+
+
+def schedule_shape(
+    schedule: str,
+    rounds: int | None = None,
+    iterations: int | Sequence[int] | None = None,
+    refine_levels: int | Sequence[int] | None = None,
+) -> tuple[int, list[int], list[int]]:
+    """How many rounds the schedule has, each round's iterations and each round's
+    refinement levels: the schedule's own (`ROUNDS`, `ITERATIONS`, `REFINE_LEVELS`)
+    where not given. A number given for `iterations` or `refine_levels` holds for every
+    round; a list has one per round. Refused: 'fixed' in more than one round (its one
+    band searched again is more iterations), 'coarse_to_fine' in fewer than two (it
+    steps from the first low-pass to the last)."""
+
+    if schedule not in ROUNDS:
+        raise ValueError(f"schedule must be 'fixed' or 'coarse_to_fine', got {schedule!r}")
+    if rounds is None:
+        count = ROUNDS[schedule]
+    elif not _whole(rounds) or rounds < 1:
+        raise ValueError(f"rounds must be a whole number above 0, got {rounds!r}")
+    else:
+        count = int(rounds)
+    if schedule == "fixed" and count != 1:
+        raise ValueError(f"the 'fixed' schedule searches one band in one round, not {count}; "
+                         "give it more iterations instead")
+    if schedule == "coarse_to_fine" and count < 2:
+        raise ValueError("the 'coarse_to_fine' schedule steps from the first low-pass to the "
+                         f"last, so it needs at least 2 rounds, not {count}")
+    per_round = _per_round("iterations", iterations, ITERATIONS[schedule], count, 1)
+    levels = _per_round("refine_levels", refine_levels, REFINE_LEVELS, count, 0,
+                        MAX_REFINE_LEVELS)
+    return count, per_round, levels
+
+
 def search_rounds(
     box: int,
     pixel_size: float,
@@ -264,6 +335,9 @@ def search_rounds(
     global_full_box: bool = False,
     cone_steps: Sequence[float] = (3,),
     antialias: bool = False,
+    rounds: int | None = None,
+    iterations: int | Sequence[int] | None = None,
+    refine_levels: int | Sequence[int] | None = None,
 ) -> list[Round]:
     """Every round's search, as dynamo_mra_setup.m set it up (see its header).
 
@@ -275,33 +349,45 @@ def search_rounds(
     their own step or refined down to it from `global_step`. With `antialias` (not
     Dynamo's) a round that searches at a smaller dim low-passes every map to that dim's
     Nyquist before shrinking it, and may then search at a dim that divides the box.
+
+    `rounds`, `iterations` and `refine_levels` (not dynamo_mra_setup.m's, which fixed
+    them; `schedule_shape`) change the schedule's: 'coarse_to_fine' steps from the first
+    low-pass to the last in `rounds` rounds instead of 5; each round runs its
+    `iterations`; each iteration refines its angular grid `refine_levels` times, a
+    global round from `global_step` at least as often as it takes to reach its step.
     """
 
+    count, per_round, levels = schedule_shape(schedule, rounds, iterations, refine_levels)
     size = box * pixel_size
     if schedule == "fixed":
-        iterations, lows, steps = [5], [16], [5.0]
+        lows, steps = [16], [5.0]
     else:
         if lowpass_steps == "angstrom":
             lows = [_matlab_round(size / value)
-                    for value in _linspace(first_lowpass, last_lowpass, 5)]
+                    for value in _linspace(first_lowpass, last_lowpass, count)]
         else:
             lows = [_matlab_round(value)
-                    for value in _linspace(size / first_lowpass, size / last_lowpass, 5)]
-        iterations = [1] * 5
+                    for value in _linspace(size / first_lowpass, size / last_lowpass, count)]
         steps = [_matlab_round(10 * math.degrees(math.atan(size / low / diameter))) / 10
                  for low in lows]
-    count = len(lows)
+    if len(cone_steps) not in (1, count):
+        raise ValueError(f"cone_steps must be one number of steps or one per round ({count} "
+                         f"rounds), got {list(cone_steps)}")
+    if not 0 <= global_rounds <= count:
+        raise ValueError(f"global_rounds must be from 0 to the schedule's {count} rounds, got "
+                         f"{global_rounds}")
     widths = list(cone_steps) * count if len(cone_steps) == 1 else list(cone_steps)
-    rounds = []
+    made = []
     for index in range(count):
         is_global = index < global_rounds
-        cone_range, sampling, refine, dim = widths[index] * steps[index], steps[index], 2, box
+        cone_range, sampling, refine, dim = (widths[index] * steps[index], steps[index],
+                                             levels[index], box)
         if is_global:
             cone_range = 360.0
             dim = box if global_full_box else min(box, 2 * (lows[index] + 2))
             if global_step is not None:
                 sampling = global_step
-                refine = max(2, math.ceil(math.log2(global_step / steps[index])))
+                refine = max(levels[index], math.ceil(math.log2(global_step / steps[index])))
         if not 2 < lows[index] <= box / 2:
             raise ValueError(f"round {index + 1}'s low-pass, {lows[index]} Fourier px, is not "
                              f"between the high-pass (2 px) and the {box} px box's Nyquist "
@@ -311,9 +397,9 @@ def search_rounds(
             raise ValueError(f"round {index + 1} would search at dim {dim} of the {box} px box, "
                              "which divides it: Dynamo bins then, and the port does not "
                              "(it does with antialias)")
-        rounds.append(Round(iterations[index], lows[index], steps[index], round(cone_range, 6),
-                            round(sampling, 6), refine, dim, is_global, shrunk))
-    return rounds
+        made.append(Round(per_round[index], lows[index], steps[index], round(cone_range, 6),
+                          round(sampling, 6), refine, dim, is_global, shrunk))
+    return made
 
 
 def _seed_note(channel: int, kind: str, members: int, reference_file: Path | None) -> str:
@@ -598,6 +684,9 @@ def make_plan(
     cone_steps: Sequence[float] = (3,),
     shift_limit: float = SHIFT_LIMIT,
     antialias: bool = False,
+    rounds: int | None = None,
+    iterations: int | Sequence[int] | None = None,
+    refine_levels: int | Sequence[int] | None = None,
     subset: int = SUBSET,
     symmetry_expansion: SymmetryExpansion | None = None,
     workers: int = 1,
@@ -621,6 +710,12 @@ def make_plan(
     the seeds (`average_class`), which do not depend on it, so it is no variable either.
     `antialias` (not Dynamo's, `search_rounds`) changes only the global rounds searched
     at a smaller box, and is likewise held by their iterations' records alone.
+    `rounds`, `iterations` and `refine_levels` (not Dynamo's setup's, `schedule_shape`)
+    change the schedule's rounds, each round's iterations and how often each iteration
+    refines its angular grid: what the iterations search and how many there are, held by
+    their records and by the plan's iterations, never what the setup makes. So they are
+    no variables either, and a run asked for again with more iterations in its last round
+    carries on from where it stopped (setup.derived.rounds names them all).
 
     `symmetry_expansion` (not Dynamo's, docs/symmetry_expansion.md) reads every particle
     n times, turned about the reference's n-fold axis (`RegistryParticles.expanded`), and
@@ -637,13 +732,12 @@ def make_plan(
                          f"'blob' and 'noise', got {seeds}")
     if one_map != (reference_file is not None):
         raise ValueError("give reference_file with seeds ['map'], and only then")
-    if schedule not in ROUNDS:
-        raise ValueError(f"schedule must be 'fixed' or 'coarse_to_fine', got {schedule!r}")
+    round_count, _, _ = schedule_shape(schedule, rounds, iterations, refine_levels)
     if lowpass_steps not in LOWPASS_STEPS:
         raise ValueError(f"lowpass_steps must be 'angstrom' or 'fourier', got {lowpass_steps!r}")
-    if type(global_rounds) is not int or not 0 <= global_rounds <= ROUNDS[schedule]:
+    if type(global_rounds) is not int or not 0 <= global_rounds <= round_count:
         raise ValueError(f"global_rounds must be a whole number from 0 to the schedule's "
-                         f"rounds ({ROUNDS[schedule]} for {schedule}), got {global_rounds!r}")
+                         f"rounds ({round_count} for {schedule}), got {global_rounds!r}")
     if global_step is not None and not 0 < global_step <= 180:
         raise ValueError(f"global_step must be above 0 and at most 180 deg, got {global_step}")
     if global_full_box and not global_rounds:
@@ -652,9 +746,9 @@ def make_plan(
         raise ValueError("antialias changes only global rounds searched at a smaller box; give "
                          "global_rounds, without global_full_box")
     cone_steps = list(cone_steps)
-    if len(cone_steps) not in (1, ROUNDS[schedule]) or not all(step > 0 for step in cone_steps):
+    if len(cone_steps) not in (1, round_count) or not all(step > 0 for step in cone_steps):
         raise ValueError(f"cone_steps must be one positive number of steps or one per round "
-                         f"({ROUNDS[schedule]} rounds), got {cone_steps}")
+                         f"({round_count} rounds), got {cone_steps}")
     if symmetry_expansion is not None and global_rounds:
         raise ValueError("a global round would carry the copies of a symmetry expansion onto "
                          "each other's turns; expand for local searches only (global_rounds 0)")
@@ -715,14 +809,15 @@ def make_plan(
         mask = soft_sphere(mask_radius, box, mask_edge)
         mask_note = f"sphere {mask_radius:g} px with a {mask_edge:g} px edge"
     mask = mask.astype(np.float32).astype(float)
-    rounds = search_rounds(
+    searches = search_rounds(
         box, pixel_size, schedule=schedule, first_lowpass=first_lowpass,
         last_lowpass=last_lowpass, diameter=diameter, lowpass_steps=lowpass_steps,
         global_rounds=global_rounds, global_step=global_step, global_full_box=global_full_box,
-        cone_steps=cone_steps, antialias=antialias,
+        cone_steps=cone_steps, antialias=antialias, rounds=rounds, iterations=iterations,
+        refine_levels=refine_levels,
     )
     if symmetry_expansion is not None:
-        problems = symmetry_expansion.reach_problems(rounds)
+        problems = symmetry_expansion.reach_problems(searches)
         if problems:
             raise ValueError("these searches could carry a copy onto its neighbour's turn: "
                              + "; ".join(problems) + "; give fewer cone_steps")
@@ -756,12 +851,12 @@ def make_plan(
             log(f"seed {channel}: {kind} of {len(members)} particles")
         references[channel] = np.asarray(seed, dtype=np.float32).astype(float)
         notes.append(_seed_note(channel, kind, int(np.sum(group == channel)), reference_file))
-    for number, round_ in enumerate(rounds, 1):
+    for number, round_ in enumerate(searches, 1):
         log(round_.describe(number, box, pixel_size))
     log(f"shifts: up to {shift_limit:g} px ({shift_limit * pixel_size:.1f} A) from the box "
         "centre in every round")
 
-    settings = [round_.settings(box, shift_limit) for round_ in rounds
+    settings = [round_.settings(box, shift_limit) for round_ in searches
                 for _ in range(round_.iterations)]
     mra = [nref > 1] * len(settings)
     cards = [{key: str(value) for key, value in
@@ -797,7 +892,7 @@ def make_plan(
             "rounds": [{"iterations": r.iterations, "low_px": r.low, "step_deg": r.step,
                         "cone_range_deg": r.cone_range, "sampling_deg": r.sampling,
                         "refine": r.refine, "dim_px": r.dim, "global": r.is_global}
-                       for r in rounds],
+                       for r in searches],
         },
     }
     if symmetry_expansion is not None:
@@ -816,8 +911,9 @@ def make_plan(
     )
 
 
-__all__ = ["SHIFT_LIMIT", "START_POSES", "SUBSET", "ClassSelection", "ExportParticles",
+__all__ = ["ITERATIONS", "MAX_REFINE_LEVELS", "REFINE_LEVELS", "ROUNDS", "SHIFT_LIMIT",
+           "START_POSES", "SUBSET", "ClassSelection", "ExportParticles",
            "Particles", "Round", "class_selection", "make_plan", "plan_from_classes",
            "plan_from_export",
-           "plan_from_registry", "plan_from_split", "read_export", "search_rounds",
-           "seed_draws", "selected_particles", "soft_sphere"]
+           "plan_from_registry", "plan_from_split", "read_export", "schedule_shape",
+           "search_rounds", "seed_draws", "selected_particles", "soft_sphere"]

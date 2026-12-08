@@ -151,6 +151,29 @@ def test_a_plan_carries_on_into_more_iterations_and_never_into_another(tmp_path:
     assert (run / "plan.json").read_text() == asked
 
 
+def test_more_iterations_in_the_last_round_carry_a_run_on_and_other_rounds_do_not(
+    tmp_path: Path,
+) -> None:
+    export = _export(tmp_path)
+    run = tmp_path / "mra_r"
+    run_plan(_plan(export, rounds=2, refine_levels=0), run, **QUIET)
+    first = [completed(run / f"ite_000{number}").id for number in (1, 2)]
+    # The last round run longer: the same setup and iterations, then one more.
+    longer = _plan(export, rounds=2, iterations=[1, 2], refine_levels=0)
+    run_plan(longer, run, **QUIET)
+    assert [completed(run / f"ite_000{number}").id for number in (1, 2)] == first
+    assert completed(run / "ite_0003") is not None
+    assert [item["search"]["low"] for item in json.loads(
+        (run / "plan.json").read_text())["iterations"]] == [3.0, 7.0, 7.0]
+    # More rounds, or the first round longer, change iteration 2's search; more
+    # refinement changes the first's. Each is another plan on the same setup.
+    for other, node in (({"rounds": 3, "refine_levels": 0}, "ite_0002"),
+                        ({"rounds": 2, "iterations": [2, 1], "refine_levels": 0}, "ite_0002"),
+                        ({"rounds": 2, "refine_levels": 1}, "ite_0001")):
+        with pytest.raises(Refused, match=f"{node} holds a node of another plan"):
+            run_plan(_plan(export, **other), run, **QUIET)
+
+
 def test_another_shift_limit_is_another_search_on_the_same_setup(tmp_path: Path) -> None:
     export = _export(tmp_path)
     run = tmp_path / "mra_x"

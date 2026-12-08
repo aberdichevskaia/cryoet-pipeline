@@ -69,6 +69,46 @@ def test_a_fixed_schedule_has_no_low_pass_and_no_global_round():
     assert [one.low for one in mra.rounds(52, 13.44)] == [16]
 
 
+def test_rounds_iterations_and_refine_levels_are_the_lanes_to_set():
+    usual = lane_mra(_ryr1())
+    # Left out, each is None, so a run asked for before these keys compares the same.
+    assert [usual.values[key].value for key in ("rounds", "iterations", "refine_levels")] == \
+        [None, None, None]
+    assert usual.shape() == (5, [1] * 5, [2] * 5)
+    lines = "\n".join(usual.describe(52, 13.44, 2384))
+    assert "coarse_to_fine, 5 round(s)   (rule: coarse to fine)" in lines
+    assert "1 per round, 5 in all" in lines and "(rule: 1 per round)" in lines
+    assert "2: each iteration searches the angles in 3 passes" in lines
+
+    mra = lane_mra(_ryr1({"rounds": 8, "iterations": [1, 1, 1, 1, 1, 1, 2, 3],
+                          "refine_levels": 3}))
+    assert mra.shape() == (8, [1, 1, 1, 1, 1, 1, 2, 3], [3] * 8)
+    assert {mra.values[key].source for key in ("rounds", "iterations", "refine_levels")} == \
+        {"lane"}
+    options = mra.options(13.44)
+    assert (options["rounds"], options["iterations"], options["refine_levels"]) == (
+        8, [1, 1, 1, 1, 1, 1, 2, 3], [3])
+    rounds = mra.rounds(52, 13.44)
+    assert len(rounds) == 8 and [one.iterations for one in rounds[-2:]] == [2, 3]
+    assert {one.refine for one in rounds} == {3}
+    assert mra.setup_problems(52, 13.44, 2384) == []
+    lines = "\n".join(mra.describe(52, 13.44, 2384))
+    assert "coarse_to_fine, 8 round(s)   (rule: coarse to fine; rounds: lane)" in lines
+    assert "1 1 1 1 1 1 2 3 in rounds 1 to 8, 11 in all" in lines
+    assert "3: each iteration searches the angles in 4 passes" in lines
+    # cone_steps has one width per round of the rounds asked for.
+    three = lane_mra(_ryr1({"rounds": 3, "cone_steps": [5, 4, 3],
+                            "global_rounds": 0})).rounds(52, 13.44)
+    widths = zip([5, 4, 3], three, strict=True)
+    assert [one.cone_range for one in three] == [round(width * one.step, 6)
+                                                 for width, one in widths]
+    resolved = mra.resolved(13.44)
+    assert (resolved["rounds"], resolved["iterations"], resolved["refine_levels"]) == (
+        8, [1, 1, 1, 1, 1, 1, 2, 3], [3])
+    fixed = lane_mra(_ryr1({"schedule": "fixed", "iterations": 8}))
+    assert fixed.shape() == (1, [8], [2]) and len(fixed.rounds(52, 13.44)) == 1
+
+
 @pytest.mark.parametrize(("mra", "words"), [
     ({"bogus": 1}, "bogus"),
     ({"name": "../x"}, "folder name"),
@@ -81,6 +121,14 @@ def test_a_fixed_schedule_has_no_low_pass_and_no_global_round():
     ({"schedule": "fixed", "last_lowpass_nyquist": 1.2}, "for 'coarse_to_fine'"),
     ({"global_rounds": 6}, "at most the schedule's rounds"),
     ({"cone_steps": [3, 3]}, "one per round"),
+    ({"rounds": 3, "cone_steps": [3, 3, 3, 3, 3]}, "one per round (3 for coarse_to_fine)"),
+    ({"rounds": 3, "global_rounds": 4}, "at most the schedule's rounds, 3"),
+    ({"rounds": 1}, "at least 2 rounds"),
+    ({"rounds": 0}, "greater than or equal to 1"),
+    ({"schedule": "fixed", "rounds": 2}, "one band in one round"),
+    ({"iterations": [1, 1]}, "one per round (5 rounds)"),
+    ({"iterations": 0}, "iterations must be at least 1"),
+    ({"refine_levels": 5}, "from 0 to 4"),
     ({"mask_file": "m.mrc", "mask_radius_px": 10}, "replaces the sphere"),
     ({"antialias": True, "global_rounds": 0}, "needs global_rounds"),
     ({"decoy_label": "bin8"}, "must differ"),
