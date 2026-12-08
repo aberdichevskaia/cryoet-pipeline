@@ -136,6 +136,8 @@ the setup's record names the selection (`selection`, and the split as its input
 `selection`). `mra_setup.plan_from_split` makes a half's plan, and refuses seeds or a
 reference of its own and a split whose first run is no longer as the split read it.
 `mra_port_run.py --split/--half` and `mra_port_run.sbatch` with `SPLIT/HALF` refine a
-half beside its split; `maps` reads the halves through their split's record.
+half beside its split; `maps` reads the halves through their split's record. A half
+refuses early stop (`[mra] early_stop`, `--early-stop`): the two halves are compared as
+refined alike, and each could end its rounds at another iteration.
 tests/test_halves_from_runs.py runs a registry run, splits it, refines both halves and
 reads their maps. Not run on max yet.

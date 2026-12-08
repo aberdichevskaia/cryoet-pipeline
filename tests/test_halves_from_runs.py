@@ -29,6 +29,7 @@ from cryoet_pipeline.mra_setup import (  # noqa: E402
     plan_from_registry,
     plan_from_split,
 )
+from cryoet_pipeline.mra_stop import EarlyStop  # noqa: E402
 from cryoet_pipeline.particle_sources import registry_particles  # noqa: E402
 from cryoet_pipeline.particle_tables import read_particle_table  # noqa: E402
 from cryoet_pipeline.reports.classification_reader import read_classification  # noqa: E402
@@ -238,6 +239,12 @@ def test_a_split_of_runs_that_read_other_particles_is_refused(made: Split) -> No
     with pytest.raises(Refused):
         run_plan(_short(plan_from_split(made.split, 2, **SCHEDULE, **QUIET), 1), made.halves[0],
                  **QUIET)
+    # Early stop could stop the two halves at different iterations: refused before a file.
+    early = made.project / "mra" / "split_a-half1-early"
+    with pytest.raises(Refused, match="not for a consensus half"):
+        run_plan(plan_from_split(made.split, 1, **SCHEDULE, **QUIET), early,
+                 early_stop=EarlyStop(), **QUIET)
+    assert not early.exists()
 
 
 def test_the_job_script_refines_a_half(made: Split) -> None:

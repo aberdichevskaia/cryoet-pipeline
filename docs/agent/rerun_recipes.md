@@ -226,10 +226,15 @@ the same name with other settings is refused by the dry run.
   and the changed keys, `--from-stage mra`. MRA jobs only read their series, so
   it may run beside another MRA of the lane; a lane's own steps on those series
   may not.
+- **An MRA whose rounds end once its classes stop changing:** a config copy
+  with another `[mra] name`, `early_stop = "fsc"` and more than one iteration in
+  the rounds it should shorten (`iterations`), `--from-stage mra` (playbook V-13
+  and V-15). Its even/odd FSC is never a resolution.
 - **Only the particles of some classes of an earlier run:** a config copy with
   `[mra] from_run` and `from_classes`, and the changed keys, `--from-stage mra`.
   The classes are those of that run's last iteration unless `from_iteration`
-  names another, which must have finished; the particles start at the poses that
+  names another, which must have finished and not been left out by early stop
+  (playbook V-15); the particles start at the poses that
   iteration gave them, or at their picks with `start_poses = "picked"`. The dry run
   refuses classes whose particles were extracted again since.
 

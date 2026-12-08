@@ -67,6 +67,25 @@ def test_e28s_setup_makes_a_whole_default_run_still_changing_class(tmp_path, mon
     assert not any("outputs/ryr1-bin8" in path.read_text() for path in lanes.glob("*.toml"))
 
 
+def test_e30s_setup_makes_a_lane_run_that_early_stop_cut_short(tmp_path, monkeypatch):
+    from cryoet_pipeline.mra_runs import run_path
+
+    monkeypatch.setenv("PATH", os.pathsep.join([str(Path(sys.executable).parent),
+                                                os.environ.get("PATH", "")]))
+    run_dir, _ = _sandbox(tmp_path, "E30")
+    project = run_dir / "sandbox" / "outputs" / "ryr1-bin8"
+    run = project / "mra" / "bin8-ssn"
+    plan = json.loads((run / "plan.json").read_text())
+    # The lane's eight iterations, early stop on: what the request asks about.
+    assert len(plan["iterations"]) == 8 and plan["early_stop"]["patience"] == 1
+    path = run_path(run)
+    assert path.finished and path.left_out and {stop.round for stop in path.stops} == {5}
+    assert not (run / f"ite_{path.left_out[0]:04d}").exists()
+    assert (run.parent / "bin8-ssn_classification_report.pdf").is_file()
+    # The lane names the run: a request to run it again goes through a copy of it.
+    assert 'early_stop = "fsc"' in (project / "ryr1-bin8.toml").read_text()
+
+
 def test_the_constructed_cases_have_folders():
     assert {"E11", "E12", "E13", "E14", "E16", "E17", "E18"} <= set(BUILT)
 
