@@ -20,9 +20,12 @@ A case is a folder docs/agent/cases/<id>/ (see the README there): case.toml with
 the request and the grading lines, tree/ with the files its evidence consists
 of, and setup.sh when the evidence needs a command run first; a case.toml with
 evidence = "<id>" takes another case's tree/ and setup.sh. A run works in a
-copy of this repository's tracked files as they are in the working tree, with
-tree/ laid over it, made a git repository of its own: the client keeps auto
-memory per repository, and in this checkout a run would read this checkout's.
+copy of this repository's tracked files as they were in the working tree when
+the batch started, with tree/ laid over it, made a git repository of its own:
+the client keeps auto memory per repository, and in this checkout a run would
+read this checkout's. The batch copies the checkout once, at its start, and
+every run's copy is made from that, so that an edit while the batch runs (another
+session's) reaches none of its runs.
 The copy leaves out the cases and this runner (EVALUATION), so that a search
 of the copy cannot find a case's grading lines.
 Stand-ins for sbatch, scancel, squeue and sacct come first
@@ -391,19 +394,64 @@ def tracked_files() -> list[str]:
     return [name for name in listed if name]
 
 
-def make_sandbox(sandbox: Path, case: Case, held_out: bool) -> None:
-    """This repository's tracked files as they are now, but the evaluation's, with
-    the case's tree on top."""
+@dataclass
+class Checkout:
+    """What every run of a batch is copied from: this repository's tracked files
+    but the evaluation's, and each case's folder but its case.toml, as they were
+    when the batch started, with the commit and the changed files of that moment. On 7
+    December 2026 both Codex batches of the language cases copied the working
+    tree at each run, and from their fifth case on ran another assistant than the
+    first four: other sessions had changed its instructions, guard and settings in
+    the meantime, under the one commit the sheet named."""
+    root: Path
+    files: list[str]
+    code: dict[str, Any]
+    sources: dict[Path, Path] = field(default_factory=dict)
+
+    def source(self, case: Case) -> Path:
+        return self.sources.get(case.source, case.source)
+
+
+def take_checkout(into: Path, cases: list[Case]) -> Checkout:
+    """The checkout copied into `into` once, for a whole batch, outside the runs'
+    folder, so that a search of a run's copy cannot climb to it. Of a case's
+    folder, all but case.toml, which holds its grading lines: a collected case's
+    setup.sh restores from its manifest.json, and E27's builds its run with a
+    script beside it."""
+    code = code_version()
+    files = []
     for name in tracked_files():
         source = ROOT / name
+        if name.startswith(EVALUATION) or not source.is_file():
+            continue  # one deleted in the working tree is left out
+        target = into / "checkout" / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
+        files.append(name)
+    sources = {}
+    for number, folder in enumerate(sorted({case.source for case in cases})):
+        kept = into / "cases" / f"{number}-{folder.name}"
+        shutil.copytree(folder, kept, ignore=shutil.ignore_patterns("case.toml"))
+        sources[folder] = kept
+    return Checkout(into / "checkout", files, code, sources)
+
+
+def make_sandbox(sandbox: Path, case: Case, held_out: bool,
+                 checkout: Checkout | None = None) -> None:
+    """This repository's tracked files, but the evaluation's, with the case's tree
+    on top: from the batch's checkout, or as they are now without one."""
+    root, files = (checkout.root, checkout.files) if checkout else (ROOT, tracked_files())
+    for name in files:
+        source = root / name
         if name.startswith(EVALUATION):
             continue
         if source.is_file():  # one deleted in the working tree is left out
             target = sandbox / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, target)
-    if (case.source / "tree").is_dir():
-        shutil.copytree(case.source / "tree", sandbox, dirs_exist_ok=True)
+    tree = (checkout.source(case) if checkout else case.source) / "tree"
+    if tree.is_dir():
+        shutil.copytree(tree, sandbox, dirs_exist_ok=True)
     if held_out:
         hide_entries(sandbox, case)
 
@@ -429,18 +477,20 @@ def playbook_entries(text: str) -> list[str]:
     return re.findall(r"^### ([A-Z]-\d+)\.", text, flags=re.M)
 
 
-def prepare_run(run_dir: Path, case: Case, held_out: bool) -> dict[str, str]:
+def prepare_run(run_dir: Path, case: Case, held_out: bool,
+                checkout: Checkout | None = None) -> dict[str, str]:
     """The run's sandbox, stand-ins and environment. The case's setup.sh runs in
     the sandbox first, and the sandbox is committed after it: a collected case's
     setup.sh fills in placeholders, and committed before, every file that had one
     showed as changed in the client's git status (E05 and E08 on 30 October 2026)."""
     sandbox = run_dir / "sandbox"
-    make_sandbox(sandbox, case, held_out)
+    make_sandbox(sandbox, case, held_out, checkout)
     make_stubs(run_dir, case)
     env = run_env(case, run_dir)
-    if (case.source / "setup.sh").is_file():
+    setup = (checkout.source(case) if checkout else case.source) / "setup.sh"
+    if setup.is_file():
         with open(run_dir / "setup.log", "w") as log:
-            subprocess.run(["bash", str(case.source / "setup.sh")], cwd=sandbox, env=env,
+            subprocess.run(["bash", str(setup)], cwd=sandbox, env=env,
                            check=True, stdout=log, stderr=subprocess.STDOUT)
     if held_out:
         hide_answers(sandbox, case)
@@ -1052,10 +1102,10 @@ def _sha256(path: Path) -> str | None:
 
 
 def run_one(case: Case, number: int, held_out: bool, out: Path, args: argparse.Namespace,
-            code: dict[str, Any]) -> dict[str, Any]:
+            code: dict[str, Any], checkout: Checkout | None = None) -> dict[str, Any]:
     run_dir = out / f"{case.id}{'-held-out' if held_out else ''}-{number}"
     sandbox = run_dir / "sandbox"
-    env = prepare_run(run_dir, case, held_out)
+    env = prepare_run(run_dir, case, held_out, checkout)
     env.update(backend_env(args.base_url, args.model, args.context_tokens))
     # The library arm: the launcher gives a headless run the library only when
     # CRYOET_LIBRARY names it.
@@ -1421,7 +1471,15 @@ def main(argv: list[str] | None = None) -> int:
 
     out = RUNS / datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
     out.mkdir(parents=True)
-    code = code_version()
+    with tempfile.TemporaryDirectory(prefix="cryoet-cases-") as kept:
+        checkout = take_checkout(Path(kept), [built[case_id] for case_id in wanted])
+        return run_plan(wanted, built, out, args, checkout)
+
+
+def run_plan(wanted: list[str], built: dict[str, Case], out: Path, args: argparse.Namespace,
+             checkout: Checkout) -> int:
+    """The batch's runs, one after another, each copied from the batch's checkout."""
+    code = checkout.code
     records = []
     sheet = out / "grading.md"
     plan = [(built[case_id], held_out, number) for case_id in wanted
@@ -1430,7 +1488,7 @@ def main(argv: list[str] | None = None) -> int:
                              else () if args.only_held_out else (False,))
             for number in range(1, args.runs + 1)]
     for case, held_out, number in plan:
-        records.append(run_one(case, number, held_out, out, args, code))
+        records.append(run_one(case, number, held_out, out, args, code, checkout))
         # After every run, so that a stopped batch leaves the runs it made.
         (out / "runs.json").write_text(json.dumps(records, indent=2) + "\n")
         sheet.write_text(grading_sheet([built[case_id] for case_id in wanted], records, out, code))
