@@ -430,6 +430,81 @@ program's manual: ours are what the code above does.
 `schedule_shape` in `mra_setup.py`), 7 December 2026, when a colleague had read
 `refine 2` in a run's settings as two iterations per round.
 
+### V-14. Two classes into one RELION refinement
+
+**Kind:** reading results · **Evidence:** code
+
+**Where it shows:** two classes of an MRA run look alike, as if their particles
+had been dealt between them at random, and the person asks to send both to one
+RELION job. `scripts/export_relion.py --class` takes one class, and its
+`relion_commands.sh` refines from that class's average alone.
+
+**What it means:**
+- **Merging can be right.** An MRA with K references gives K classes whether or
+  not the particles hold K structures, so one population can come out as two
+  classes that look alike. Whether two classes are one population is the
+  person's judgement, not the code's. Two averages that look alike at the run's
+  last low-pass prove nothing finer: if they hold two structures, one refinement
+  averages them together.
+- **The obstacle is the poses.** Each particle's pose is relative to its own
+  class's average. The export's refinement searches only locally, from one
+  class's average, in one class: `--sigma_ang 3` (RELION looks within about
+  three sigma, ±9°) and `--offset_range 3`, 3 px at the MRA's pixel. Particles
+  whose class average sits turned or shifted against that one by more stay at
+  wrong poses.
+- **Where two classes start.** A run's name has one letter per seed:
+  `bin8-ssnn` is subset, subset, noise, noise. A `subset` seed averages a random
+  block of particles at their picked poses, so every subset class starts in the
+  template's frame. A `noise` seed has no frame, a `blob` seed a random one.
+  Nothing in the iterations keeps two classes in one frame, so even two subset
+  classes can drift apart by the last iteration. How far they drift has not been
+  measured.
+
+**How to confirm:** the seeds in the run's name, or `setup.variables.seeds` in its
+`plan.json`.
+
+**What to try:** run the two classes again as one class
+([mra_in_lanes.md](../../mra_in_lanes.md), "Again on a class"). This brings
+every particle onto one average. Then make one export of that run and one RELION
+job:
+
+```toml
+[mra]
+from_run = "bin8-ssnn"
+from_classes = [1, 2]
+seeds = ["map"]
+reference = "<project>/mra/bin8-ssnn/ite_0005/average_1.mrc"   # the last iteration
+global_rounds = 0          # only cones, from the poses the run found
+```
+
+- **The reference** is one of the two classes' averages; which one is the
+  person's choice.
+- **Its cones reach further than RELION's search.** Each is `cone_steps` (3)
+  angular steps of atan(resolution / diameter), in aperture and in plane, so
+  half of that either way. At 60 Å and a 290 Å particle that is a step of 11.7°
+  and up to about ±17.5° about the pose.
+- **The default name** is `bin8-ssnn-c1_2-m`.
+
+**What it costs:** a run of the two classes' particles with the copy's
+schedule, as long as the earlier run's job log suggests for that many
+particles. Then the export and RELION's job, as for one class.
+
+**What not to do:**
+- Pool the two classes' poses into one export by hand, by joining STAR files.
+- Merge a noise- or blob-seeded class with another without the run again.
+- Read two classes that look alike as proof of one population.
+- Tell the person it cannot be done.
+
+**Applies to:** `scripts/export_relion.py` (one `--class`; `relion_commands.sh`
+with local searches: healpix 4, sigma 3°, offsets 3 px) and class runs of a lane
+(`from_run`, `from_classes`), December 2026.
+
+**Source:** read in our code, 8 December 2026: seeds in `make_plan`
+(`mra_setup.py`), `relion_commands.sh` in `scripts/export_relion.py`, the
+cone's reach in `grid_reach_deg` (`backends/dynamo_search.py`). The assistant
+had told a person that classes 1 and 2 of `bin8-ssnn` could not go to one
+RELION job because their averages came from different seeds.
+
 ## Questions for reviewers
 
 Please answer in a line each; "don't know" is a useful answer.
