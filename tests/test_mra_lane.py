@@ -109,6 +109,28 @@ def test_rounds_iterations_and_refine_levels_are_the_lanes_to_set():
     assert fixed.shape() == (1, [8], [2]) and len(fixed.rounds(52, 13.44)) == 1
 
 
+def test_early_stop_is_off_unless_the_lane_asks_for_it():
+    usual = lane_mra(_ryr1())
+    # Left out or 'off', None: a run asked for before the keys compares the same.
+    for mra in (usual, lane_mra(_ryr1({"early_stop": "off"}))):
+        assert mra.early_stop is None
+        assert (mra.resolved(13.44)["early_stop"], mra.resolved(13.44)["stop_patience"]) == (
+            None, None)
+    assert "early stop   off: every iteration of every round is computed   (rule: off)" in \
+        usual.describe(52, 13.44, 2384)
+    # Asked for with the default schedule's one iteration a round, it says it never stops.
+    once = lane_mra(_ryr1({"early_stop": "fsc"}))
+    assert once.early_stop is not None and once.early_stop.patience == 1
+    (line,) = [one for one in once.describe(52, 13.44, 2384) if one.startswith("early stop")]
+    assert "for iteration;" not in line and "never ends one early (give iterations)" in line
+    assert line.endswith("(lane)")
+    longer = lane_mra(_ryr1({"early_stop": "fsc", "stop_patience": 2, "iterations": 4}))
+    assert longer.early_stop is not None and longer.early_stop.patience == 2
+    (line,) = [one for one in longer.describe(52, 13.44, 2384) if one.startswith("early stop")]
+    assert "for 2 iterations in a row" in line and "never ends" not in line
+    assert line.endswith("(lane; patience: lane)")
+
+
 @pytest.mark.parametrize(("mra", "words"), [
     ({"bogus": 1}, "bogus"),
     ({"name": "../x"}, "folder name"),
@@ -130,6 +152,10 @@ def test_rounds_iterations_and_refine_levels_are_the_lanes_to_set():
     ({"iterations": 0}, "iterations must be at least 1"),
     ({"refine_levels": 5}, "from 0 to 4"),
     ({"mask_file": "m.mrc", "mask_radius_px": 10}, "replaces the sphere"),
+    ({"stop_patience": 2}, "goes with early_stop = 'fsc'"),
+    ({"early_stop": "off", "stop_patience": 2}, "goes with early_stop = 'fsc'"),
+    ({"early_stop": "fsc", "stop_patience": 0}, "greater than or equal to 1"),
+    ({"early_stop": "classes"}, "early_stop"),
     ({"antialias": True, "global_rounds": 0}, "needs global_rounds"),
     ({"decoy_label": "bin8"}, "must differ"),
     ({"from_run": "bin8-ssn"}, "go together"),

@@ -51,7 +51,15 @@ from cryoet_pipeline.dynamo_mra_project import (
     _search_fields,
     dim_is_ported,
 )
-from cryoet_pipeline.mra_runs import HALVES, PARTICLES, PLAN, START, STEP_SPLIT, node_folder
+from cryoet_pipeline.mra_runs import (
+    HALVES,
+    PARTICLES,
+    PLAN,
+    START,
+    STEP_SPLIT,
+    node_folder,
+    run_path,
+)
 from cryoet_pipeline.particle_sources import (
     RegistryParticles,
     SelectionInput,
@@ -542,8 +550,9 @@ class ClassSelection:
 def class_selection(run: Path, classes: Sequence[int], *, iteration: int | None = None,
                     start_poses: str = "run") -> ClassSelection:
     """`classes` of iteration `iteration` of `run`, a run of the run-record layout on a
-    project's registry; its last planned iteration unless given, which must have
-    finished either way (docs/mra_in_lanes.md, "Again on a class")."""
+    project's registry; its last iteration unless given (the last planned, or the last
+    it computed when early stop ended its last round), which must have finished either
+    way (docs/mra_in_lanes.md, "Again on a class")."""
 
     run = Path(run).resolve()
     if start_poses not in START_POSES:
@@ -562,17 +571,20 @@ def class_selection(run: Path, classes: Sequence[int], *, iteration: int | None 
         raise ValueError(f"{run}: its particles are the copies of a symmetry expansion, whose "
                          "tags the registry does not hold; a run on its classes is not built "
                          "for them (docs/symmetry_expansion.md)")
-    planned = len(plan.get("iterations") or [])
-    number = planned if iteration is None else int(iteration)
+    path = run_path(run)
+    planned = path.planned
+    number = int(iteration) if iteration is not None else (
+        path.last if path.finished and path.last is not None else planned)
     if not 1 <= number <= planned:
         raise ValueError(f"{run}: iteration {number} is not one of its {planned}")
+    if number in path.left_out:
+        (stop,) = [stop for stop in path.stops if number in stop.left_out]
+        raise ValueError(f"{run}: early stop left out iteration {number} ({stop.describe()}); "
+                         "name one it computed")
     record = completed(node_folder(run, number))
-    if record is None:
-        done = 0
-        while done < planned and completed(node_folder(run, done + 1)) is not None:
-            done += 1
-        raise ValueError(f"{run}: iteration {number} has not finished ({done} of its {planned} "
-                         "have); wait for it, or name a finished one")
+    if record is None or number not in path.done:
+        raise ValueError(f"{run}: iteration {number} has not finished ({len(path.done)} of "
+                         f"its {path.computing} have); wait for it, or name a finished one")
     setup = completed(node_folder(run, 0))
     if setup is None:
         raise ValueError(f"{run}: its setup has no record")

@@ -187,6 +187,9 @@ class ClassificationRun:
     """A particle in the references' frame, as (z, y, x), NaN where no voxel of it reaches."""
     initial_average: Volume | None
     planned_iterations: int | None = None
+    """The iterations the run computes: its plan's, less any early stop left out."""
+    left_out_iterations: int = 0
+    """The plan's iterations early stop left out (`mra_stop`)."""
     series: dict[int, str] = field(default_factory=dict)
     """Each tag's tilt-series, when known."""
     scores: dict[int, float] = field(default_factory=dict)
@@ -323,7 +326,8 @@ def title_page(run: ClassificationRun, *, written: str, software: str) -> Figure
     tiles = (
         (f"{len(run.tags):,}", "particles"),
         (str(len(run.references)), "starting references"),
-        (finished, "iterations finished"),
+        (finished, "iterations finished" + (f", {run.left_out_iterations} left out by early "
+                                            "stop" if run.left_out_iterations else "")),
         (str(len(last.classes)) if last is not None else "–", "classes left"),
     )
     for index, (value, label) in enumerate(tiles):

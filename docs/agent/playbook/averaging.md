@@ -410,6 +410,13 @@ round's `iterations` and `refine`.
 3. A finer final angle in each iteration: `[mra] refine_levels`, 0 to 4, one
    number or one per round. Each level adds a pass for every particle, so each
    iteration takes longer. It does not let classes settle.
+4. More iterations without paying for the settled ones: `[mra] early_stop =
+   "fsc"` ends a round once no class's even/odd FSC at 0.5 reaches a finer
+   shell than its best for `stop_patience` iterations in a row (1 unless the
+   person names another), and the next round goes on. It shortens only rounds of
+   more than one iteration, so it goes with item 1. Both halves were aligned to
+   one reference: that FSC says whether the classes still change, never a
+   resolution. The run's `stops.json` and the report name the rounds it ended.
 
 **What it costs:** every added iteration takes about as long as the run's
 others; the job log and the report's Execution rows give their times. A lane's
@@ -424,7 +431,8 @@ iterations in its last round, carries on from where it stopped.
 program's manual: ours are what the code above does.
 
 **Applies to:** the pipeline's MRA (`dynamo-search`); `[mra] rounds`,
-`iterations` and `refine_levels` since 7 December 2026.
+`iterations` and `refine_levels` since 7 December 2026. `[mra] early_stop` and
+`stop_patience` since 8 December 2026, not yet run on a cluster.
 
 **Source:** read in our code (`refine_particle` in `backends/dynamo_search.py`,
 `schedule_shape` in `mra_setup.py`), 7 December 2026, when a colleague had read

@@ -36,6 +36,7 @@ from cryoet_pipeline.mra_setup import (
     schedule_shape,
     search_rounds,
 )
+from cryoet_pipeline.mra_stop import PATIENCE, EarlyStop
 from cryoet_pipeline.symmetry_expansion import SymmetryExpansion
 
 SECTION = "mra"
@@ -112,6 +113,13 @@ class MraSettings(BaseModel):
     symmetry_axis_offset_px: list[float] | None = None
     """[ox, oy]: the axis runs through the box centre + (ox, oy, 0) px, as
     scripts/rotational_symmetry.py reports it; default through the centre."""
+    early_stop: Literal["off", "fsc"] | None = None
+    """'fsc': a round ends once no class's even/odd FSC at 0.5 reaches a finer shell than
+    its best for stop_patience iterations in a row, and the next round goes on
+    (cryoet_pipeline.mra_stop); default off, every iteration computed."""
+    stop_patience: int | None = Field(default=None, ge=1)
+    """With early_stop = 'fsc': the iterations in a row without a finer shell that end a
+    round; default 1."""
 
     @model_validator(mode="after")
     def _consistent(self) -> MraSettings:
@@ -156,6 +164,8 @@ class MraSettings(BaseModel):
                                  f"'blob' and 'noise'; got {seeds}")
         if self.reference is not None and seeds != ["map"]:
             raise ValueError("reference is the map of seeds = ['map'], and only of that")
+        if self.stop_patience is not None and self.early_stop != "fsc":
+            raise ValueError("stop_patience is early stop's: it goes with early_stop = 'fsc'")
         if self.mask_file is not None and (self.mask_radius_px is not None
                                            or self.mask_edge_px is not None):
             raise ValueError("mask_file replaces the sphere; leave out mask_radius_px and "
@@ -251,6 +261,13 @@ class LaneMra:
     def start_poses(self) -> str | None:
         value: str | None = self.values["start_poses"].value
         return value
+
+    @property
+    def early_stop(self) -> EarlyStop | None:
+        """Early stop as the runner takes it; None when off."""
+        if self.values["early_stop"].value != "fsc":
+            return None
+        return EarlyStop(patience=int(self.values["stop_patience"].value or PATIENCE))
 
     def shape(self) -> tuple[int, list[int], list[int]]:
         """The schedule's rounds, each round's iterations and each round's refinement
@@ -431,6 +448,19 @@ class LaneMra:
                           "reference" + ("; a global round from its coarser grid as often as "
                                          "it takes to reach its own step" if coarser else ""),
                           "refine_levels"))
+        stop = self.early_stop
+        if stop is None:
+            lines.append(line("early stop", "off: every iteration of every round is computed",
+                              "early_stop"))
+        else:
+            text = stop.describe()
+            if max(per_round) < 2:
+                text += ("; with one iteration per round it never ends one early (give "
+                         "iterations)")
+            source = values["early_stop"].source
+            if values["stop_patience"].value is not None:
+                source += f"; patience: {values['stop_patience'].source}"
+            lines.append(f"{'early stop':<12} {text}   ({source})")
         if schedule == "coarse_to_fine":
             ends = []
             for end in ("first", "last"):
@@ -621,6 +651,12 @@ def lane_mra(cfg: dict[str, Any]) -> LaneMra:
                        Value([int(one) for one in (settings.iterations
                                                    if isinstance(settings.iterations, list)
                                                    else [settings.iterations])], "lane")),
+        # None when not given too: off, as before these keys.
+        # 'off' given is None too, the value of a run asked for before the key.
+        "early_stop": (Value(None, "rule: off") if settings.early_stop is None
+                       else Value(None, "lane") if settings.early_stop == "off"
+                       else Value(settings.early_stop, "lane")),
+        "stop_patience": given("stop_patience", None, f"rule: {PATIENCE}"),
         "refine_levels": (Value(None, f"rule: {REFINE_LEVELS}")
                           if settings.refine_levels is None else
                           Value([int(one) for one in (settings.refine_levels

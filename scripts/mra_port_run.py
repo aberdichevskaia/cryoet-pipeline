@@ -102,6 +102,7 @@ from cryoet_pipeline.mra_setup import (
     plan_from_split,
     selected_particles,
 )
+from cryoet_pipeline.mra_stop import EARLY_STOP, EarlyStop
 from cryoet_pipeline.reports.classification import ClassificationRun, PoseTable
 from cryoet_pipeline.reports.classification_reader import read_classification
 from cryoet_pipeline.symmetry_expansion import SymmetryExpansion
@@ -201,30 +202,36 @@ def dynamo_layout(run: Path) -> bool:
     return (run / "settings" / "mirrors.json").is_file()
 
 
-def compute(plan: MraPlan, run: Path, args: argparse.Namespace, spacing: float | None) -> None:
+def compute(plan: MraPlan, run: Path, args: argparse.Namespace, spacing: float | None,
+            early_stop: EarlyStop | None = None) -> None:
     """The plan into `run`, from where it stopped: in the run-record layout, or in Dynamo's
     for a run begun in it."""
 
     search, destination, execution = _kernel(args)
     if dynamo_layout(run):
+        if early_stop is not None:
+            raise SystemExit(f"REFUSED: {run.name} was begun in Dynamo's layout (before "
+                             "2026-11-05), which has no early stop; leave out --early-stop")
         print(f"{run.name} was begun in Dynamo's layout (before 2026-11-05) and is carried on "
               "in it")
         run_mra_project(plan, run, search=search, destination=destination,
                         workers=args.workers, spacing=spacing, resume=True)
         return
     try:
-        run_plan(plan, run, search=search, execution=execution, workers=args.workers)
+        run_plan(plan, run, search=search, execution=execution, workers=args.workers,
+                 early_stop=early_stop)
     except Refused as error:
         raise SystemExit(f"REFUSED: {error}") from None
 
 
-# The setup's variables a run asked for by hand gives, which a lane's [mra] gives instead.
+# What a run asked for by hand gives, which a lane's [mra] gives instead: the setup's
+# variables, the schedule's shape and early stop.
 _SETUP_OPTIONS = (
     "seeds", "reference", "schedule", "first_lowpass", "last_lowpass", "diameter",
     "lowpass_steps", "mask_radius", "mask_edge", "mask_file", "global_rounds", "global_step",
     "global_full_box", "antialias", "cone_steps", "shift_limit", "data_folder",
     "symmetry_expansion", "symmetry_axis_offset", "rounds", "iterations_per_round",
-    "refine_levels",
+    "refine_levels", "early_stop", "stop_patience",
 )
 
 
@@ -240,7 +247,7 @@ def _whole_numbers(text: str | None, flag: str) -> list[int] | None:
                          f"{text!r}") from None
 
 
-def lane_plan(args: argparse.Namespace) -> tuple[MraPlan, Path]:
+def lane_plan(args: argparse.Namespace) -> tuple[MraPlan, Path, EarlyStop | None]:
     """The MRA a lane config's [mra] asks for over the defaults (docs/mra_in_lanes.md), on
     --source's particles of the lane's label, and its run folder: the plan a run asked for
     by hand with the same numbers gives, with how they were asked for beside them in
@@ -301,7 +308,16 @@ def lane_plan(args: argparse.Namespace) -> tuple[MraPlan, Path]:
                                  iteration=chosen.iteration, start_poses=chosen.start_poses,
                                  workers=args.workers, **options)
     request = mra.request(args.config, text, particles.pixel_size, args.series, selection)
-    return replace(plan, setup={**plan.setup, "request": request}), source / "mra" / args.name
+    return (replace(plan, setup={**plan.setup, "request": request}), source / "mra" / args.name,
+            mra.early_stop)
+
+
+def _early_stop(args: argparse.Namespace) -> EarlyStop | None:
+    """--early-stop and --stop-patience, as the runner takes them; None when off."""
+
+    if args.early_stop in (None, "off"):
+        return None
+    return EarlyStop(patience=args.stop_patience or EarlyStop().patience)
 
 
 def new_run(args: argparse.Namespace) -> int:
@@ -327,9 +343,10 @@ def new_run(args: argparse.Namespace) -> int:
                 args.symmetry_expansion, tuple(args.symmetry_axis_offset or (0.0, 0.0)))
         except ValueError as error:
             raise SystemExit(f"REFUSED: the setup: {error}") from None
+    early_stop = _early_stop(args)
     try:
         if args.config is not None:
-            plan, run = lane_plan(args)
+            plan, run, early_stop = lane_plan(args)
             where, spacing = args.source.resolve(), None
         elif args.export is not None:
             where = args.export.resolve()
@@ -352,7 +369,7 @@ def new_run(args: argparse.Namespace) -> int:
         first = slice(0, args.iterations)
         plan = replace(plan, settings=plan.settings[first], cards=plan.cards[first],
                        mra=plan.mra[first])
-    compute(plan, run, args, spacing)
+    compute(plan, run, args, spacing, early_stop)
     print(f"{args.name} was set up from {where}: no Dynamo project to compare it with")
     return 0
 
@@ -448,6 +465,13 @@ def main() -> int:
                        help="how often each iteration refines its angular grid around a "
                        "particle's best angle, halving the step: 0 to 4, one number or one per "
                        "round (default 2, three passes against the iteration's one reference)")
+    setup.add_argument("--early-stop", default=None, choices=EARLY_STOP,
+                       help="fsc: end a round once no class's even/odd FSC at 0.5 reaches a "
+                       "finer shell than its best, and go on with the next round; off "
+                       "(default) computes every iteration (cryoet_pipeline.mra_stop)")
+    setup.add_argument("--stop-patience", type=int, default=None,
+                       help="with --early-stop fsc: iterations in a row without a finer shell "
+                       "that end a round (default 1, as RELION's auto-refine)")
     setup.add_argument("--shift-limit", type=float, default=SHIFT_LIMIT,
                        help="px of the particles' box: how far a particle may move from its "
                        f"box centre in every round (default {SHIFT_LIMIT:g})")
@@ -463,6 +487,10 @@ def main() -> int:
     args = parser.parse_args()
     if args.symmetry_axis_offset is not None and args.symmetry_expansion is None:
         parser.error("--symmetry-axis-offset goes with --symmetry-expansion")
+    if args.stop_patience is not None and args.early_stop != "fsc":
+        parser.error("--stop-patience goes with --early-stop fsc")
+    if args.stop_patience is not None and args.stop_patience < 1:
+        parser.error("--stop-patience is a whole number of iterations, at least 1")
 
     given = [args.project is not None, args.export is not None, args.source is not None,
              args.split is not None]
@@ -519,6 +547,9 @@ def main() -> int:
         parser.error(", ".join(f"--{name.replace('_', '-')}" for name in shaped)
                      + " sets up a new run; a Dynamo project searches as Dynamo set it up "
                      "(--iterations runs only the first so many of its iterations)")
+    if args.early_stop is not None:
+        parser.error("--early-stop needs the rounds of a run set up by the pipeline; a "
+                     "Dynamo project's are Dynamo's")
     if args.symmetry_expansion is not None:
         parser.error("--symmetry-expansion sets up a new run; a Dynamo project reads its "
                      "particles as Dynamo set it up")

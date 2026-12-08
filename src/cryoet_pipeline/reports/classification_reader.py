@@ -30,6 +30,7 @@ from typing import Any
 import numpy as np
 
 from cryoet_pipeline.mra_runs import PARTICLES, PLAN, STEP_SETUP, node_folder
+from cryoet_pipeline.mra_stop import describe_shells, early_stop_of, read_stops
 from cryoet_pipeline.particle_tables import read_particle_table, select_rows
 from cryoet_pipeline.reports.classification import (
     DEFAULT_DECOY_KIND,
@@ -222,12 +223,13 @@ def read_mra_run(
         average = None
 
     swapping = [bool(item.get("mra")) for item in plan.get("iterations", [])]
+    left_out = sum(len(stop.left_out) for stop in read_stops(run).values())
     parameters = _parameters(
         plan=plan, base=base, starting=starting, box=box, spacing=spacing,
         spacing_source=spacing_source, series=series, particles=particles, channels=channels,
         references=references, notes=notes, records=records, decoys=decoys,
         decoy_variant=decoy_variant, decoy_kind=decoy_kind, template=template_note,
-        mask_path=mask_path,
+        mask_path=mask_path, run=run,
     )
     return ClassificationRun(
         name=run.name,
@@ -242,7 +244,8 @@ def read_mra_run(
         iterations=iterations,
         aligned_particle=aligned,
         initial_average=average,
-        planned_iterations=len(swapping) or None,
+        planned_iterations=(len(swapping) - left_out) or None,
+        left_out_iterations=left_out,
         series=series,
         scores=scores,
         score_label="picking score (LCCmax, from the export manifest)",
@@ -318,7 +321,8 @@ def _iterations(
     iterations: list[IterationResult] = []
     records = [setup]
     tables: dict[int, dict[str, np.ndarray]] = {}
-    number = 1
+    stops = read_stops(run)
+    number, before = 1, 0
     while True:
         folder = node_folder(run, number)
         record = completed(folder)
@@ -330,8 +334,8 @@ def _iterations(
             break
         previous = {item.slot: item.fingerprint for item in record.inputs}.get("previous")
         if previous != records[-1].fingerprint:
-            before = "setup" if number == 1 else f"iteration {number - 1}"
-            problems.append(f"iteration {number} was computed from another {before} than the "
+            named = "setup" if before == 0 else f"iteration {before}"
+            problems.append(f"iteration {number} was computed from another {named} than the "
                             "one in the run; the report stops before it")
             break
         columns, _ = read_particle_table(folder / PARTICLES)
@@ -372,7 +376,8 @@ def _iterations(
         ))
         records.append(record)
         tables[number] = columns
-        number += 1
+        # After a round early stop ended, the next round's first iteration.
+        before, number = number, stops[number].next if number in stops else number + 1
     return iterations, records, tables
 
 
@@ -411,7 +416,9 @@ def _summary(search: Mapping[str, Any], record: RunRecord, box: int,
     if search.get("antialias"):
         summary += ", anti-aliased"
     minutes = _minutes(record)
-    return summary + (f" · {minutes:.0f} min" if minutes is not None else "")
+    summary += f" · {minutes:.0f} min" if minutes is not None else ""
+    measured = describe_shells(record.metrics)
+    return summary + (f" · {measured}" if measured else "")
 
 
 def starting_average(run: Path, tags: Iterable[int] | None = None, *,
@@ -503,7 +510,7 @@ def _parameters(
     spacing: float | None, spacing_source: str, series: Mapping[int, str], particles: str,
     channels: Sequence[int], references: Mapping[int, Volume], notes: Mapping[int, str],
     records: Sequence[RunRecord], decoys: frozenset[int], decoy_variant: str | None,
-    decoy_kind: str, template: str | None, mask_path: Path,
+    decoy_kind: str, template: str | None, mask_path: Path, run: Path | None = None,
 ) -> list[Parameter]:
     rows: list[Parameter] = []
 
@@ -574,6 +581,15 @@ def _parameters(
             groups.append(([int(item["iteration"])], item["search"]))
     for numbers, search in groups:
         add("Search", _spans(numbers), _search_line(search, box, spacing))
+
+    early_stop = early_stop_of(plan.get("early_stop"))
+    stops = read_stops(run) if run is not None else {}
+    if early_stop is not None:
+        add("Early stop", "rule", early_stop.describe())
+    for _, stop in sorted(stops.items()):
+        add("Early stop", f"round {stop.round}", stop.describe())
+    if early_stop is not None and not stops:
+        add("Early stop", "rounds", "none ended early")
 
     commits = {record.code.get("commit", "?") + (" with uncommitted changes"
                                                  if record.code.get("dirty") else "")

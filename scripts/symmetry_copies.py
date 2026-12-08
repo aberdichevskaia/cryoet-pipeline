@@ -24,7 +24,7 @@ from pathlib import Path
 
 import numpy as np
 
-from cryoet_pipeline.mra_runs import PARTICLES, PLAN, node_folder
+from cryoet_pipeline.mra_runs import PARTICLES, PLAN, node_folder, run_path
 from cryoet_pipeline.particle_tables import read_particle_table
 from cryoet_pipeline.runs import completed
 from cryoet_pipeline.symmetry_expansion import (
@@ -70,7 +70,7 @@ def main() -> int:
         raise SystemExit(f"{run}: not set up with a symmetry expansion")
     expansion = SymmetryExpansion(int(recorded["order"]), tuple(recorded["axis_offset_px"]))
     print(f"{run.name}: {expansion.describe()}")
-    for number in range(len(plan.get("iterations") or []) + 1):
+    for number in (0, *run_path(run).done):
         folder = node_folder(run, number)
         if completed(folder) is None:
             break
