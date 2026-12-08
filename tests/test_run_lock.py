@@ -503,14 +503,16 @@ def test_a_consensus_half_is_refined_beside_its_split(tmp_path: Path) -> None:
     split.mkdir(parents=True)
     (tmp_path / "release").write_text("")
     job = _job(repo, "41", SPLIT=str(split), HALF="1", NAME="split_a-half1",
-               SCHEDULE="coarse_to_fine", SHIFT_LIMIT="2", GLOBAL_ROUNDS="1", ANTIALIAS="1")
+               SCHEDULE="coarse_to_fine", SHIFT_LIMIT="2", GLOBAL_ROUNDS="1", ANTIALIAS="1",
+               ROUNDS="3", ITERATIONS_PER_ROUND="1 1 2", REFINE_LEVELS="1")
     out, err = job.communicate(timeout=60)
     assert job.returncode == 0, err
     assert f"lock        {split.parent}/split_a-half1.lock, held by this job to its end" in out
     assert f"split       {split}, half 1" in out
     assert _calls(repo) == [
         f"port 41 env=active --split {split} --half 1 --schedule coarse_to_fine "
-        "--global-rounds 1 --shift-limit 2 --antialias --name split_a-half1 --device cuda "
+        "--global-rounds 1 --shift-limit 2 --rounds 3 --iterations-per-round 1 1 2 "
+        "--refine-levels 1 --antialias --name split_a-half1 --device cuda "
         "--dtype float32 --per-gpu 1 --workers 1"]
 
     # The seed and the reference are the split's; SPLIT goes alone.

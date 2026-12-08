@@ -220,5 +220,6 @@ def test_every_variable_the_job_refuses_with_a_config_is_kept_out_of_a_lane_mra(
     (loop,) = [found for found in re.findall(r"for variable in (.*?); do", text, re.S)
                if "DECOY_LANE" in found]
     refused = set(loop.replace("\\", " ").split())
-    assert {"SHIFT_LIMIT", "SYMMETRY_EXPANSION", "SYMMETRY_AXIS_OFFSET"} <= refused
+    assert {"SHIFT_LIMIT", "SYMMETRY_EXPANSION", "SYMMETRY_AXIS_OFFSET", "ROUNDS",
+            "ITERATIONS_PER_ROUND", "REFINE_LEVELS"} <= refused
     assert refused <= set(submit_lanes.MRA_VARIABLES)

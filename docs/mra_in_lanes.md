@@ -44,6 +44,9 @@ is refused, like any key nothing reads.
 | `subset_particles` | 300 | the particles a `subset` or `blob` seed averages |
 | `reference` | none | the map a `map` seed refines from, in the particles' box |
 | `schedule` | `"coarse_to_fine"` | or `"fixed"` |
+| `rounds` | 5 (1 for `fixed`) | how many rounds; `coarse_to_fine` steps from the first low-pass to the last in this many (at least 2); `fixed` has one band, so one round |
+| `iterations` | 1 per round (5 for `fixed`) | each round's iterations, one number or one per round; each iteration averages its classes once |
+| `refine_levels` | 2 | how often each iteration refines its angular grid around a particle's best angle, halving the step: 2 is three passes over the angles, all against that iteration's one reference (Dynamo's `refine`); 0 to 4, one number or one per round. A global round from `global_step_deg` refines at least as often as it takes to reach its own step |
 | `first_lowpass_nyquist`, `last_lowpass_nyquist` | 2.0 and 1.1 | the first and last round's low-pass, in multiples of the particles' Nyquist (2 × their pixel) |
 | `first_lowpass_angstrom`, `last_lowpass_angstrom` | none | the same in Å, instead of the multiples |
 | `lowpass_steps` | `"angstrom"` | rounds in equal steps of resolution, or `"fourier"` |
@@ -51,7 +54,7 @@ is refused, like any key nothing reads.
 | `global_rounds` | 2 (none for `fixed`) | the first rounds, which search every orientation |
 | `global_step_deg` | none | a coarser grid for the global rounds, refined down to their step |
 | `global_full_box` | false | search the global rounds at the full box |
-| `cone_steps` | 3 | each cone's width in angular steps; one number, or one per round |
+| `cone_steps` | 3 | each cone's width in angular steps; one number, or one per round (of `rounds`) |
 | `antialias` | false | low-pass every map to a global round's smaller box before shrinking it (not Dynamo's) |
 | `shift_limit_px` | 3 | how far a particle may move from its box centre, in px of its box |
 | `mask_radius_px`, `mask_edge_px` | the particle's radius + 3 px, 2 px | the sphere that aligns, classifies and averages |
@@ -63,6 +66,18 @@ is refused, like any key nothing reads.
 | `start_poses` | `"run"` | the poses that iteration gave the particles, or `"picked"`: their picks' |
 | `symmetry_expansion` | none | read every particle N times, turned by k × 360° / N about the reference's N-fold z axis ([symmetry_expansion.md](symmetry_expansion.md)); needs `global_rounds = 0` (not Dynamo's) |
 | `symmetry_axis_offset_px` | through the box centre | `[ox, oy]`: the axis through the box centre + (ox, oy, 0) px, as `scripts/rotational_symmetry.py` reports it |
+
+`rounds`, `iterations` and `refine_levels` (2026-12-07) are not dynamo_mra_setup.m's,
+which fixed them. Left out they are None in the lane's request, so a run asked for
+before them compares as it did. They change what the iterations search and how many
+there are, never the setup's seeds or mask, so they are not among the setup's
+variables either: each iteration's record holds its search, and plan.json's
+`setup.derived.rounds` names every round's iterations and refinement. A run made by
+hand (`mra_port_run.py --rounds`, `--iterations-per-round`, `--refine-levels`, or
+`ROUNDS`, `ITERATIONS_PER_ROUND`, `REFINE_LEVELS` for the sbatch) and asked for again
+with more iterations in its last round carries on from where it stopped; other
+rounds change an earlier iteration's search and are refused under the same name. A
+lane's run of the same name with other values is refused like any other change.
 
 The defaults are Anna's (2026-11-09): seeds subset, subset, noise; five rounds of
 one iteration from 2 × to 1.1 × Nyquist, the first two over every orientation and

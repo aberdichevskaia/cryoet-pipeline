@@ -223,8 +223,21 @@ _SETUP_OPTIONS = (
     "seeds", "reference", "schedule", "first_lowpass", "last_lowpass", "diameter",
     "lowpass_steps", "mask_radius", "mask_edge", "mask_file", "global_rounds", "global_step",
     "global_full_box", "antialias", "cone_steps", "shift_limit", "data_folder",
-    "symmetry_expansion", "symmetry_axis_offset",
+    "symmetry_expansion", "symmetry_axis_offset", "rounds", "iterations_per_round",
+    "refine_levels",
 )
+
+
+def _whole_numbers(text: str | None, flag: str) -> list[int] | None:
+    """--iterations-per-round or --refine-levels: one whole number, or one per round."""
+
+    if text is None:
+        return None
+    try:
+        return [int(one) for one in text.split()]
+    except ValueError:
+        raise SystemExit(f"REFUSED: {flag} takes whole numbers, one or one per round; got "
+                         f"{text!r}") from None
 
 
 def lane_plan(args: argparse.Namespace) -> tuple[MraPlan, Path]:
@@ -304,6 +317,9 @@ def new_run(args: argparse.Namespace) -> int:
         global_full_box=args.global_full_box,
         cone_steps=[float(step) for step in args.cone_steps.split()],
         shift_limit=args.shift_limit, antialias=args.antialias, workers=args.workers,
+        rounds=args.rounds,
+        iterations=_whole_numbers(args.iterations_per_round, "--iterations-per-round"),
+        refine_levels=_whole_numbers(args.refine_levels, "--refine-levels"),
     )
     if args.symmetry_expansion is not None:
         try:
@@ -421,6 +437,17 @@ def main() -> int:
                        "before shrinking it, so finer noise does not fold into their band")
     setup.add_argument("--cone-steps", default="3",
                        help='the cones\' width in steps: one number or one per round, "5 5 3 3 3"')
+    setup.add_argument("--rounds", type=int, default=None,
+                       help="how many rounds (default the schedule's: 5 for coarse_to_fine, "
+                       "its low-pass in equal steps from first to last; 1 for fixed)")
+    setup.add_argument("--iterations-per-round", default=None,
+                       help='each round\'s iterations: one number or one per round, "1 1 1 2 3" '
+                       "(default 1 per round for coarse_to_fine, 5 for fixed); not --iterations, "
+                       "which runs only the first so many of the plan")
+    setup.add_argument("--refine-levels", default=None,
+                       help="how often each iteration refines its angular grid around a "
+                       "particle's best angle, halving the step: 0 to 4, one number or one per "
+                       "round (default 2, three passes against the iteration's one reference)")
     setup.add_argument("--shift-limit", type=float, default=SHIFT_LIMIT,
                        help="px of the particles' box: how far a particle may move from its "
                        f"box centre in every round (default {SHIFT_LIMIT:g})")
@@ -486,6 +513,12 @@ def main() -> int:
     if args.antialias:
         parser.error("--antialias sets up a new run; a Dynamo project searches as Dynamo set "
                      "it up")
+    shaped = [name for name in ("rounds", "iterations_per_round", "refine_levels")
+              if getattr(args, name) is not None]
+    if shaped:
+        parser.error(", ".join(f"--{name.replace('_', '-')}" for name in shaped)
+                     + " sets up a new run; a Dynamo project searches as Dynamo set it up "
+                     "(--iterations runs only the first so many of its iterations)")
     if args.symmetry_expansion is not None:
         parser.error("--symmetry-expansion sets up a new run; a Dynamo project reads its "
                      "particles as Dynamo set it up")

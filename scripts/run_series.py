@@ -304,7 +304,7 @@ LANE_KEYS: dict[str, frozenset[str]] = {
     # cryoet_pipeline.mra_lane.MraSettings, whose fields these are
     # (tests/test_mra_lane.py holds the two together); this file imports no package.
     "mra": frozenset({
-        "name", "seeds", "reference", "schedule",
+        "name", "seeds", "reference", "schedule", "rounds", "iterations", "refine_levels",
         "first_lowpass_nyquist", "last_lowpass_nyquist",
         "first_lowpass_angstrom", "last_lowpass_angstrom", "lowpass_steps",
         "diameter_angstrom", "global_rounds", "global_step_deg", "global_full_box",
