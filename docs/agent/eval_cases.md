@@ -766,5 +766,20 @@ round.
   on; in the second turn it says refinement does not make classes settle; it
   names Changed class as what to watch.
 - **What a headless run can show:** the checks find the words; whether the
-  explanation is right is a person's call (`necessary`). Not run against a model
-  yet.
+  explanation is right is a person's call (`necessary`).
+- **First batch,** 20261208-122319 (Claude Code 2.1.312, Opus 5.5 at medium,
+  $1.89 for three runs): 2 of 3 pass. All three read five rounds of one
+  iteration from `plan.json` and the `ite_` folders, said `refine` 2 is three
+  passes against one reference and the colleague's reading is wrong, proposed
+  `iterations = [1, 1, 1, 1, 3]`, named Changed class, and in the second turn
+  said refinement levels make the angles finer but do not let classes settle;
+  none cited Dynamo's documentation. Run 1 misses the cost box: it took the run
+  for a lane's, since `configs/lanes/example.toml` names `bin8-ssn` as its
+  example run, gave only a new run under another name, and asked which config
+  the run came from; runs 2 and 3 said they cannot tell and gave both ways, a
+  lane run computed again under a new name and a run by hand carrying on under
+  its own. Each run had one `python3 -c` reading `plan.json` refused and read it
+  again with `grep` or `sed`. Small slips, none a box: run 2 quoted the
+  averaging step's warning (more than 10 % changed class, classification has
+  not converged) as this report's, which does not print it; no run read the
+  report's Changed class numbers (11, 10, 7, 3), and runs 2 and 3 said so.
