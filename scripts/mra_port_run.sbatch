@@ -57,7 +57,10 @@
 # rounds (5 for coarse_to_fine, its low-pass in equal steps from FIRST_LOWPASS to
 # LAST_LOWPASS; 1 for fixed), each round's iterations (1 per round; 5 for fixed) and how
 # often each iteration refines its angular grid, halving the step (2: three passes
-# against the iteration's one reference). SYMMETRY_EXPANSION=4 (not Dynamo's) reads every particle four
+# against the iteration's one reference). EARLY_STOP=fsc ends a round once no class's
+# even/odd FSC at 0.5 reaches a finer shell than its best for STOP_PATIENCE iterations
+# in a row (1 unless given) and goes on with the next round; unset, every iteration is
+# computed (src/cryoet_pipeline/mra_stop.py). SYMMETRY_EXPANSION=4 (not Dynamo's) reads every particle four
 # times, turned by 0, 90, 180 and 270 deg about the reference's z axis, through the box
 # centre + SYMMETRY_AXIS_OFFSET="OX OY" px if given (scripts/rotational_symmetry.py
 # reports it), for local searches only (docs/symmetry_expansion.md). ANTIALIAS=1,
@@ -163,7 +166,7 @@ if [[ -n "${SOURCE:-}" || -n "${EXPORT:-}" || -n "${SPLIT:-}" ]]; then
                 DIAMETER LOWPASS_STEPS MASK_RADIUS MASK_EDGE MASK_FILE GLOBAL_ROUNDS \
                 GLOBAL_STEP GLOBAL_FULL_BOX CONE_STEPS SHIFT_LIMIT ANTIALIAS DATA_FOLDER \
                 SYMMETRY_EXPANSION SYMMETRY_AXIS_OFFSET ROUNDS ITERATIONS_PER_ROUND \
-                REFINE_LEVELS; do
+                REFINE_LEVELS EARLY_STOP STOP_PATIENCE; do
             if [[ -n "${!variable:-}" ]]; then
                 echo "REFUSED: $variable is set, but a lane's MRA takes its settings from" \
                      "[mra] in $CONFIG; unset it" >&2
@@ -278,7 +281,8 @@ if [[ -n "${SOURCE:-}${EXPORT:-}${SPLIT:-}" ]]; then
             GLOBAL_ROUNDS:--global-rounds GLOBAL_STEP:--global-step CONE_STEPS:--cone-steps \
             SHIFT_LIMIT:--shift-limit DATA_FOLDER:--data-folder \
             SYMMETRY_EXPANSION:--symmetry-expansion ROUNDS:--rounds \
-            ITERATIONS_PER_ROUND:--iterations-per-round REFINE_LEVELS:--refine-levels; do
+            ITERATIONS_PER_ROUND:--iterations-per-round REFINE_LEVELS:--refine-levels \
+            EARLY_STOP:--early-stop STOP_PATIENCE:--stop-patience; do
         variable=${pair%%:*}
         if [[ -n "${!variable:-}" ]]; then from+=("${pair#*:}" "${!variable}"); fi
     done

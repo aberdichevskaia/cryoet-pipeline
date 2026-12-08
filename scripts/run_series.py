@@ -311,7 +311,7 @@ LANE_KEYS: dict[str, frozenset[str]] = {
         "cone_steps", "antialias", "shift_limit_px",
         "mask_radius_px", "mask_edge_px", "mask_file", "decoy_label", "subset_particles",
         "from_run", "from_classes", "from_iteration", "start_poses",
-        "symmetry_expansion", "symmetry_axis_offset_px",
+        "symmetry_expansion", "symmetry_axis_offset_px", "early_stop", "stop_patience",
     }),
     "executables": frozenset({"motioncor3", "ctffind", "aretomo", "pytom_create_template",
                               "pytom_create_mask", "pytom_match_template",

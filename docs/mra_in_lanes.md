@@ -47,6 +47,8 @@ is refused, like any key nothing reads.
 | `rounds` | 5 (1 for `fixed`) | how many rounds; `coarse_to_fine` steps from the first low-pass to the last in this many (at least 2); `fixed` has one band, so one round |
 | `iterations` | 1 per round (5 for `fixed`) | each round's iterations, one number or one per round; each iteration averages its classes once |
 | `refine_levels` | 2 | how often each iteration refines its angular grid around a particle's best angle, halving the step: 2 is three passes over the angles, all against that iteration's one reference; 0 to 4, one number or one per round. A global round from `global_step_deg` refines at least as often as it takes to reach its own step |
+| `early_stop` | `"off"` | or `"fsc"`: a round ends early when its classes stop gaining, by the even/odd FSC of each class (below); off, every iteration of every round is computed |
+| `stop_patience` | 1 | with `early_stop = "fsc"`: how many iterations in a row without a gain end a round; RELION's auto-refine waits one |
 | `first_lowpass_nyquist`, `last_lowpass_nyquist` | 2.0 and 1.1 | the first and last round's low-pass, in multiples of the particles' Nyquist (2 × their pixel) |
 | `first_lowpass_angstrom`, `last_lowpass_angstrom` | none | the same in Å, instead of the multiples |
 | `lowpass_steps` | `"angstrom"` | rounds in equal steps of resolution, or `"fourier"` |
@@ -78,6 +80,30 @@ hand (`mra_port_run.py --rounds`, `--iterations-per-round`, `--refine-levels`, o
 with more iterations in its last round carries on from where it stopped; other
 rounds change an earlier iteration's search and are refused under the same name. A
 lane's run of the same name with other values is refused like any other change.
+
+**Early stop** (2026-12-08, `early_stop = "fsc"`, off by default) ends a round
+when its classes stop gaining, so its remaining iterations are not computed and the
+next round goes on. After each iteration every class is split into its odd and even
+particles, each half averaged at the poses the iteration gave it, and the two
+averages give an FSC under the run's mask. A class gains when that FSC holds at 0.5
+to a finer shell than its best so far in the run; `stop_patience` iterations in a
+row in which no class gains end the round (an iteration where no class has two
+particles counts as a gain). The count starts again in every round, a round's last
+iteration never ends it, and every round computes its first iteration, so a run with
+one iteration per round, the default, is never shortened: early stop needs
+`iterations` above 1, and the dry run says so. Both halves were aligned against the
+same reference, so this FSC is not gold-standard and never a resolution to report:
+it says only whether the classes still change. The halves cost about as much as one
+more averaging, a fraction of a percent of an iteration's search (12 ms a particle
+against 3.6 s a particle and channel on the Mac at box 48). The colleagues asked for
+the option beside a run without it and for a patience as RELION's (2026-12-08);
+Dynamo's `convergence_type` skips to the next round the same way but by its own
+measures, and our port leaves it out. Each measured iteration keeps
+`class_<k>_fsc_shells` in its run.json, and the rounds ended early are in the run's
+`stops.json`; the report names them. Neither key is a setup variable. A run asked
+for again with another patience, or with early stop on or off, carries on only while
+its path stays the one it took; one that would have stopped elsewhere is refused
+under the same name.
 
 The defaults are Anna's (2026-11-09): seeds subset, subset, noise; five rounds of
 one iteration from 2 × to 1.1 × Nyquist, the first two over every orientation and

@@ -560,7 +560,8 @@ checks the files and the answers on the imports' lists before the queue.
   lane runs no MRA. Design and defaults: [mra_in_lanes.md](../mra_in_lanes.md).
 - Keys, all in `[mra]`, each only to change a default (the dry run shows every
   value and its source): `name`; `seeds`, `subset_particles`, `reference`;
-  `schedule`, `rounds`, `iterations`, `refine_levels`, `first_lowpass_nyquist`,
+  `schedule`, `rounds`, `iterations`, `refine_levels`, `early_stop`,
+  `stop_patience`, `first_lowpass_nyquist`,
   `last_lowpass_nyquist` (or
   `first_lowpass_angstrom`, `last_lowpass_angstrom`), `lowpass_steps`;
   `diameter_angstrom` (else `[pick] particle_diameter_angstrom`);

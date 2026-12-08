@@ -103,8 +103,10 @@ def main() -> None:
     )
     finished = len(run.iterations)
     planned = f" of {run.planned_iterations}" if run.planned_iterations else ""
+    left = (f", {run.left_out_iterations} left out by early stop"
+            if run.left_out_iterations else "")
     print(f"{run.name}: {len(run.tags):,} particles, {len(run.references)} channels, "
-          f"{finished}{planned} iterations finished")
+          f"{finished}{planned} iterations finished{left}")
     if run.initial_average is not None and args.initial_average is None:
         print(f"computing the average of all particles at their starting poses on "
               f"{args.workers} thread{'s' if args.workers > 1 else ''}")
