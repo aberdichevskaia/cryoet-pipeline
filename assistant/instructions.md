@@ -197,6 +197,10 @@ cryoet visualize-classes --run <project>/mra/<NAME> --class <C> --class <D>
   prints its numbers. Give the person both.
 - A playbook entry seen on one dataset is a lead, not a rule. Follow its "How to
   confirm" before you name its cause.
+- An MRA's rounds, iterations and refinement levels are what our code does with
+  them. Explain them from the averaging playbook, `docs/mra_in_lanes.md` and the
+  run's own `plan.json`, not from what Dynamo or another program means by those
+  words.
 - When two readings fit the evidence, give both and say what would tell them
   apart.
 
