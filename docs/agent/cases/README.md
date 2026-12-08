@@ -41,6 +41,12 @@ E29 (8 December 2026) also makes its evidence with its own `make_run.py`. Its
 makes the run that lane asks for with `lane_plan` of `scripts/mra_port_run.py`, so
 the run's `plan.json` names the lane, as a lane's job leaves it.
 
+E30 (8 December 2026) is E29 with a lane that asks for `iterations = [1, 1, 1, 1,
+4]` and `early_stop = "fsc"`. Its `make_run.py` runs that lane's run with early stop
+on, as the lane's job does, and stops unless early stop left out iterations of the
+last round only; it ended round 5 after iteration 5, leaving out 6 to 8, when the
+case was made.
+
 The constructed cases E11–E14 and E16–E18 have folders since 29 October 2026.
 Their files were made up to give the evidence each case describes, and the
 values they need, such as the stand-in paths in `[env]`, only have to be set.

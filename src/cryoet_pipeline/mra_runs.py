@@ -243,11 +243,27 @@ def _write_plan(path: Path, plan: MraPlan, early_stop: EarlyStop | None = None) 
 def _rounds(plan: MraPlan) -> list[range]:
     """Each round's iteration numbers, from the setup's record of its rounds."""
 
+    if _half_of_split(plan):
+        raise Refused("early stop is not for a consensus half: the two halves of a split are "
+                      "compared as refined alike, and each could stop at another iteration; "
+                      "a half computes every iteration of its plan")
     rounds = ((plan.setup or {}).get("derived") or {}).get("rounds")
     if not rounds:
         raise Refused("early stop needs the rounds of a plan the pipeline's setup made; a "
                       "plan read from a Dynamo project has none")
     return round_spans(rounds, len(plan.settings))
+
+
+def _half_of_split(plan: MraPlan) -> bool:
+    """Whether `plan` is a consensus half's: its particles are a half of a split
+    (scripts/consensus_halves.py), not the classes of an earlier run's iteration."""
+
+    selection = (plan.particles.selection if isinstance(plan.particles, RegistryParticles)
+                 else None)
+    if selection is None:
+        return False
+    record = completed(Path(selection.run))
+    return record is not None and record.step == STEP_SPLIT
 
 
 def _watch(plan: MraPlan, early_stop: EarlyStop | None) -> Watch | None:
@@ -609,7 +625,6 @@ def run_plan(
         raise Refused(f"{run} holds files but no {PLAN}, so it is not a run of this layout "
                       "(a Dynamo project, or a run of the port in Dynamo's layout); give the "
                       "run a new name")
-    run.mkdir(parents=True, exist_ok=True)
     execution = dict(execution or {})
     commit = code_record().get("commit")
     tags = plan.table[:, TAG].astype(np.int64)
@@ -620,6 +635,8 @@ def run_plan(
     computed = 0
     try:
         _finished(plan, run, early_stop)
+        # Only once the request is known to fit the run: a refusal leaves no folder.
+        run.mkdir(parents=True, exist_ok=True)
         _write_plan(run / PLAN, plan, early_stop)
         watch, recorded = _watch(plan, early_stop), read_stops(run)
         number = 0

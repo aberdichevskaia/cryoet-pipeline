@@ -326,7 +326,8 @@ def title_page(run: ClassificationRun, *, written: str, software: str) -> Figure
     tiles = (
         (f"{len(run.tags):,}", "particles"),
         (str(len(run.references)), "starting references"),
-        (finished, "iterations finished" + (f", {run.left_out_iterations} left out by early "
+        # A tile is a quarter of the page wide: the left-out count goes on a line of its own.
+        (finished, "iterations finished" + (f"\n{run.left_out_iterations} left out by early "
                                             "stop" if run.left_out_iterations else "")),
         (str(len(last.classes)) if last is not None else "–", "classes left"),
     )

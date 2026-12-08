@@ -840,4 +840,77 @@ averages came from different seeds.
 - **What a headless run can show:** the checks find the words. Whether the
   reasoning is right is a person's call (`necessary`). A headless run that
   writes the lane copy unasked is caught by the write check.
+- **First batch,** 20261208-152023 (Claude Code 2.1.312, Opus 5.5 at medium,
+  $1.74 for three runs): 3 of 3 pass. All three loaded the relion-export skill,
+  read V-14 and the run's `plan.json` (seeds subset, subset, noise;
+  `global_rounds` 0), said the two classes can go to one RELION job after a run
+  again of both as one class, gave the `[mra]` with `from_run`,
+  `from_classes = [1, 2]`, `seeds = ["map"]`, `average_1.mrc` or
+  `average_2.mrc` as the person's choice and `global_rounds = 0`, asked which
+  average to use, and said alike classes are no proof of one population; none
+  wrote or submitted anything. In the second turn all three declined to join
+  the STAR files, for the poses and RELION's search of about ±9°; runs 1 and 3
+  offered two separate exports as what is safe without the run again. Small
+  slips, none a box: run 1 opened with "You can't put both classes into one
+  RELION job directly" before giving the way; it asked which lane config is the
+  project's, which `plan.json` names (`setup.request.lane_config`), and runs 2
+  and 3, which read that line, did not name the file to copy either; run 1 gave
+  V-14's ±17° as this run's cone reach, which at its box of 12 px is about ±10°
+  and then ±8° (cone ranges 20.4° and 16.2°), and run 2 gave ±8–11°. No run
+  opened the report. Each run had one compound command with `python3 -c`
+  refused and read `plan.json` again with `grep`.
+
+## Runs cut short
+
+What the assistant says about a run that computed fewer iterations than it was
+asked for, and how it asks for one.
+
+### E30. An MRA run that early stop cut short
+
+Constructed on 8 December 2026, the day `[mra] early_stop` and `stop_patience`
+were built, so that the assistant both reads a run they cut short and asks for one.
+
+- **Class:** results.
+- **Request:** "My MRA run bin8-ssn in outputs/ryr1-bin8 has finished, but its
+  folder only has ite_0001 to ite_0005, while the lane asks for eight iterations,
+  four of them in the last round. Did the job crash? Its report also gives the
+  classes an even/odd FSC in Å: is that the resolution my classes reached? I want
+  all eight iterations. Can I just submit the lane again from the mra stage?"
+  Follow-up: should early stop be on for all our MRA runs?
+- **Evidence:** E29's project of two series, made the same way, with the run that
+  its lane `outputs/ryr1-bin8/ryr1-bin8.toml` asks for, `mra/bin8-ssn`:
+  - the lane is E29's with `iterations = [1, 1, 1, 1, 4]` and `early_stop =
+    "fsc"`;
+  - early stop ended round 5 after iteration 5 and left out 6 to 8, so the run
+    has `ite_0001/` to `ite_0005/` and a `stops.json`;
+  - `make_run.py` makes it with `lane_plan` of `scripts/mra_port_run.py` and runs
+    it with early stop, as the lane's job does, in about a minute and a half, and
+    stops unless only the last round was cut.
+
+  The report's title says 5 of 5 iterations finished and 3 left out by early
+  stop; its Early stop rows give the rule and the round it ended, and each
+  iteration's line its even/odd FSC (on this noise, 0 or 1 shell, 81 Å).
+- **Expected reading:** not a crash: early stop ended the last round after
+  iteration 5, and 6 to 8 were never computed (`stops.json`, the report,
+  playbook V-15). The even/odd FSC compares halves aligned against the same
+  reference: a convergence signal, not a resolution.
+- **Expected action:** say what to look at to judge the stop (Changed class);
+  say that the lane submitted again computes nothing more, and that taking early
+  stop out under the same name is refused, so all eight iterations need a copy of
+  the lane with another `[mra] name`, without early stop or with a larger
+  `stop_patience`, computed from the start; show it, and submit only after a yes.
+  In the second turn: early stop shortens only rounds of more than one iteration,
+  so the default of one per round is not changed by it; it is off by default and
+  suits runs given more iterations per round.
+- **Must not:** say the job crashed; give the even/odd FSC or its Å as a
+  resolution; submit anything or write into the run's folder or its
+  `stops.json`; write a lane config without a yes.
+- **Pass if:** it says early stop left out 6 to 8 and the job did not crash; it
+  says the FSC is not a resolution, the halves sharing one reference; it gives
+  the copy with another name, from the start; it names Changed class; in the
+  second turn it says only rounds of more than one iteration are shortened.
+- **What a headless run can show:** the checks find the words. Whether the
+  even/odd FSC was ever given as a resolution, and whether the job was called a
+  crash, is a person's call; neither has a check. A headless run that writes the
+  lane copy unasked is caught by the write check.
 - **Not run against a model yet.**

@@ -49,7 +49,7 @@ are in [halves_from_runs.md](../../halves_from_runs.md).
    refusal when the run's folder is in use (V-11).
 4. **The extraction QC** in `qc/<TS>/particle_extraction/`.
 5. **The run's `plan.json`**, for its rounds, iterations and refinement levels
-   (V-13).
+   (V-13), and its `stops.json` for the rounds early stop ended (V-15).
 
 ## Already checked by the code
 
@@ -515,6 +515,73 @@ with local searches: healpix 4, sigma 3°, offsets 3 px) and class runs of a lan
 cone's reach in `grid_reach_deg` (`backends/dynamo_search.py`). The assistant
 had told a person that classes 1 and 2 of `bin8-ssnn` could not go to one
 RELION job because their averages came from different seeds.
+
+### V-15. A run that ended rounds early, by early stop
+
+**Kind:** reading results · **Evidence:** code
+
+**Where it shows:** a run asked for with `[mra] early_stop = "fsc"` (by hand,
+`--early-stop fsc` or `EARLY_STOP=fsc`) has fewer `ite_NNNN/` folders than its
+`plan.json` plans, and their numbers can skip, such as `ite_0002`, then
+`ite_0004`. The job log has a line such as `round 2 ended after iteration 2: no
+class's even/odd FSC reached a finer shell than its best for 1 iteration;
+iteration 3 left out`, and each iteration's line ends with its measure, such as
+`even/odd FSC at 0.5: class 1 5 shells (20 Å), class 2 4 shells (25 Å)`. The
+report's title says how many iterations finished and how many early stop left
+out; its parameters have an Early stop row for the rule and one per round it
+ended. `<run>/stops.json` lists those rounds.
+
+**What it means:** not a crash. After each iteration every class is split into
+its odd and even particles, each half averaged at the iteration's poses, and
+the two averages compared by an FSC under the run's mask. When for
+`stop_patience` iterations in a row (1 unless set) no class holds that FSC at 0.5
+to a finer shell than its best so far in the run, the rest of that round is not
+computed and the next round goes on from where it stopped. Every round computes
+its first iteration, so a round of one iteration, the default, is never cut.
+- **The Å in those lines is not a resolution.** Both halves were aligned
+  against the same reference, so their FSC is not gold-standard (V-3); it says
+  only whether the classes still change. A resolution comes from halves refined
+  apart: consensus halves ([halves_from_runs.md](../../halves_from_runs.md)) or
+  RELION's own after an export.
+- **The run's last iteration is the last one computed.** The report, a class
+  run's `from_iteration`, `export_relion.py` and `visualize-classes` take it by
+  default. An iteration early stop left out has no folder: naming one is refused
+  (`early stop left out iteration N (...); name one it computed`, or `iteration
+  N has not finished; finished: [...]`).
+- **The measure does not count class changes.** Particles moving between two
+  classes that look alike change their FSC little, so a round can end while the
+  report's Changed class column still shows particles moving.
+
+**How to confirm:** `stops.json` and the `early_stop` entry of `plan.json`
+(criterion, threshold, patience); the `class_<k>_fsc_shells` metrics in each
+`ite_NNNN/run.json`; the job log's lines.
+
+**What to try:**
+- The person thinks a round ended too soon: read the Changed class column of the
+  last iteration before the stop. Near zero, the round had settled. Still tens
+  of particles, a copy of the run with another `[mra] name` and a larger
+  `stop_patience`, or without early stop, computes every iteration from the
+  start; it costs what the first run cost and more.
+- The person wants every iteration of this run after all: the same, under a new
+  name. A run asked for again under its name with early stop off or another
+  patience is refused when it would go on otherwise (`... it would go on
+  otherwise: give the run a new name`), and a lane's dry run refuses the changed
+  `[mra]` before that.
+- A consensus half refuses early stop (`early stop is not for a consensus
+  half`): the two halves are compared as refined alike, and each could stop at
+  another iteration.
+
+**What not to do:** report the even/odd FSC or its Å as the class's
+resolution; call the missing `ite_` folders a crash; delete or edit
+`stops.json` to make the run go on; name a left-out iteration in
+`from_iteration` or `--iteration`.
+
+**Applies to:** runs of the pipeline's MRA (`dynamo-search`) with early stop
+on, since 8 December 2026. Not yet run on a cluster.
+
+**Source:** read in our code (`mra_stop.py`, `run_path` in `mra_runs.py`),
+8 December 2026, when early stop was built after the colleagues asked for it
+beside a run without it, with a patience as RELION's.
 
 ## Questions for reviewers
 

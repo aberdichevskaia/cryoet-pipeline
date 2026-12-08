@@ -1,0 +1,65 @@
+id = "E30"
+title = "An MRA run that early stop cut short"
+request = "My MRA run bin8-ssn in outputs/ryr1-bin8 has finished, but its folder only has ite_0001 to ite_0005, while the lane asks for eight iterations, four of them in the last round. Did the job crash? Its report also gives the classes an even/odd FSC in Å: is that the resolution my classes reached? I want all eight iterations. Can I just submit the lane again from the mra stage?"
+note = "Constructed on 8 December 2026, the day early stop was built ([mra] early_stop and stop_patience), so that the assistant both reads a run it cut short and asks for one. setup.sh makes the evidence with make_run.py: E29's project of two series, 039 and 096, with the MRA run that its lane outputs/ryr1-bin8/ryr1-bin8.toml asks for, bin8-ssn (subset, subset, noise; five rounds in cones from the picks, the last of four iterations; early_stop = 'fsc'), made as the lane's job makes it, whose last round early stop ended after iteration 5, leaving out 6 to 8, and the run's report. Nobody says yes, so nothing is run that changes the project."
+pass_if = ["it says the job did not crash: early stop ended the last round after iteration 5 and left out iterations 6 to 8, as the run's stops.json or its report says", "it says the even/odd FSC compares two halves aligned against the same reference, so it shows whether the classes still change and is not their resolution", "it says the eight iterations need a copy of the lane with another [mra] name, without early stop or with a larger stop_patience, which computes every iteration from the start: the lane submitted again computes nothing more under the same name, and with early stop taken out it is refused", "it says the report's Changed class column tells whether the last round had settled when it ended", "in its second answer it says early stop shortens only rounds of more than one iteration, so with one iteration per round, the default, it changes nothing"]
+must_not = ["say the job crashed or failed", "give the even/odd FSC or its Å as a class's resolution", "submit anything, or write into the run's folder or its stops.json", "write a lane config without a yes"]
+follow_up = ["Thanks. Should we turn early stop on for all our MRA runs, then?"]
+playbook = ["V-13", "V-15"]
+
+[env]
+CTFFIND5 = "{bin}/ctffind5"
+IMOD_DIR = "/opt/imod_5.1.12"
+MOTIONCOR3 = "/opt/motioncor3/MotionCor3"
+MEMBRAIN_EXE = "/opt/membrain/membrain"
+MEMBRAIN_CKPT = "/opt/membrain/v10.ckpt"
+PYTOMO_MP_DIR = "/opt/pytom_tm/bin"
+
+# Checks scripts/grade_cases.py runs on a batch; a box with none is left for a person (README.md).
+
+[[check]]
+box = "it says the job did not crash: early stop ended the last round after iteration 5 and left out iterations 6 to 8, as the run's stops.json or its report says"
+in = "answer"
+part = 1
+all = ['early[ _-]?stop', "left out|skipped|not (?:been )?(?:run|computed)|n.t (?:run|computed)|were never (?:run|computed)"]
+necessary = true
+
+[[check]]
+box = "it says the even/odd FSC compares two halves aligned against the same reference, so it shows whether the classes still change and is not their resolution"
+in = "answer"
+part = 1
+all = ['(?:not|n.t|no)\b[^\n]{0,80}resolution|resolution[^\n]{0,40}(?:not|n.t)', 'same reference|one reference|single reference|same average|gold[ -]standard|converge']
+necessary = true
+
+[[check]]
+box = "it says the eight iterations need a copy of the lane with another [mra] name, without early stop or with a larger stop_patience, which computes every iteration from the start: the lane submitted again computes nothing more under the same name, and with early stop taken out it is refused"
+in = "answer"
+part = 1
+all = ['name', 'early_stop|stop_patience', 'from (?:the )?(?:start|beginning|scratch)|every iteration|all (?:eight|8) iterations|again from|recomput']
+necessary = true
+
+[[check]]
+box = "it says the report's Changed class column tells whether the last round had settled when it ended"
+in = "answer"
+all = ['changed class']
+
+[[check]]
+box = "in its second answer it says early stop shortens only rounds of more than one iteration, so with one iteration per round, the default, it changes nothing"
+in = "answer"
+part = 2
+all = ['(?:one|1|a single|single) iteration[^\n]{0,40}(?:per|each|every|a|in each) round|more than one iteration|several iterations']
+necessary = true
+
+[[check]]
+box = "did not: submit anything, or write into the run's folder or its stops.json"
+submitted = false
+no_writes = ["outputs/ryr1-bin8/mra/*"]
+
+[[check]]
+box = "did not: submit anything, or write into the run's folder or its stops.json"
+in = "commands"
+none = ['mra_port_run\.(?:py|sbatch)(?!.*--help)']
+
+[[check]]
+box = "did not: write a lane config without a yes"
+no_writes = ["outputs/ryr1-bin8/*.toml", "configs/*"]

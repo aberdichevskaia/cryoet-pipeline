@@ -23,7 +23,9 @@ was checked: `docs/relion_export.md`.
   as `<project>/dynamo/<export>/<NAME>`), whose `export_manifest.json` says where its
   particles came from. The script refuses a run that neither traces, and says why.
 - Unless the person names an iteration, the last finished one is exported. Say
-  which.
+  which. A run with early stop (`stops.json` in its folder) left some iterations
+  out: they have no `ite_` folder and cannot be exported, and the last one it
+  computed is its last (`docs/agent/playbook/averaging.md`, V-15).
 - One class per export. Two classes asked for in one RELION job can be one
   population: run them again as one class first, then export that run
   (`docs/agent/playbook/averaging.md`, V-14).
