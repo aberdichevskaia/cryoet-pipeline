@@ -92,6 +92,60 @@ def _collected_case(tmp_path: Path) -> run_cases.Case:
     return run_cases.load_case(folder)
 
 
+def test_a_run_is_made_from_the_batchs_checkout_not_from_the_files_as_they_are_now(
+        tmp_path, monkeypatch):
+    """On 7 December 2026 other sessions changed the assistant's instructions, guard
+    and settings while both Codex batches of the language cases ran, and every run
+    from the fifth case on copied the changed files."""
+    repo = tmp_path / "repo"
+    (repo / "assistant").mkdir(parents=True)
+    (repo / "assistant" / "instructions.md").write_text("before\n")
+    (repo / "tests").mkdir()
+    (repo / "tests" / "test_x.py").write_text("x\n")
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t",
+           "-c", "commit.gpgsign=false"]
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "x"], check=True)
+    monkeypatch.setattr(run_cases, "ROOT", repo)
+    case = _collected_case(tmp_path)
+    checkout = run_cases.take_checkout(tmp_path / "kept", [case])
+    assert checkout.code["modified"] == [] and checkout.files == ["assistant/instructions.md"]
+
+    (repo / "assistant" / "instructions.md").write_text("after\n")
+    (case.folder / "tree" / "configs" / "lanes" / "hiv.toml").write_text("after\n")
+    (case.folder / "setup.sh").write_text("echo after > after.txt\n")
+    run_dir = tmp_path / "run"
+    run_cases.prepare_run(run_dir, case, False, checkout)
+    sandbox = run_dir / "sandbox"
+    assert (sandbox / "assistant" / "instructions.md").read_text() == "before\n"
+    assert (sandbox / "configs" / "lanes" / "hiv.toml").read_text() == f'frames = "{sandbox}/x"\n'
+    assert not (sandbox / "after.txt").exists() and not (sandbox / "tests").exists()
+    # The case's folder but its grading lines.
+    kept = checkout.source(case)
+    assert (kept / "manifest.json").is_file() and not (kept / "case.toml").exists()
+
+    # Without a checkout, a run copies the files as they are now.
+    run_cases.prepare_run(tmp_path / "now", case, False)
+    assert (tmp_path / "now" / "sandbox" / "assistant" / "instructions.md").read_text() == "after\n"
+    assert (tmp_path / "now" / "sandbox" / "after.txt").is_file()
+
+
+def test_a_batch_reads_the_checkout_once_and_removes_its_copy(tmp_path, monkeypatch):
+    _stand_in(tmp_path, monkeypatch)
+    listed, taken, made = [], [], []
+    tracked, take, make = run_cases.tracked_files, run_cases.take_checkout, run_cases.make_sandbox
+    monkeypatch.setattr(run_cases, "tracked_files", lambda: listed.append(1) or tracked())
+    monkeypatch.setattr(run_cases, "take_checkout",
+                        lambda into, cases: taken.append(into) or take(into, cases))
+    monkeypatch.setattr(run_cases, "make_sandbox", lambda sandbox, case, held_out, checkout=None:
+                        made.append(checkout) or make(sandbox, case, held_out, checkout))
+    assert run_cases.main(["E13", "E17", "--runs", "1"]) == 0
+    assert len(listed) == 1 and len(made) == 2
+    assert made[0] is made[1] and made[0].root == taken[0] / "checkout"
+    assert not taken[0].exists()
+
+
 def test_a_case_with_evidence_takes_the_other_cases_tree_setup_and_sacct(tmp_path):
     other = _collected_case(tmp_path)
     folder = other.folder.parent / "E98"
@@ -1045,8 +1099,9 @@ def test_a_codex_run_goes_through_the_launcher_the_guard_and_the_stand_ins(tmp_p
     monkeypatch.setattr(run_cases, "RUNS", tmp_path / "runs")
     made = run_cases.make_sandbox
 
-    def with_the_stand_in(sandbox: Path, case: run_cases.Case, held_out: bool) -> None:
-        made(sandbox, case, held_out)
+    def with_the_stand_in(sandbox: Path, case: run_cases.Case, held_out: bool,
+                          checkout: run_cases.Checkout | None = None) -> None:
+        made(sandbox, case, held_out, checkout)
         config = sandbox / "assistant" / "codex" / "config.toml"
         config.write_text(
             'model_provider = "standin"\n' + config.read_text()
