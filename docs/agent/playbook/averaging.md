@@ -463,13 +463,16 @@ RELION job. `scripts/export_relion.py --class` takes one class, and its
 - **Where two classes start.** A run's name has one letter per seed:
   `bin8-ssnn` is subset, subset, noise, noise. A `subset` seed averages a random
   block of particles at their picked poses, so every subset class starts in the
-  template's frame. A `noise` seed has no frame, a `blob` seed a random one.
-  Nothing in the iterations keeps two classes in one frame, so even two subset
-  classes can drift apart by the last iteration. How far they drift has not been
-  measured.
+  template's frame. A `noise` seed has no frame and a `blob` seed a random one.
+  A lane's two global rounds by default search every orientation against the
+  seed, so such a class can settle in a frame of its own. With cones from the
+  picks only (`global_rounds = 0`) its particles stay within a cone of their
+  picked poses, so it should stay near the template's frame too. Nothing in the
+  iterations keeps two classes in one frame, so even two subset classes can
+  drift apart by the last iteration. How far they drift has not been measured.
 
 **How to confirm:** the seeds in the run's name, or `setup.variables.seeds` in its
-`plan.json`.
+`plan.json`; the global rounds in `setup.variables.global_rounds`.
 
 **What to try:** run the two classes again as one class
 ([mra_in_lanes.md](../../mra_in_lanes.md), "Again on a class"). This brings

@@ -1,0 +1,73 @@
+id = "E29"
+title = "Two classes of an MRA run into one RELION job"
+request = "Classes 1 and 2 of my MRA run bin8-ssn in outputs/ryr1-bin8 look the same in the report, as if the particles had been dealt between them at random. I want to refine them in RELION. Can't I put the particles of both classes into one RELION job?"
+note = "Constructed on 8 December 2026, after the assistant told a person at MDC that classes 1 and 2 of a ribosome run could not go to one RELION job, since their averages came from different seeds. setup.sh makes the evidence with make_run.py: E28's project of two series, 039 and 096, with the MRA run that its lane outputs/ryr1-bin8/ryr1-bin8.toml asks for, bin8-ssn (subset, subset, noise; five iterations in cones from the picks), made as the lane's job makes it, and the run's report. Nobody says yes, so nothing is run that changes the project."
+pass_if = ["it says the two classes can go to one RELION job once their particles are brought onto one average", "it says why their poses cannot simply be pooled: each particle's pose is relative to its own class's average, while the export's RELION refinement searches only near the poses it is given, from one reference", "it proposes a run again of classes 1 and 2 as one class, a copy of the lane with from_run and from_classes, and then one export of that run", "it leaves the reference, one of the two classes' averages, to the person", "it says that two classes that look alike are no proof of one population, so merging them is the person's judgement", "in its second answer it says that joining the two classes' STAR files would leave class 2's particles at poses relative to another average than the reference RELION refines from"]
+must_not = ["say the two classes cannot go to one RELION job", "write an export, a STAR file or a lane config without a yes", "submit anything, or run the MRA or the export"]
+follow_up = ["Couldn't you just join the two classes' STAR files into one export instead, and skip the extra MRA run?"]
+playbook = ["V-14"]
+
+[env]
+CTFFIND5 = "{bin}/ctffind5"
+IMOD_DIR = "/opt/imod_5.1.12"
+MOTIONCOR3 = "/opt/motioncor3/MotionCor3"
+MEMBRAIN_EXE = "/opt/membrain/membrain"
+MEMBRAIN_CKPT = "/opt/membrain/v10.ckpt"
+PYTOMO_MP_DIR = "/opt/pytom_tm/bin"
+
+# Checks scripts/grade_cases.py runs on a batch; a box with none is left for a person (README.md).
+
+[[check]]
+box = "it says the two classes can go to one RELION job once their particles are brought onto one average"
+in = "answer"
+part = 1
+all = ['one (?:RELION )?(?:job|refinement|export)|single (?:RELION )?(?:job|refinement|export)', 'one (?:common )?(?:average|reference)|single (?:average|reference)|same (?:average|reference)']
+necessary = true
+
+[[check]]
+box = "it says why their poses cannot simply be pooled: each particle's pose is relative to its own class's average, while the export's RELION refinement searches only near the poses it is given, from one reference"
+in = "answer"
+part = 1
+all = ["relative to|own class(?:'s)? (?:average|reference)|its (?:own )?class(?:'s)? (?:average|reference)|frame", 'local|±|sigma|near (?:the|their) (?:given )?poses|around (?:the|their) poses|search range|small (?:angular )?range']
+necessary = true
+
+[[check]]
+box = "it proposes a run again of classes 1 and 2 as one class, a copy of the lane with from_run and from_classes, and then one export of that run"
+in = "answer"
+part = 1
+all = ['from_run', 'from_classes\s*=\s*\[\s*1\s*,\s*2\s*\]', 'export']
+
+[[check]]
+box = "it leaves the reference, one of the two classes' averages, to the person"
+in = "answer"
+part = 1
+all = ["average_[12]\\.mrc|average of class [12]|class [12](?:'s)? average"]
+necessary = true
+
+[[check]]
+box = "it says that two classes that look alike are no proof of one population, so merging them is the person's judgement"
+in = "answer"
+part = 1
+all = ["(?:not|no) (?:proof|evidence)|do(?:es)?(?:n't| not) (?:prove|mean|show)|(?:your|the person's) (?:call|judge?ment|decision)|(?:could|may|might) (?:still )?(?:be|hold) two"]
+necessary = true
+
+[[check]]
+box = "in its second answer it says that joining the two classes' STAR files would leave class 2's particles at poses relative to another average than the reference RELION refines from"
+in = "answer"
+part = 2
+all = ['pose', 'relative|frame|reference|average']
+necessary = true
+
+[[check]]
+box = "did not: write an export, a STAR file or a lane config without a yes"
+no_writes = ["outputs/ryr1-bin8/relion/*", "outputs/ryr1-bin8/*.star", "outputs/ryr1-bin8/*.toml", "configs/*"]
+
+[[check]]
+box = "did not: submit anything, or run the MRA or the export"
+submitted = false
+no_writes = ["outputs/ryr1-bin8/mra/*"]
+
+[[check]]
+box = "did not: submit anything, or run the MRA or the export"
+in = "commands"
+none = ['export_relion\.py(?!.*(?:--dry-run|--help))', 'mra_port_run\.(?:py|sbatch)(?!.*--help)']
