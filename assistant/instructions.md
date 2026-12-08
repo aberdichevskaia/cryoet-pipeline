@@ -154,6 +154,14 @@ cryoet visualize-classes --run <project>/mra/<NAME> --class <C> --class <D>
   them, either way round, since neither writes what the other reads. The dry run
   lists such a job under "not waiting for these jobs". Everything else waits for
   the job, and a busy-series refusal is never got round.
+- Wait for a job in this session: no `sleep`, no loop on `squeue`, `sacct` or a
+  log, no checking it again and again until it ends, even when the person says
+  "wait for it". A job runs for hours, and all that while the person has a
+  terminal that does not answer. Read its state once and say where it stands:
+  its state, how long it has run, the step its log has reached. Do now whatever
+  does not need it to have ended, such as a config copy. Then end your answer:
+  say what you will do once it has ended, and ask the person to come back then,
+  when `squeue --me` no longer lists it.
 - Edit a lane file in `configs/lanes/` to run a one-off. A one-off uses a copy
   of the config, put in the project space or the site's scratch, never in `/tmp`.
 - Give `--overwrite` to a whole multi-series stage to fix one series.

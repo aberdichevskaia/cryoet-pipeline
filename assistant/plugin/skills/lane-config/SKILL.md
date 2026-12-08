@@ -57,8 +57,10 @@ If a job is working on a series the request touches:
     step fails with nothing registered, and has to run again once the other job
     has ended.
   - Offer to prepare the config copy now. The dry run, the yes and the
-    submission wait until the job has ended: the dry run refuses a busy series,
-    and a submission must follow its dry run within 30 minutes.
+    submission come once the job has ended, when the person comes back: the
+    dry run refuses a busy series, and a submission must follow its dry run
+    within 30 minutes. Never wait for it here, even when asked to: the
+    instructions' Never section says what to do instead.
   - Cancelling the job needs its own explicit yes. Say first what it stops:
     everything the job has left, on every series, not only this one.
 
@@ -214,7 +216,7 @@ A lane with an `mra` stage:
 | "refine class x locally", "align class x against its own average", one class without classifying | a class run as above with `seeds = ["map"]`, `reference` = that run's average of class x after the iteration the particles come from (`<project>/mra/<run>/ite_<NNNN>/average_<x>.mrc`), and `global_rounds = 0`; the shift limit stays the rule's 3 px unless the person names another (`shift_limit_px`); `--from-stage mra` |
 | "a mask without the membrane", "mask the membrane out" | first the mask: `python3 scripts/make_mra_mask.py --box <the particles' box> --pixel <their A/px> --diameter <[pick] particle_diameter_angstrom> --z-from <px> --z-to <px> --average <the class average> --out <project>/masks/<name>.mrc`. Show the person the PNG it writes beside the mask, and change `--z-from` and `--z-to` until the bilayer lies outside the contour and the protein inside. Then the run's config copy names it in `[mra] mask_file` |
 | "filter the picks again", another angle tolerance or distance, "the filter dropped too many" | a config copy with the changed `[membrane_filter]` keys, each with its reason (the filter's QC, P-10 in `docs/agent/playbook/picking.md`), and its stages replaced by one CPU stage `from = "filter-picks"`, `until = "extract-particles"`, then the `mra` stage if the person wants the MRA again; `--from-stage` that stage and `--overwrite`, which replaces the filtered picks and the particles. The filter itself takes seconds |
-| "more rounds", "more iterations", "run the last round longer", "a finer angular search" | a config copy with another `[mra] name` and only the keys the person named: `rounds` (how many steps from the first low-pass to the last, at least 2), `iterations` (one number, or one per round), `refine_levels` (0 to 4: how often each iteration halves its angular step around a particle's best angle, against the same reference; more iterations are not more refinement); `cone_steps` and `global_rounds` must still fit the rounds. Show the dry run's rounds before the yes; `--from-stage mra` |
+| "more rounds", "more iterations", "run the last round longer", "a finer angular search" | a config copy with another `[mra] name` and only the keys the person named: `rounds` (how many steps from the first low-pass to the last, at least 2), `iterations` (one number, or one per round), `refine_levels` (0 to 4: how often each iteration halves its angular step around a particle's best angle, against the same reference; more iterations are not more refinement); `cone_steps` and `global_rounds` must still fit the rounds; `angular_step_deg` (one or one per round) only when the person gives the steps in degrees, in place of the atan step, refined `refine_levels` times from it. Show the dry run's rounds before the yes; `--from-stage mra` |
 | "stop when the classes settle", "end early when it converges", "don't run iterations that change nothing" | a config copy with another `[mra] name`, `early_stop = "fsc"`, and `stop_patience` only when the person names one (else RELION's 1). A round ends once no class's even/odd FSC at 0.5 reaches a finer shell than its best for that many iterations in a row, so it shortens only rounds of more than one iteration: with the default one per round, say so and ask how many `iterations` the person wants. That FSC is a convergence signal, never a resolution: both halves were aligned to one reference. Show the dry run's early stop line before the yes; `--from-stage mra` |
 | "symmetry expansion", "C4 expansion", "each subunit on its own" | the local class run above with `symmetry_expansion = <N>` (4 for RyR1); `global_rounds = 0` is required. `symmetry_axis_offset_px = [ox, oy]` only from a measurement the person has, `scripts/rotational_symmetry.py --order <N>` on the class average; otherwise leave it out |
 
@@ -254,7 +256,8 @@ Then:
      comments. Take out one with neither before asking;
    - with `--overwrite`, the outputs it may replace.
 2. If it refused anything, fix the cause and run the dry run again. If it
-   refused a busy series, wait for the job, as section 1 says.
+   refused a busy series, stop there until the job has ended, as section 1
+   says.
 3. Ask whether to submit, naming `--overwrite` if it is there. That needs its
    own yes.
 4. After an explicit yes, run the same command without `--dry-run`, within 30
