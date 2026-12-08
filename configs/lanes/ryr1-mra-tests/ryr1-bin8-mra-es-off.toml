@@ -1,0 +1,296 @@
+# A test of MRA early stop on real particles (8 December 2026), two lanes run side by
+# side: ryr1-bin8-mra-es-off.toml without early stop, ryr1-bin8-mra-es-fsc.toml with
+# it. Both give the last of the five default rounds five iterations, so that early
+# stop has a round to shorten; the rest is the lab's rule (seeds subset, subset,
+# noise; two global rounds; cones 3 steps wide), the same in both.
+#
+# The particles are outputs/ryr1's, label bin8, all five series, as
+# configs/lanes/ryr1-bin8.toml extracted them (box 52 at 13.44 A/px, pad_edges),
+# those of ryr1-bin8-mra-g17-r3.toml. This file is ryr1-bin8.toml with an mra stage
+# and [mra] added; submit only the MRA, the two lanes one after the other, each
+# after its dry run:
+#   python3 scripts/submit_lanes.py configs/lanes/ryr1-mra-tests/ryr1-bin8-mra-es-off.toml --from-stage mra --dry-run
+#   python3 scripts/submit_lanes.py configs/lanes/ryr1-mra-tests/ryr1-bin8-mra-es-fsc.toml --from-stage mra --dry-run
+# The dry run's "early stop" line says off here and the rule in the other.
+#
+# Once both have finished, in a job on a CPU node, from the repository's root:
+#   python3 scripts/early_stop_replay.py outputs/ryr1/mra/bin8-ssn-i5 --workers 8 --json ~/replay_bin8-ssn-i5.json
+#   python3 scripts/early_stop_replay.py outputs/ryr1/mra/bin8-ssn-i5-fsc --workers 8
+# What to read (docs/mra_in_lanes.md, Early stop):
+#   - over bin8-ssn-i5: whether each class's shells stop rising in round 5 where
+#     Changed class falls towards zero, and where patience 1, 2 and 3 would end it;
+#   - over bin8-ssn-i5-fsc: "the run kept its own measures: the same as here", the
+#     runner's measure on the GPU route, and where its stops.json ended round 5;
+#   - patience 1 over bin8-ssn-i5 against that stop. The two runs compute the same
+#     iterations up to it only if the GPU search gives the same poses twice, which
+#     has not been checked: if it does not, they may stop at different iterations.
+# This lane: early stop off, every iteration computed.
+[lane]
+name = "ryr1-bin8"
+input = "frames"          # movies -> MotionCor3; there are no assembled stacks
+variant = "bin8"
+
+[run]
+project = "outputs/ryr1"
+# `series` is left out: init takes every series the frames pattern finds, which
+# in this folder is 039 096 097 125 161.
+
+# MDC partitions, from `sinfo` on 2026-10-14: normal (the default, 7 days) and
+# gpu (7 days). gpu mixes T4 (15 GB), V100 (compute 7.0), A40, H100, H200 and B300
+# nodes; both first gpu jobs landed on a V100 and lane.sbatch's preflight refused
+# it, as MemBrain-seg needs >= 7.5. So the GPU stages ask for an A40 (8.6, 45 GB),
+# of which there are over twenty nodes.
+[[run.stage]]
+name = "motion"
+from = "prepare-tilt-series"
+until = "prepare-tilt-series"
+time = "3:00:00"
+sbatch = ["--partition=gpu", "--gres=gpu:a40:1", "--cpus-per-task=8", "--mem=64G"]
+
+# Done on 2026-10-14 and shared with ryr1-bin4; not to be re-run from this file,
+# because 161's alignment ran from a copy with tracking_binning = 3 (see [fiducials]).
+[[run.stage]]
+name = "align"
+from = "align-tilt-series"
+until = "fine-align-tilt-series"
+time = "12:00:00"
+sbatch = ["--partition=normal", "--cpus-per-task=8", "--mem=32G"]
+
+# The rerun starts here: submit_lanes.py --from-stage cpu --overwrite, so that
+# the shared bin2 CTF stack and its CTF model are rebuilt uncropped.
+[[run.stage]]
+name = "cpu"
+from = "build-ctf-stack"
+until = "reconstruct-tomogram"
+time = "8:00:00"
+sbatch = ["--partition=normal", "--cpus-per-task=8", "--mem=32G"]
+
+[[run.stage]]
+name = "gpu"
+from = "segment-tomogram"
+until = "extract-particles"
+time = "16:00:00"
+sbatch = ["--partition=gpu", "--gres=gpu:a40:1", "--cpus-per-task=8", "--mem=64G"]
+
+# Added for the test, as in docs/tutorials/ryr1/ryr1-tutorial.toml: the MRA of
+# every series in one job, on four A40s. Submit only this stage, --from-stage mra.
+[[run.stage]]
+name = "mra"
+from = "mra"
+until = "mra"
+time = "1-00:00:00"
+sbatch = ["--partition=gpu", "--gres=gpu:a40:4", "--cpus-per-task=8", "--mem=64G"]
+
+[data]
+frames = "/fast/AG_Kudryashev/anna.berdichevskaia/frames.renamed.top1to5"
+# tomogram_039_001_-42.0.tif ... tomogram_039_029_+42.0.tif. The angle group takes
+# the "+" of the positive tilts and the "-00.0" of the zero one.
+frames_pattern = 'tomogram_(?P<series>\d+)_(?P<tilt>\d+)_(?P<angle>[-+]?\d+(?:\.\d+)?)\.tif'
+# The pixel size comes from the TIFF resolution tags (0.84 A); set
+# pixel_size_angstrom only to override them.
+
+[motion]
+backend = "motioncor3"
+# Starting value: 7 x 5 patches for the K3's 1.4:1 frame (gag-bin8 used 5 x 5 on
+# a nearly square K2 frame).
+patch_x = 7
+patch_y = 5
+gpu = 0
+# MRC rather than the Zarr of "working", so that the stack opens in 3dmod: the
+# tilt axis is read off it by eye (3dmod -b 4 outputs/ryr1/stacks/039/039.st).
+# At 1.68 A the sums and stacks are ~30 GB either way.
+storage_policy = "debug"
+# Super-resolution to the physical pixel: 0.84 -> 1.68 A.
+ftbin = 2
+# Required: without a gain reference MotionCor3 sums unnormalised frames without
+# complaint. It is applied before the binning, so it stays at the
+# super-resolution size.
+gain_reference = "/fast/AG_Kudryashev/anna.berdichevskaia/frames.renamed.top1to5/gain.mrc"
+# Its orientation, measured 2026-10-14 on tomogram_039_015 with MotionCor3
+# -Align 0 and both flips. The map varies by 12% from pixel to pixel, but it is
+# nearly the same flipped upside down (high-pass correlation with its own flipped
+# copy +0.80, its pattern running mostly along columns), so the choice changes
+# little. -FlipGain 1 gave the flatter sum (pixel-level spread 0.98255 against
+# 0.98368 for 0; same frames, only the flip differs), as "r/f 6" predicts.
+gain_flip = 1
+
+[binning]
+# Relative to the 1.68 A stack.
+#   bin2  3.36 A/px   Nyquist  6.7 A   the CTF fit: Thon rings well past the
+#                                      first zeros, which is what a 20 A
+#                                      average needs corrected       <- fit here
+#   bin4  6.72 A/px   Nyquist 13.4 A   ryr1-bin4's tomogram
+#   bin8 13.44 A/px   Nyquist 26.9 A   the tomogram here: picking and a first
+#                                      average; RyR1's ~340 A is ~25 px
+ctf_fit = 2
+tomogram = 8
+
+[align]
+binning = 4
+min_std_ratio = 0.2
+# The tilt-axis rotation, in degrees, as IMOD counts it from the Y axis (an mdoc
+# header's "Tilt axis angle", RotationAngle - 90). There are no mdocs. Read by eye
+# on the motion-corrected stack of 039, the beads move vertically, so the axis is
+# horizontal; 039, 096, 097 and 125 were aligned from 90, and tiltalign (RotOption
+# 1) solved 84.0-84.1 on every one of them (2026-10-14). This is that solution,
+# the better start for 161 and any rerun.
+# The sign is NOT known: 84 and -96 are the same line in opposite directions,
+# and they give mirror-image tomograms. Check the hand on the first tomograms
+# (RyR1 is chiral: its template should match better than its mirror image), and
+# if it is wrong, set -96 and rerun from the align stage.
+tilt_axis_angle = 84.0
+
+[qc_coarse]
+preview_binning = 8
+residual_warning_px = 2.0
+
+[fiducials]
+# Gold is present. Its size is assumed to be the usual 10 nm: check the seeded
+# beads on the first series. At tracking binning 2 (3.36 A/px) a 10 nm bead is
+# ~30 px, close to the 37 px gag-bin8 tracks.
+seed_backend = "imod-autofidseed"
+track_backend = "imod-beadtrack"
+# 161 is the exception: at tracking binning 2 IMOD 5.1.12's beadtrack, run by
+# autofidseed, segfaults on it (status 139, on two nodes, 2026-10-14), while the
+# other four series track. At binning 3 (5.04 A/px, a ~20 px bead) 161 seeds,
+# tracks and aligns with every QC passing. A lane cannot set a value per series,
+# so 161's cpu stage ran from a copy of this file differing only in that line.
+# Binning 3 got round the crash by luck: beadtrack writes past an array whenever
+# autofidseed seeds from all 7 views it tracks, as it did on all five series, and
+# since 2026-11-24 the seed step takes 5 (docs/agent/playbook/alignment.md, A-2).
+tracking_binning = 2
+fiducial_diameter_nm = 10.0
+
+[fine_align]
+# Beads on both surfaces: the two-plane fit, as in gag-bin8.
+robust_fitting = true
+auto_prune_outliers = true
+surfaces_to_analyze = 2
+
+[reconstruct]
+# Left to the bead analysis, which measures the sample depth when beads sit on
+# both faces.
+# thickness = 300
+
+[ctf]
+voltage_kv = 300.0
+spherical_aberration_mm = 2.7
+amplitude_contrast = 0.07
+# The wide first pass on the view nearest zero tilt (estimate-ctf seeds the narrow
+# per-view fit from it). EMD-54612 records 2-7 um nominal; 1 um spare each side.
+min_defocus_angstrom = 10000
+max_defocus_angstrom = 80000
+# How far either side of that first fit the per-view pass searches. The default
+# +-1000 A is what stopped ryr1-bin4's fits at ~12 deg: the defocus moves with
+# the tilt, ~0.03 um per degree near 0, so the far views lie ~1 um away.
+# scripts/ctf_window_test.sbatch on 039 (2026-10-16), views fitted finer than
+# 20 A of 29, angles as solved:
+#
+#   +-1000 A           9   -11 to +10 (and +37)
+#   +-5000 A          22   -17 to +49
+#   +-10000 A         26   -29 to +49; -35, -32 and +46 still fail
+#   +-5000 A, tilt    21   -17 to +43, every one at 6.4-7.4 A against 7.2-13
+#
+# The views that come back continue the trend without jumps (4.97 um at -11 to
+# 5.56 at -29, 4.42 at +10 to 3.96 at +49), so they are not stray minima. In
+# ryr1-bin4 096 and 097 fell faster near 0 than 039, so they may need more.
+defocus_search_window_angstrom = 10000
+# Views on which CTFFIND still finds no rings (fit stopped at the 30 A end):
+# with at most this many, correct-ctf leaves them out of the tomogram; with more,
+# they stay in with a defocus interpolated from the fitted views. The QC warns
+# either way. 5 is the default; 039 at +-10000 A had 3 (-35, -32, +46 deg).
+max_excluded_views = 5
+# CTFFIND5's own tilt fit sharpens the fits but brings back no more views, and it
+# is slow: the four-variant job took two hours, nearly all of it this variant
+# (inferred: the other three fit 29 views at a few seconds each), which is ~2 h a
+# series and past this stage's time limit for five. A ~20 A average does not need
+# the 7 A fits.
+# determine_sample_tilt = true
+
+[segment]
+# RyR1 spans the SR membrane, so picking is restricted to membranes (see [pick]).
+executable = "$MEMBRAIN_EXE"
+model = "$MEMBRAIN_CKPT"
+sliding_window_size = 160
+test_time_augmentation = true
+
+[template]
+# The consensus subtomogram average of primed-state RyR1 with the activating
+# mixture (Ca2+, ACP, caffeine) in native membranes: 4.88 A, C4, 256 px at
+# 1.68 A (430 A box), rabbit. If these frames are part of that study, the
+# template comes from the same particles: fine for picking, but an average of
+# these picks is then not an independent check of EMD-54612.
+emdb_id = "EMD-54612"
+low_pass_angstrom = 26.9  # the tomogram's Nyquist, as every lane low-passes its template
+# No mask or box here: both follow from [pick] particle_diameter_angstrom by the
+# rule, radius 340 / 2 / 13.44 + 3 = 15.6 px with a 1 px soft edge, and a box of
+# 2 x 340 / 13.44 = 50.6 -> 52 px (the map's own 430 A would be 32 px).
+#
+# Seen in ryr1-bin4's report (template panel, central XZ and YZ sections): the
+# map carries a curved membrane band across the whole mask, under the
+# transmembrane part. Inside the mask it is matched along with the protein, so
+# the search, restricted to membranes, gets a share of the score at every
+# membrane position. Not handled here.
+
+[pick]
+# The particle where it is widest, which sets the angular sampling and the
+# template's mask and box. Read off ryr1-bin4's report: in the template's central
+# XY section the four corners reach 24-25.5 px from the centre at 6.72 A, so
+# 161-171 A, and 340 A across. The 400 A of ryr1-bin4 was the diagonal of the
+# literature's ~280 A square, larger than this map. A central section can miss a
+# corner that sits higher in z: check against EMD-54612 in ChimeraX.
+particle_diameter_angstrom = 340.0
+# RyR1 is C4, and EMD-54612 was refined with C4 imposed, which RELION does about
+# the map's z axis through the box centre: a quarter of the rotations then cover
+# every distinct orientation. The 400 A diameter makes the angular step fine, so
+# the search is several times Gag's without this.
+z_axis_symmetry = 4
+number_of_particles = 2000            # a cap for review, not a population size
+number_of_false_positives = 100.0
+tophat_filter = false
+# ~1.3x the bin8 Nyquist of 26.9 A, the ratio the ribosome lanes settled on
+# (25 A over 19.6 A, measured 2026-10-15; pytom's tutorial uses 1.3-1.45x).
+low_pass_angstrom = 35.0
+random_phase_correction = true
+per_tilt_weighting = true
+spectral_whitening = true
+gpu_ids = "0"
+# Left whole: at bin8 a tomogram is ~512 x 720 x ~150, an eighth of bin4's.
+# Starting value: the centre of a membrane-spanning RyR1 lies well within ~10 nm
+# of its membrane; ryr1-bin4's 25 px at 6.72 A (16.8 nm) is 13 px here (17.5 nm),
+# room for the segmentation missing part of the bilayer. pytom uses this mask
+# only as yes/no per position (extract.py: score_volume[mask <= 0] = 0, read
+# 2026-10-16), never multiplied into the tomogram, so a soft edge would change
+# nothing; the dilation is a cube, ~1.7x as far along its diagonals.
+use_segmentation_mask = true
+segmentation_mask_dilation_px = 13
+
+[extract]
+box_size_px = 52          # 699 A at 13.44 A/px, 2 x the 340 A particle; even
+# Keep the picks whose box leaves the tomogram, the part outside filled with noise
+# of the box's own statistics. At bin8 the tomograms are 100-163 px thick and
+# pytom keeps picks 12 px (a particle radius) from the faces, so a 52 px box lost
+# 695 of 2384 picks (bin8-2x, 2026-10-20), ~540 of them through the top or
+# bottom. Those near the faces scored a little lower (45% above the
+# one-false-positive height against 52%) and classified like the rest in mra_bbn:
+# weaker, not junk (scripts/extraction_losses.py).
+pad_edges = true
+
+# Rounds 1 to 3 of bin8-ssn-g17 as they were: two global rounds at 53.8 and 46.6 A
+# on a 17 deg grid refined twice, then a cone 3 steps wide at 41.1 A in 6.9 deg
+# steps refined twice. Three rounds from 2x Nyquist to 1.55x (41.66 A, round 3's
+# low-pass of the five) keep those low-passes; rounds = 3 alone would step to 1.1x.
+[mra]
+name = "bin8-ssn-i5"
+iterations = [1, 1, 1, 1, 5]
+
+[executables]
+motioncor3 = "$MOTIONCOR3"
+# CTFFIND 5 by name: MDC job 3670792 (2026-10-16) found CTFFIND 4.1.14 as
+# `ctffind` on PATH, which the ctffind5 backend refuses, where the lane's run of
+# 2026-10-14 had found a CTFFIND 5. Export CTFFIND5 before submitting.
+ctffind = "$CTFFIND5"
+pytom_create_template = "$PYTOMO_MP_DIR/pytom_create_template.py"
+pytom_create_mask = "$PYTOMO_MP_DIR/pytom_create_mask.py"
+pytom_match_template = "$PYTOMO_MP_DIR/pytom_match_template.py"
+pytom_extract_candidates = "$PYTOMO_MP_DIR/pytom_extract_candidates.py"
