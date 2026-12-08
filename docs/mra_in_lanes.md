@@ -46,7 +46,7 @@ is refused, like any key nothing reads.
 | `schedule` | `"coarse_to_fine"` | or `"fixed"` |
 | `rounds` | 5 (1 for `fixed`) | how many rounds; `coarse_to_fine` steps from the first low-pass to the last in this many (at least 2); `fixed` has one band, so one round |
 | `iterations` | 1 per round (5 for `fixed`) | each round's iterations, one number or one per round; each iteration averages its classes once |
-| `refine_levels` | 2 | how often each iteration refines its angular grid around a particle's best angle, halving the step: 2 is three passes over the angles, all against that iteration's one reference (Dynamo's `refine`); 0 to 4, one number or one per round. A global round from `global_step_deg` refines at least as often as it takes to reach its own step |
+| `refine_levels` | 2 | how often each iteration refines its angular grid around a particle's best angle, halving the step: 2 is three passes over the angles, all against that iteration's one reference; 0 to 4, one number or one per round. A global round from `global_step_deg` refines at least as often as it takes to reach its own step |
 | `first_lowpass_nyquist`, `last_lowpass_nyquist` | 2.0 and 1.1 | the first and last round's low-pass, in multiples of the particles' Nyquist (2 × their pixel) |
 | `first_lowpass_angstrom`, `last_lowpass_angstrom` | none | the same in Å, instead of the multiples |
 | `lowpass_steps` | `"angstrom"` | rounds in equal steps of resolution, or `"fourier"` |

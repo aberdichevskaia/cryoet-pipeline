@@ -31,6 +31,11 @@ registry and a finished MRA run of two iterations, all of noise) and then the
 run's report, in about half a minute. It needs the pipeline's python first on
 `PATH`, as E17's setup does.
 
+E28 (8 December 2026) makes its evidence the same way, with its own copy of
+`make_run.py` that runs the whole default schedule, five iterations, in about a
+minute; the runner copies each case's folder apart, so one case's script cannot
+import another's.
+
 The constructed cases E11–E14 and E16–E18 have folders since 29 October 2026.
 Their files were made up to give the evidence each case describes, and the
 values they need, such as the stand-in paths in `[env]`, only have to be set.

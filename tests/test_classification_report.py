@@ -238,7 +238,8 @@ def test_parameters_describe_the_project(project: Path) -> None:
         "average of 4 random particles at random orientations")
     assert values[("Masks", "classification")] == "the alignment mask"
     assert values[("Search", "round 1, 2 iterations")] == (
-        "band 80–40 Å (px 2–4) · cone 15°, step 5° · in-plane 15°, step 5° · refine 2×2")
+        "band 80–40 Å (px 2–4) · cone 15°, step 5° · in-plane 15°, step 5° · refine 2×2 "
+        "(3 passes over the angles per iteration)")
     assert values[("Search", "shifts")] == "up to 3 3 3 px, from the box centre (modus 1)"
     assert values[("Search", "channels")] == "3, particles swap (mra 1)"
     assert values[("Execution", "iteration 1")].endswith("(30 min)")

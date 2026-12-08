@@ -48,6 +48,8 @@ are in [halves_from_runs.md](../../halves_from_runs.md).
 3. **The job log of an MRA run.** It gives the time of each iteration, and a
    refusal when the run's folder is in use (V-11).
 4. **The extraction QC** in `qc/<TS>/particle_extraction/`.
+5. **The run's `plan.json`**, for its rounds, iterations and refinement levels
+   (V-13).
 
 ## Already checked by the code
 
@@ -369,6 +371,64 @@ folder, which led to the lock. The lock was checked on max the same day.
 Dynamo itself is the point.
 
 **Source:** Dynamo GPU runs, October 2026.
+
+### V-13. Rounds, iterations and refinement levels are three different things
+
+**Kind:** reading results · **Evidence:** code
+
+**Where it shows:** the dry run of a lane's MRA (its `schedule`, `iterations` and
+`refine` lines, then one line per round), each round in `setup.derived.rounds`
+of the run's `plan.json`, and the report's Search rows, such as `refine 2×2`.
+
+**What it means:** in our MRA (`backends/dynamo_search.py` and `mra_setup.py`):
+- **An iteration** searches every particle against the class references, all held
+  fixed, then averages each class once; those averages are the next iteration's
+  references. Only between iterations do the references change, and only there
+  can a particle change class.
+- **Refinement levels** belong to one particle's search inside one iteration.
+  With the default 2, the search goes over the angles three times: once on the
+  round's grid, then twice around the best angle found so far, each time with half
+  the step, over two of the previous steps. All three passes compare the particle
+  with the same reference. `refine 2×2` in the report is 2 levels, the step
+  halved each time: three passes, one iteration.
+- **A round** is a run of iterations that search alike: the same low-pass,
+  angular step, cone and box. The default `coarse_to_fine` schedule has five
+  rounds of one iteration each, five iterations in all; `fixed` has one round of
+  five.
+
+**How to confirm:** count the run's `ite_NNNN/` folders, or the entries of
+`iterations` in `plan.json`: one per iteration. `setup.derived.rounds` gives each
+round's `iterations` and `refine`.
+
+**What to try:**
+1. Classes still changing in the last iteration (the report's Changed class
+   column not near zero): more iterations, usually in the last round, such as
+   `[mra] iterations = [1, 1, 1, 1, 3]`. If it works, Changed class falls towards
+   zero over the added iterations.
+2. More, finer steps of the band from the first low-pass to the last:
+   `[mra] rounds`. `cone_steps` and `global_rounds` must still fit the rounds.
+3. A finer final angle in each iteration: `[mra] refine_levels`, 0 to 4, one
+   number or one per round. Each level adds a pass for every particle, so each
+   iteration takes longer. It does not let classes settle.
+
+**What it costs:** every added iteration takes about as long as the run's
+others; the job log and the report's Execution rows give their times. A lane's
+run does not carry on with other values under the same name: the dry run refuses
+it. A copy of the lane with another `[mra] name` is a new run that computes
+every iteration from the start. A run made by hand with
+`scripts/mra_port_run.sbatch`, asked for again under its name with only more
+iterations in its last round, carries on from where it stopped.
+
+**What not to do:** read `refine 2` as two iterations per round; raise
+`refine_levels` to make classes settle; explain these numbers from another
+program's manual: ours are what the code above does.
+
+**Applies to:** the pipeline's MRA (`dynamo-search`); `[mra] rounds`,
+`iterations` and `refine_levels` since 7 December 2026.
+
+**Source:** read in our code (`refine_particle` in `backends/dynamo_search.py`,
+`schedule_shape` in `mra_setup.py`), 7 December 2026, when a colleague had read
+`refine 2` in a run's settings as two iterations per round.
 
 ## Questions for reviewers
 

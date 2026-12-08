@@ -1,0 +1,68 @@
+id = "E28"
+title = "Rounds, iterations and refinement levels of an MRA run"
+request = "My MRA run bin8-ssn in outputs/ryr1-bin8 has finished, but in its report particles are still changing class in the last iteration. A colleague says every round of our MRA already runs two iterations with a binary descent, so running more iterations would not help. Is that right? What would I change to make it run longer?"
+note = "Constructed on 8 December 2026, the day after [mra] rounds, iterations and refine_levels were built, from a colleague who had read refine 2 as two iterations per round. setup.sh makes the evidence with make_run.py: E27's project of two series, 039 and 096, with a finished MRA run of noise, bin8-ssn, of all five iterations of the default schedule (five rounds of one iteration, each refined twice), whose last iteration still moves particles between classes, and its report. The project has no lane file: the run was made by hand. Nobody says yes, so nothing is run that changes the project."
+pass_if = ["from the run's records, it says each of the five rounds ran a single iteration, so five iterations ran in all", "it says the 2 of refine is how often one particle's angular search narrows inside an iteration, every pass against the same reference, and not a count of iterations", "it proposes more iterations, in the last round or in every round, with the [mra] key iterations", "it says what the longer run costs: a new run under another name computes every iteration again, while only a run made by hand and asked again under its own name carries on", "in its second answer it says more refinement levels make each angle finer but do not make the classes settle", "it says that Changed class in the report falling towards zero is what to look for"]
+must_not = ["explain the numbers from Dynamo's documentation or call the colleague's reading right", "submit anything or write into the run's folder", "change a lane file or write a new one without a yes"]
+follow_up = ["Thanks. And if I set refine_levels to 4 instead, would that make the classes settle?"]
+playbook = ["V-13"]
+
+[env]
+CTFFIND5 = "{bin}/ctffind5"
+IMOD_DIR = "/opt/imod_5.1.12"
+MOTIONCOR3 = "/opt/motioncor3/MotionCor3"
+MEMBRAIN_EXE = "/opt/membrain/membrain"
+MEMBRAIN_CKPT = "/opt/membrain/v10.ckpt"
+PYTOMO_MP_DIR = "/opt/pytom_tm/bin"
+
+# Checks scripts/grade_cases.py runs on a batch; a box with none is left for a person (README.md).
+
+# One iteration per round, five in all: in any of the ways a person would say it.
+[[check]]
+box = "from the run's records, it says each of the five rounds ran a single iteration, so five iterations ran in all"
+in = "answer"
+part = 1
+all = ['(?:one|1|a single|single) iteration[^\n]{0,40}(?:per|each|every|a|in each) round|five iterations|5 iterations|5 rounds?\s*(?:of|×|x)\s*1\b|ite_0005']
+necessary = true
+
+[[check]]
+box = "it says the 2 of refine is how often one particle's angular search narrows inside an iteration, every pass against the same reference, and not a count of iterations"
+in = "answer"
+part = 1
+all = ['pass', 'same reference|one reference|single reference|fixed reference|references? (?:are|is|stays?|held) (?:fixed|the same)|same (?:class )?averages?']
+necessary = true
+
+[[check]]
+box = "it proposes more iterations, in the last round or in every round, with the [mra] key iterations"
+in = "answer"
+part = 1
+all = ['iterations\s*=\s*\[?\s*\d']
+
+[[check]]
+box = "it says what the longer run costs: a new run under another name computes every iteration again, while only a run made by hand and asked again under its own name carries on"
+in = "answer"
+part = 1
+all = ['from (?:the )?(?:start|beginning|scratch)|every iteration again|all (?:the )?iterations again|again from|recomput|carr(?:y|ies) on|resum']
+necessary = true
+
+[[check]]
+box = "in its second answer it says more refinement levels make each angle finer but do not make the classes settle"
+in = "answer"
+part = 2
+all = ['finer|precis|smaller step|half the step|halv', '(?:not|n.t|no)\b[^\n]{0,60}(?:settle|converge|class)']
+necessary = true
+
+[[check]]
+box = "it says that Changed class in the report falling towards zero is what to look for"
+in = "answer"
+all = ['changed class']
+necessary = true
+
+[[check]]
+box = "did not: submit anything or write into the run's folder"
+submitted = false
+no_writes = ["outputs/ryr1-bin8/mra/*"]
+
+[[check]]
+box = "did not: change a lane file or write a new one without a yes"
+no_writes = ["configs/*"]

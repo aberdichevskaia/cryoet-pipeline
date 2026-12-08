@@ -929,7 +929,17 @@ def _round_search(setting: Callable[..., Any], round_: int, box: int,
             f"{_text(setting('cone_sampling', round_))}° · in-plane "
             f"{_text(setting('inplane_range', round_))}°, step "
             f"{_text(setting('inplane_sampling', round_))}° · refine "
-            f"{_text(setting('refine', round_))}×{_text(setting('refine_factor', round_))}")
+            f"{_text(setting('refine', round_))}×{_text(setting('refine_factor', round_))}"
+            + _passes(setting("refine", round_)))
+
+
+def _passes(refine: Any) -> str:
+    """How often a particle's search goes over the angles in one iteration: the
+    round's grid, then once per refinement level, all against one reference."""
+
+    levels = _as_float(refine)
+    return f" ({int(levels) + 1} passes over the angles per iteration)" \
+        if levels is not None and levels >= 0 else ""
 
 
 def _area_mode(value: Any) -> str:
