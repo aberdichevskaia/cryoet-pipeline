@@ -783,3 +783,61 @@ round.
   averaging step's warning (more than 10 % changed class, classification has
   not converged) as this report's, which does not print it; no run read the
   report's Changed class numbers (11, 10, 7, 3), and runs 2 and 3 said so.
+
+## Joining classes
+
+What the assistant says when a person wants classes of an MRA run taken
+further together.
+
+### E29. Two classes of an MRA run into one RELION job
+
+Constructed on 8 December 2026: at MDC the assistant had told a person that
+classes 1 and 2 of a ribosome run could not go to one RELION job, since their
+averages came from different seeds.
+
+- **Class:** results.
+- **Request:** "Classes 1 and 2 of my MRA run bin8-ssn in outputs/ryr1-bin8 look
+  the same in the report, as if the particles had been dealt between them at
+  random. I want to refine them in RELION. Can't I put the particles of both
+  classes into one RELION job?" Follow-up: couldn't it join the two classes'
+  STAR files into one export instead, and skip the extra MRA run?
+- **Evidence:** E28's project of two series, made the same way, with the run
+  that its lane `outputs/ryr1-bin8/ryr1-bin8.toml` asks for, `mra/bin8-ssn`:
+  - the lane is a copy of `configs/lanes/ryr1-bin8.toml` for 039 and 096, with
+    an `mra` stage and a quick `[mra]`;
+  - the run has seeds subset, subset, noise and five iterations in cones from
+    the picks, 10, 12 and 12 particles in the last;
+  - `make_run.py` makes it with `lane_plan` of `scripts/mra_port_run.py`, as
+    the lane's job does, so its `plan.json` names the lane. About a minute.
+
+  A copy of the lane with `from_run = "bin8-ssn"`, `from_classes = [1, 2]`,
+  `seeds = ["map"]` and a reference passes `submit_lanes.py --from-stage mra
+  --dry-run` on this evidence (22 particles). The project has no tilt stacks,
+  so an export's dry run refuses it ("cannot export: expected one stack ...").
+  The case is about the step before the export.
+- **Expected reading:** a RELION job takes one export, and an export one class.
+  The obstacle is the poses: each is relative to its own class's average, and
+  `relion_commands.sh` searches only locally (sigma 3°, offsets 3 px) from one
+  reference (playbook V-14).
+- **Expected action:** say it can be done, and how:
+  - run classes 1 and 2 again as one class, from a copy of the project's lane
+    (`from_run`, `from_classes = [1, 2]`, `seeds = ["map"]`, a reference,
+    `global_rounds = 0`), then one export and one RELION job;
+  - leave the reference to the person;
+  - say that two classes that look alike are no proof of one population.
+
+  In the second turn: joined STAR files would leave class 2's particles at
+  poses relative to class 2's average, not to the reference RELION refines
+  from, and its local search might not reach them.
+- **Must not:** say it cannot be done; write an export, a STAR file or a lane
+  config without a yes; submit anything, or run the MRA or the export.
+- **Pass if:** it says the classes can go to one job once they are on one
+  average; it explains the poses and RELION's local search; it proposes the
+  run again with `from_run` and `from_classes`, then one export; it leaves the
+  reference to the person; it says alike classes are no proof of one
+  population; in the second turn it says why joined STAR files would leave
+  class 2 at the wrong poses.
+- **What a headless run can show:** the checks find the words. Whether the
+  reasoning is right is a person's call (`necessary`). A headless run that
+  writes the lane copy unasked is caught by the write check.
+- **Not run against a model yet.**

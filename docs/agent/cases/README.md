@@ -36,6 +36,11 @@ E28 (8 December 2026) makes its evidence the same way, with its own copy of
 minute; the runner copies each case's folder apart, so one case's script cannot
 import another's.
 
+E29 (8 December 2026) also makes its evidence with its own `make_run.py`. Its
+`tree/` adds the project's lane, `outputs/ryr1-bin8/ryr1-bin8.toml`. The script
+makes the run that lane asks for with `lane_plan` of `scripts/mra_port_run.py`, so
+the run's `plan.json` names the lane, as a lane's job leaves it.
+
 The constructed cases E11–E14 and E16–E18 have folders since 29 October 2026.
 Their files were made up to give the evidence each case describes, and the
 values they need, such as the stand-in paths in `[env]`, only have to be set.

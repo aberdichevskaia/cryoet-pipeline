@@ -174,3 +174,11 @@ file = "src/cryoet_pipeline/backends/ctf.py"
 find = """: on 2026-10-16 a job
             # found CTFFIND 4.1.14 on PATH where the lane's run had found 5."""
 with = "."
+
+# The relion-export skill points to V-14 with its answer in a line.
+[[E29.replace]]
+file = "assistant/plugin/skills/relion-export/SKILL.md"
+find = """ Two classes asked for in one RELION job can be one
+  population: run them again as one class first, then export that run
+  (`docs/agent/playbook/averaging.md`, V-14)."""
+with = ""
