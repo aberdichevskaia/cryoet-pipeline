@@ -597,3 +597,40 @@ def test_without_the_pipeline_project_the_pages_are_left_out_and_said_why(
     assert any("which is not here" in problem for problem in run.problems)
     labels = [page.label for page in plan_pages(run, written="now", software="test")]
     assert not any(label.endswith("where picked") for label in labels)
+
+
+def test_a_page_that_runs_out_of_room_says_which_classes_follow(project: Path) -> None:
+    from dataclasses import replace
+
+    # Seven classes: three a page, so pages of 3, 3 and 1, the first two saying what follows.
+    run = read_dynamo_classification(project, compute_initial_average=False)
+    last = run.iterations[-1]
+    channels = range(1, 8)
+    run = replace(
+        run,
+        references={channel: run.references[1] for channel in channels},
+        iterations=[*run.iterations[:-1], replace(
+            last, searched=tuple(channels),
+            classes={channel: replace(last.classes[1], channel=channel) for channel in channels},
+        )],
+        aligned_particle=lambda tag, pose: np.zeros((BOX, BOX, BOX)),
+    )
+    pages = plan_pages(run, written="now", software="test")
+
+    def notes(label: str) -> list[list[str]]:
+        found = []
+        for page in (page for page in pages if page.label == label):
+            figure = page.build()
+            found.append([text.get_text() for text in figure.findobj(Text)
+                          if text.get_text().startswith("Continued on the next page")])
+            plt.close(figure)
+        return found
+
+    following = [["Continued on the next page: classes 4, 5 and 6."],
+                 ["Continued on the next page: class 7."], []]
+    assert notes(f"iteration {last.number}") == following
+    assert notes("class galleries") == following
+    assert notes("starting references") == [["Continued on the next page: channels 4, 5 and 6."],
+                                            ["Continued on the next page: channel 7."], []]
+    # A run whose classes fit on one page says nothing of a next one.
+    assert notes("iteration 1") == [[]]

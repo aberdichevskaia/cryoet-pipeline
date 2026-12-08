@@ -267,16 +267,18 @@ def plan_pages(run: ClassificationRun, *, written: str, software: str) -> list[P
     pages.append(PlannedPage("starting gallery", partial(starting_gallery_page, run)))
     if run.initial_average is not None:
         pages.append(PlannedPage("initial average", partial(initial_average_page, run)))
-    for channels in _chunks(sorted(run.references), MAPS_PER_PAGE):
-        pages.append(PlannedPage("starting references", partial(references_page, run, channels)))
+    for channels, following in _pages_of_classes(sorted(run.references)):
+        pages.append(PlannedPage("starting references",
+                                 partial(references_page, run, channels, following)))
     if run.iterations:
         pages.append(PlannedPage("class sizes", partial(class_sizes_page, run)))
         if run.decoys:
             pages.append(PlannedPage("decoys", partial(decoys_page, run)))
     for iteration in run.iterations:
-        for channels in _chunks(sorted(iteration.classes), MAPS_PER_PAGE) or [[]]:
+        for channels, following in _pages_of_classes(sorted(iteration.classes)) or [([], [])]:
             pages.append(PlannedPage(f"iteration {iteration.number}",
-                                     partial(iteration_page, run, iteration, channels)))
+                                     partial(iteration_page, run, iteration, channels,
+                                             following)))
     if run.iterations and (run.series or run.scores):
         pages.append(PlannedPage("last classes", partial(composition_page, run)))
     if run.iterations and run.locations is not None:
@@ -285,8 +287,9 @@ def plan_pages(run: ClassificationRun, *, written: str, software: str) -> list[P
                 pages.append(PlannedPage(f"class {channel} · {series} · where picked",
                                          partial(class_locations_page, run, channel, series)))
     if run.iterations:
-        for channels in _chunks(sorted(run.iterations[-1].classes), MAPS_PER_PAGE):
-            pages.append(PlannedPage("class galleries", partial(class_gallery_page, run, channels)))
+        for channels, following in _pages_of_classes(sorted(run.iterations[-1].classes)):
+            pages.append(PlannedPage("class galleries",
+                                     partial(class_gallery_page, run, channels, following)))
     for lines in _chunks(run.problems, PROBLEM_LINES_PER_PAGE):
         pages.append(PlannedPage("not read", partial(problems_page, lines)))
     return pages
@@ -294,6 +297,14 @@ def plan_pages(run: ClassificationRun, *, written: str, software: str) -> list[P
 
 def _chunks(items: Sequence[T], size: int) -> list[list[T]]:
     return [list(items[start : start + size]) for start in range(0, len(items), size)]
+
+
+def _pages_of_classes(channels: Sequence[int]) -> list[tuple[list[int], list[int]]]:
+    """`MAPS_PER_PAGE` classes a page, each with the classes the next page carries on with."""
+
+    pages = _chunks(channels, MAPS_PER_PAGE)
+    return [(page, pages[index + 1] if index + 1 < len(pages) else [])
+            for index, page in enumerate(pages)]
 
 
 # ---------------------------------------------------------------------------
@@ -419,7 +430,8 @@ def initial_average_page(run: ClassificationRun) -> Figure:
     return figure
 
 
-def references_page(run: ClassificationRun, channels: Sequence[int]) -> Figure:
+def references_page(run: ClassificationRun, channels: Sequence[int],
+                    following: Sequence[int] = ()) -> Figure:
     figure = style.new_page("Starting references",
                             f"{len(run.references)} channels; each map on its own grey scale")
     for row, channel in enumerate(channels):
@@ -428,6 +440,7 @@ def references_page(run: ClassificationRun, channels: Sequence[int]) -> Figure:
         label = f"channel {channel}" + (f" · {note}" if note else "") + f" · {volume.source}"
         _map_row(figure, run, row, label, np.asarray(volume.load(), dtype=float),
                  CHANNEL_COLOURS[(channel - 1) % len(CHANNEL_COLOURS)])
+    _continued(figure, len(channels), following, "channel")
     _template_corner(figure, run, as_tile=False)
     style.caption(
         figure,
@@ -628,7 +641,7 @@ def decoys_page(run: ClassificationRun) -> Figure:
 
 
 def iteration_page(run: ClassificationRun, iteration: IterationResult,
-                   channels: Sequence[int]) -> Figure:
+                   channels: Sequence[int], following: Sequence[int] = ()) -> Figure:
     dropped = [k for k in iteration.searched if k not in iteration.classes]
     subtitle = f"{len(iteration.classes)} classes"
     if dropped:
@@ -654,6 +667,7 @@ def iteration_page(run: ClassificationRun, iteration: IterationResult,
     if not channels:
         figure.text(0.035, style.CONTENT_TOP, "No class kept any particle.",
                     fontsize=style.FONT_TEXT, va="top", color=style.INK_SECONDARY)
+    _continued(figure, len(channels), following, "class")
     _template_corner(figure, run, as_tile=False)
     style.caption(
         figure,
@@ -800,7 +814,8 @@ def class_locations_page(run: ClassificationRun, channel: int, series: str) -> F
     )
 
 
-def class_gallery_page(run: ClassificationRun, channels: Sequence[int]) -> Figure:
+def class_gallery_page(run: ClassificationRun, channels: Sequence[int],
+                       following: Sequence[int] = ()) -> Figure:
     last = run.iterations[-1]
     figure = style.new_page(
         f"Particles of each class after iteration {last.number}",
@@ -823,6 +838,7 @@ def class_gallery_page(run: ClassificationRun, channels: Sequence[int]) -> Figur
                     f"({100 * count / total:.0f}%)", fontsize=style.FONT_TEXT,
                     color=CHANNEL_COLOURS[(channel - 1) % len(CHANNEL_COLOURS)], va="top")
         _draw_tile_row(figure, run, tiles, limits, top=top - 0.055, height=0.105)
+    _continued(figure, len(rows), following, "class")
     _template_corner(figure, run, as_tile=True)
     style.caption(
         figure,
@@ -995,6 +1011,24 @@ MAP_ROW_GUIDE = (
 
 def _row_top(row: int) -> float:
     return style.CONTENT_TOP - row * ROW_STEP
+
+
+def _continued(figure: Figure, rows: int, following: Sequence[int], noun: str) -> None:
+    """Under a page's last row, which classes the next page carries on with, if any.
+
+    A page holds `MAPS_PER_PAGE` classes, so a run with more goes on over several pages.
+    """
+
+    if not following:
+        return
+    names = [str(channel) for channel in following]
+    if len(names) == 1:
+        listed = f"{noun} {names[0]}"
+    else:
+        plural = noun + ("es" if noun.endswith("s") else "s")
+        listed = f"{plural} " + ", ".join(names[:-1]) + " and " + names[-1]
+    figure.text(0.035, _row_top(rows), f"Continued on the next page: {listed}.",
+                fontsize=style.FONT_TEXT, color=style.INK_SECONDARY, va="top")
 
 
 def _map_row(figure: Figure, run: ClassificationRun, row: int, label: str,
