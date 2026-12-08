@@ -115,6 +115,20 @@ for again with another patience, or with early stop on or off, carries on only w
 its path stays the one it took; one that would have stopped elsewhere is refused
 under the same name.
 
+`scripts/early_stop_replay.py <project>/mra/<run>` measures a finished run again
+as the runner does and writes nothing into it: each class's even/odd shells after
+every iteration the run computed, beside the report's Changed class, and where a
+stop patience of 1, 2 or 3 would have ended each round (`--patience`, `--json`). On a
+run without early stop it is the only way to see the measure; on a run with it, it
+says whether it got the numbers the run kept. A patience's verdicts are exact up to
+its first stop and read from the full run after it. CPU only, about as long as
+averaging every particle once; it holds every particle in memory, so on a cluster it
+runs in a job (2000 particles of a 52 px box are about 1 GB). The test it was written
+for: one lane run with more than one iteration in its last round and early stop off,
+the same with `early_stop = "fsc"` beside it, and the replay over the first, which
+should foresee the second's stop and show whether the measure settles where Changed
+class falls towards zero.
+
 The defaults are Anna's (2026-11-09): seeds subset, subset, noise; five rounds of
 one iteration from 2 × to 1.1 × Nyquist, the first two over every orientation and
 the last three in cones three steps wide; every round's angular step
