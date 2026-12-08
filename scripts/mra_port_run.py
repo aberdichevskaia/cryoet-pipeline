@@ -231,7 +231,7 @@ _SETUP_OPTIONS = (
     "lowpass_steps", "mask_radius", "mask_edge", "mask_file", "global_rounds", "global_step",
     "global_full_box", "antialias", "cone_steps", "shift_limit", "data_folder",
     "symmetry_expansion", "symmetry_axis_offset", "rounds", "iterations_per_round",
-    "refine_levels", "early_stop", "stop_patience",
+    "refine_levels", "early_stop", "stop_patience", "angular_step",
 )
 
 
@@ -244,6 +244,18 @@ def _whole_numbers(text: str | None, flag: str) -> list[int] | None:
         return [int(one) for one in text.split()]
     except ValueError:
         raise SystemExit(f"REFUSED: {flag} takes whole numbers, one or one per round; got "
+                         f"{text!r}") from None
+
+
+def _angles(text: str | None) -> list[float] | None:
+    """--angular-step: deg, one number or one per round."""
+
+    if text is None:
+        return None
+    try:
+        return [float(one) for one in text.split()]
+    except ValueError:
+        raise SystemExit(f"REFUSED: --angular-step takes degrees, one or one per round; got "
                          f"{text!r}") from None
 
 
@@ -336,6 +348,7 @@ def new_run(args: argparse.Namespace) -> int:
         rounds=args.rounds,
         iterations=_whole_numbers(args.iterations_per_round, "--iterations-per-round"),
         refine_levels=_whole_numbers(args.refine_levels, "--refine-levels"),
+        angular_steps=_angles(args.angular_step),
     )
     if args.symmetry_expansion is not None:
         try:
@@ -447,6 +460,10 @@ def main() -> int:
                        help="the first rounds that search every orientation")
     setup.add_argument("--global-step", type=float, default=None,
                        help="deg: a coarser grid for the global rounds, refined to their step")
+    setup.add_argument("--angular-step", default=None,
+                       help='deg, one number or one per round, "18 8 7": each round\'s angular '
+                       "step in place of atan(resolution / diameter), refined --refine-levels "
+                       "times from it; not with --global-step")
     setup.add_argument("--global-full-box", action="store_true",
                        help="search the global rounds at the full box, not downsampled")
     setup.add_argument("--antialias", action="store_true",
@@ -541,7 +558,8 @@ def main() -> int:
     if args.antialias:
         parser.error("--antialias sets up a new run; a Dynamo project searches as Dynamo set "
                      "it up")
-    shaped = [name for name in ("rounds", "iterations_per_round", "refine_levels")
+    shaped = [name for name in ("rounds", "iterations_per_round", "refine_levels",
+                                "angular_step")
               if getattr(args, name) is not None]
     if shaped:
         parser.error(", ".join(f"--{name.replace('_', '-')}" for name in shaped)

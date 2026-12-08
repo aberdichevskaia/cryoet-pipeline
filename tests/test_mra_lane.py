@@ -109,6 +109,37 @@ def test_rounds_iterations_and_refine_levels_are_the_lanes_to_set():
     assert fixed.shape() == (1, [8], [2]) and len(fixed.rounds(52, 13.44)) == 1
 
 
+def test_angular_steps_are_the_lanes_to_set():
+    usual = lane_mra(_ryr1())
+    # Left out, None: a run asked for before the key compares the same.
+    assert usual.values["angular_step"].value is None
+    assert usual.resolved(13.44)["angular_step"] is None
+    assert usual.options(13.44)["angular_steps"] is None
+    lines = usual.describe(52, 13.44, 2384)
+    assert not any(one.startswith("steps") for one in lines)
+    assert any("every step atan(resolution / diameter)" in one for one in lines)
+    # A colleague's de novo search, 8 December 2026.
+    mra = lane_mra(_ryr1({"rounds": 3, "first_lowpass_angstrom": 50.0,
+                          "last_lowpass_angstrom": 30.0, "global_rounds": 1,
+                          "angular_step_deg": [18, 8, 7], "refine_levels": 1,
+                          "cone_steps": 2}))
+    assert mra.values["angular_step"].value == [18.0, 8.0, 7.0]
+    assert mra.values["angular_step"].source == "lane"
+    assert mra.resolved(13.44)["angular_step"] == [18.0, 8.0, 7.0]
+    rounds = mra.rounds(52, 13.44)
+    assert [(one.sampling, one.cone_range, one.refine) for one in rounds] == [
+        (18.0, 360.0, 1), (8.0, 16.0, 1), (7.0, 14.0, 1)]
+    assert mra.setup_problems(52, 13.44, 2384) == []
+    lines = "\n".join(mra.describe(52, 13.44, 2384))
+    assert "steps        18 8 7 deg, in place of atan(resolution / diameter)" in lines
+    assert "every step as angular_step_deg gives it" in lines
+    assert "coarser grid" not in lines
+    assert "360 deg in 18.0 deg steps refined 1 times by 2 to 9.0 deg" in lines
+    # One number for every round.
+    assert {one.sampling for one in lane_mra(_ryr1({"angular_step_deg": 6})).rounds(52, 13.44)} \
+        == {6.0}
+
+
 def test_early_stop_is_off_unless_the_lane_asks_for_it():
     usual = lane_mra(_ryr1())
     # Left out or 'off', None: a run asked for before the keys compares the same.
@@ -151,6 +182,10 @@ def test_early_stop_is_off_unless_the_lane_asks_for_it():
     ({"iterations": [1, 1]}, "one per round (5 rounds)"),
     ({"iterations": 0}, "iterations must be at least 1"),
     ({"refine_levels": 5}, "from 0 to 4"),
+    ({"angular_step_deg": [9, 8]}, "one step or one per round (5 for coarse_to_fine)"),
+    ({"angular_step_deg": 0}, "above 0 and at most 180"),
+    ({"angular_step_deg": 9, "global_step_deg": 17}, "leave out global_step_deg"),
+    ({"schedule": "fixed", "angular_step_deg": 3}, "for 'coarse_to_fine'"),
     ({"mask_file": "m.mrc", "mask_radius_px": 10}, "replaces the sphere"),
     ({"stop_patience": 2}, "goes with early_stop = 'fsc'"),
     ({"early_stop": "off", "stop_patience": 2}, "goes with early_stop = 'fsc'"),

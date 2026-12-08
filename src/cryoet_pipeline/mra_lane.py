@@ -87,6 +87,10 @@ class MraSettings(BaseModel):
     global_rounds: int | None = Field(default=None, ge=0)
     """The first rounds, over every orientation; default 2 (0 for 'fixed')."""
     global_step_deg: float | None = Field(default=None, gt=0, le=180)
+    angular_step_deg: float | list[float] | None = None
+    """Each round's angular step in deg, one number or one per round, in place of the
+    rule's atan(resolution / diameter): a global round searches every orientation on it,
+    a cone is cone_steps of it wide, and each refines refine_levels times, no more."""
     global_full_box: bool | None = None
     cone_steps: float | list[float] | None = None
     """Each cone's width in angular steps, one number or one per round; default 3."""
@@ -191,6 +195,19 @@ class MraSettings(BaseModel):
                              f"({count} for {schedule}); got {steps}")
         if isinstance(steps, (int, float)) and not steps > 0:
             raise ValueError(f"cone_steps must be positive; got {steps}")
+        angles = self.angular_step_deg
+        if angles is not None:
+            each = angles if isinstance(angles, list) else [angles]
+            if schedule != "coarse_to_fine":
+                raise ValueError("angular_step_deg is for 'coarse_to_fine'; the 'fixed' "
+                                 "schedule searches in 5 deg steps")
+            if self.global_step_deg is not None:
+                raise ValueError("angular_step_deg sets the global rounds' step too; leave "
+                                 "out global_step_deg")
+            if len(each) not in (1, count) or not all(0 < one <= 180 for one in each):
+                raise ValueError(f"angular_step_deg is one step or one per round ({count} "
+                                 f"for {schedule}), each above 0 and at most 180 deg; got "
+                                 f"{angles}")
         offset = self.symmetry_axis_offset_px
         if offset is not None:
             if self.symmetry_expansion is None:
@@ -306,6 +323,7 @@ class LaneMra:
             "subset": int(values["subset"]),
             "rounds": values["rounds"], "iterations": values["iterations"],
             "refine_levels": values["refine_levels"],
+            "angular_steps": values["angular_step"],
         }
         if values["schedule"] == "coarse_to_fine":
             first, last = self.lowpass_angstrom(pixel_size)
@@ -367,7 +385,7 @@ class LaneMra:
         options = self.options(pixel_size)
         keys = ("schedule", "first_lowpass", "last_lowpass", "diameter", "lowpass_steps",
                 "global_rounds", "global_step", "global_full_box", "cone_steps", "antialias",
-                "rounds", "iterations", "refine_levels")
+                "rounds", "iterations", "refine_levels", "angular_steps")
         return search_rounds(box, pixel_size, **{key: options[key] for key in keys
                                                  if key in options})
 
@@ -443,6 +461,7 @@ class LaneMra:
         passes = (f"{levels[0] + 1} passes" if len(set(levels)) == 1
                   else "one pass more than its round's number")
         coarser = (values["global_step"].value is not None and values["global_rounds"].value)
+        angles = values["angular_step"].value
         lines.append(line("refine", f"{refine}: each iteration searches the angles in "
                           f"{passes}, the step halved each time, all against its one "
                           "reference" + ("; a global round from its coarser grid as often as "
@@ -484,7 +503,13 @@ class LaneMra:
                           "global_rounds"))
         cone = values["cone_steps"].value
         lines.append(line("cones", f"{' '.join(f'{step:g}' for step in cone)} angular step(s) "
-                          "wide; every step atan(resolution / diameter)", "cone_steps"))
+                          "wide; every step "
+                          + ("as angular_step_deg gives it" if angles is not None
+                             else "atan(resolution / diameter)"), "cone_steps"))
+        if angles is not None:
+            lines.append(line("steps", f"{' '.join(f'{one:g}' for one in angles)} deg, in "
+                              "place of atan(resolution / diameter); each round refines "
+                              "refine_levels times from it", "angular_step"))
         if values["mask_file"].value:
             lines.append(line("mask", f"{values['mask_file'].value}", "mask_file"))
         else:
@@ -630,6 +655,14 @@ def lane_mra(cfg: dict[str, Any]) -> LaneMra:
                                "rule: 2 global rounds, then cones" if schedule.value ==
                                "coarse_to_fine" else "rule: none for 'fixed'"),
         "global_step": given("global_step_deg", None, "rule: each round's own atan step"),
+        # None when not given too: atan(resolution / diameter), as before this key.
+        "angular_step": (Value(None, "rule: atan(resolution / diameter)")
+                         if settings.angular_step_deg is None else
+                         Value([float(one) for one in (settings.angular_step_deg
+                                                       if isinstance(settings.angular_step_deg,
+                                                                     list)
+                                                       else [settings.angular_step_deg])],
+                               "lane")),
         "global_full_box": given("global_full_box", False, "rule: shrunk to the round"),
         "cone_steps": (Value([float(CONE_STEPS)], "rule: 3 steps") if cone is None else
                        Value([float(step) for step in (cone if isinstance(cone, list)

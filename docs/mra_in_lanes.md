@@ -55,6 +55,7 @@ is refused, like any key nothing reads.
 | `diameter_angstrom` | `[pick] particle_diameter_angstrom` | the particle where it is widest: each round's angular step and the mask |
 | `global_rounds` | 2 (none for `fixed`) | the first rounds, which search every orientation |
 | `global_step_deg` | none | a coarser grid for the global rounds, refined down to their step |
+| `angular_step_deg` | atan(resolution / diameter) | each round's angular step in degrees, one number or one per round: a global round searches every orientation on it, a cone is `cone_steps` of it wide, and each refines `refine_levels` times from it, no more; not with `global_step_deg` or `fixed` (not Dynamo's) |
 | `global_full_box` | false | search the global rounds at the full box |
 | `cone_steps` | 3 | each cone's width in angular steps; one number, or one per round (of `rounds`) |
 | `antialias` | false | low-pass every map to a global round's smaller box before shrinking it (not Dynamo's) |
@@ -80,6 +81,15 @@ hand (`mra_port_run.py --rounds`, `--iterations-per-round`, `--refine-levels`, o
 with more iterations in its last round carries on from where it stopped; other
 rounds change an earlier iteration's search and are refused under the same name. A
 lane's run of the same name with other values is refused like any other change.
+
+`angular_step_deg` (2026-12-08, `mra_port_run.py --angular-step`, `ANGULAR_STEP` for
+the sbatch) sets each round's angular step by hand, where the lab's rule takes
+atan(resolution / diameter): a colleague asked for a de novo search of 360° in 18°
+steps refined to 9°, then cones of 16° and 14° in 8° and 7° steps refined to 4° and
+3.5°, which `global_step_deg` cannot give, since it refines the global grid down to
+the round's atan step (8.4° for RyR1 at 50 Å). Like `global_step_deg` it is one of the
+setup's variables, and only when given, so the runs asked for before it keep their
+fingerprints.
 
 **Early stop** (2026-12-08, `early_stop = "fsc"`, off by default) ends a round
 when its classes stop gaining, so its remaining iterations are not computed and the
