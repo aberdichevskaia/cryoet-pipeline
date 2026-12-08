@@ -709,3 +709,14 @@ Constructed on 7 December 2026, the day `cryoet visualize-classes` was built.
   run it. The run check first matched a grep of the docs for the command's
   name; it now reads commands, not calls. Since the same day `cryoet --help`
   and a command's `--help` run without asking (`assistant/settings.json`).
+- **Second batch,** 20261207-164920, with the help allowed (Claude Code
+  2.1.312, Opus 5.5 at medium, $1.02 for three runs): 3 of 3 pass. Runs 2 and 3
+  ran `cryoet visualize-classes --help` and read its text, run 1 read the
+  pipeline map instead; 4 or 5 calls a run against 5 or 6, and the one refusal
+  left, in run 3, was a `python3 -c` reading the run's `plan.json`, which it
+  did again with `ls`. The first batch's slips did not come back: the Object
+  List is for the Model View, Turn off Low hides particles below the levels,
+  and no run gave a time. Small slips, none a box: run 2 said the two classes
+  are then probably one population, where the map says may be, and gave the
+  person line numbers of the map; run 3 spoke of a login node without asking
+  the shell for its host.
