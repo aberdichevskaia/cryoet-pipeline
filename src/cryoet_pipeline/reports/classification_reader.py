@@ -450,6 +450,25 @@ def starting_average(run: Path, tags: Iterable[int] | None = None, *,
     return _starting_average(load, starting, setup_folder / "mask.mrc", workers=workers)
 
 
+def run_particles(run: Path) -> tuple[Callable[[int], np.ndarray], dict[str, np.ndarray],
+                                      dict[str, Any]]:
+    """How a run of the run-record layout reads its particles, by tag, with its setup's
+    particle table (tags, tilt ranges, starting poses) and that table's metadata (its
+    pixel size): what scripts/early_stop_replay.py averages again."""
+
+    run = Path(run).resolve()
+    setup_folder = node_folder(run, 0)
+    if completed(setup_folder) is None:
+        raise ValueError(f"{run}: its setup has not finished")
+    plan = json.loads((run / PLAN).read_text())
+    starting, metadata = read_particle_table(setup_folder / PARTICLES)
+    problems: list[str] = []
+    load, _ = _particle_loader(plan["particles"], run.parent, starting, metadata, problems)
+    if load is None:
+        raise FileNotFoundError(f"{run}: " + "; ".join(problems))
+    return load, dict(starting), dict(metadata)
+
+
 def _starting_average(load: Callable[[int], np.ndarray], starting: Mapping[str, np.ndarray],
                       mask_path: Path, *, workers: int = 1) -> np.ndarray:
     tags = starting["particle_id"].astype(int)
