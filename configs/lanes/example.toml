@@ -344,6 +344,7 @@ box_size_px = 48          # EDIT: about 2 x the particle diameter in tomogram pi
 # last_lowpass_nyquist = 1.1
 # global_rounds = 2
 # cone_steps = 3
+# angular_step_deg = [18, 8, 7]  # each round's step by hand, in place of the atan step
 #
 # To run part of an earlier run again, with other settings if wanted: a copy of
 # this file with the run and its classes here, submitted with --from-stage mra.

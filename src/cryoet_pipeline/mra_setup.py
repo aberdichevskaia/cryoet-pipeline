@@ -215,7 +215,8 @@ class Round:
     low: int
     """The low-pass, in Fourier pixels of the box."""
     step: float
-    """atan(resolution / diameter) in deg, to 0.1 deg."""
+    """The round's angular step in deg: atan(resolution / diameter) to 0.1 deg, or the
+    step `angular_steps` gave it."""
     cone_range: float
     """The cone's and the in-plane range's full opening in deg; 360 in a global round."""
     sampling: float
@@ -296,6 +297,29 @@ def _per_round(name: str, value: int | Sequence[int] | None, default: int, count
     return values
 
 
+def _angular_steps(value: Sequence[float] | None, count: int, schedule: str,
+                   global_step: float | None) -> list[float] | None:
+    """`angular_steps` for each of `count` rounds, or None to take each round's atan step."""
+
+    if value is None:
+        return None
+    steps = [float(one) for one in value]
+    if schedule != "coarse_to_fine":
+        raise ValueError("angular_steps is for 'coarse_to_fine'; the 'fixed' schedule "
+                         "searches in Dynamo's 5 deg steps")
+    if global_step is not None:
+        raise ValueError("angular_steps sets the global rounds' step too; leave out "
+                         "global_step")
+    if len(steps) == 1:
+        steps = steps * count
+    if len(steps) != count:
+        raise ValueError(f"angular_steps is one step or one per round ({count} rounds); got "
+                         f"{len(steps)}: {steps}")
+    if not all(0 < one <= 180 for one in steps):
+        raise ValueError(f"angular_steps must be above 0 and at most 180 deg; got {steps}")
+    return steps
+
+
 def schedule_shape(
     schedule: str,
     rounds: int | None = None,
@@ -346,6 +370,7 @@ def search_rounds(
     rounds: int | None = None,
     iterations: int | Sequence[int] | None = None,
     refine_levels: int | Sequence[int] | None = None,
+    angular_steps: Sequence[float] | None = None,
 ) -> list[Round]:
     """Every round's search, as dynamo_mra_setup.m set it up (see its header).
 
@@ -363,9 +388,16 @@ def search_rounds(
     low-pass to the last in `rounds` rounds instead of 5; each round runs its
     `iterations`; each iteration refines its angular grid `refine_levels` times, a
     global round from `global_step` at least as often as it takes to reach its step.
+
+    `angular_steps` (deg, one for every round or one per round; not dynamo_mra_setup.m's)
+    replaces each round's atan step: a global round searches every orientation on it and
+    a cone is `cone_steps` of it wide, and each refines `refine_levels` times, no more.
+    It replaces `global_step` too, so the two are refused together, and the 'fixed'
+    schedule's 5 deg, which is Dynamo's.
     """
 
     count, per_round, levels = schedule_shape(schedule, rounds, iterations, refine_levels)
+    given_steps = _angular_steps(angular_steps, count, schedule, global_step)
     size = box * pixel_size
     if schedule == "fixed":
         lows, steps = [16], [5.0]
@@ -378,6 +410,8 @@ def search_rounds(
                     for value in _linspace(size / first_lowpass, size / last_lowpass, count)]
         steps = [_matlab_round(10 * math.degrees(math.atan(size / low / diameter))) / 10
                  for low in lows]
+        if given_steps is not None:
+            steps = given_steps
     if len(cone_steps) not in (1, count):
         raise ValueError(f"cone_steps must be one number of steps or one per round ({count} "
                          f"rounds), got {list(cone_steps)}")
@@ -699,6 +733,7 @@ def make_plan(
     rounds: int | None = None,
     iterations: int | Sequence[int] | None = None,
     refine_levels: int | Sequence[int] | None = None,
+    angular_steps: Sequence[float] | None = None,
     subset: int = SUBSET,
     symmetry_expansion: SymmetryExpansion | None = None,
     workers: int = 1,
@@ -728,6 +763,9 @@ def make_plan(
     their records and by the plan's iterations, never what the setup makes. So they are
     no variables either, and a run asked for again with more iterations in its last round
     carries on from where it stopped (setup.derived.rounds names them all).
+    `angular_steps` (not Dynamo's, `search_rounds`) gives each round's angular step in
+    place of its atan step; like `global_step` it is one of the variables, and only when
+    given, so that the runs asked for before it keep their fingerprints.
 
     `symmetry_expansion` (not Dynamo's, docs/symmetry_expansion.md) reads every particle
     n times, turned about the reference's n-fold axis (`RegistryParticles.expanded`), and
@@ -754,6 +792,7 @@ def make_plan(
         raise ValueError(f"global_step must be above 0 and at most 180 deg, got {global_step}")
     if global_full_box and not global_rounds:
         raise ValueError("global_full_box changes only global rounds; give global_rounds too")
+    _angular_steps(angular_steps, round_count, schedule, global_step)
     if antialias and (not global_rounds or global_full_box):
         raise ValueError("antialias changes only global rounds searched at a smaller box; give "
                          "global_rounds, without global_full_box")
@@ -826,7 +865,7 @@ def make_plan(
         last_lowpass=last_lowpass, diameter=diameter, lowpass_steps=lowpass_steps,
         global_rounds=global_rounds, global_step=global_step, global_full_box=global_full_box,
         cone_steps=cone_steps, antialias=antialias, rounds=rounds, iterations=iterations,
-        refine_levels=refine_levels,
+        refine_levels=refine_levels, angular_steps=angular_steps,
     )
     if symmetry_expansion is not None:
         problems = symmetry_expansion.reach_problems(searches)
@@ -907,6 +946,8 @@ def make_plan(
                        for r in searches],
         },
     }
+    if angular_steps is not None:
+        setup["variables"]["angular_step_deg"] = [round_.step for round_ in searches]
     if symmetry_expansion is not None:
         setup["variables"]["symmetry_expansion"] = symmetry_expansion.record()
         setup["derived"]["particles_before_expansion"] = expanded_from

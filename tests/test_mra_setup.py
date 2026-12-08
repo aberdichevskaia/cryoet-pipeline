@@ -165,7 +165,39 @@ def test_rounds_iterations_and_refine_levels_shape_the_schedule() -> None:
     assert [(r.iterations, r.low, r.refine) for r in fixed] == [(8, 16, 0)]
 
 
+def test_angular_steps_replace_the_atan_step_and_refine_from_it() -> None:
+    # A colleague's de novo search, 8 December 2026, on RyR1 at bin8: 360 deg in 18 deg
+    # steps then 9, cones of 16 and 14 deg in 8 and 7 deg steps then 4 and 3.5.
+    rounds = search_rounds(52, 13.44, schedule="coarse_to_fine", first_lowpass=50,
+                           last_lowpass=30, diameter=340, global_rounds=1, rounds=3,
+                           refine_levels=1, cone_steps=[2], angular_steps=[18, 8, 7])
+    assert [(r.low, r.step, r.sampling, r.cone_range, r.refine, r.is_global)
+            for r in rounds] == [(14, 18.0, 18.0, 360.0, 1, True),
+                                 (17, 8.0, 8.0, 16.0, 1, False),
+                                 (23, 7.0, 7.0, 14.0, 1, False)]
+    assert rounds[0].describe(1, 52, 13.44).endswith(
+        "360 deg in 18.0 deg steps refined 1 times by 2 to 9.0 deg, particles at 32 px of 52")
+    assert rounds[2].describe(3, 52, 13.44).endswith(
+        "cone and in-plane 14.0 deg in 7.0 deg steps refined 1 times by 2 to 3.5 deg")
+    # Without them, the global round's 18 deg grid is refined down to its atan step.
+    atan = search_rounds(52, 13.44, schedule="coarse_to_fine", first_lowpass=50,
+                         last_lowpass=30, diameter=340, global_rounds=1, rounds=3,
+                         refine_levels=1, cone_steps=[2], global_step=18)
+    assert [(r.step, r.refine) for r in atan] == [(8.4, 2), (6.9, 1), (5.1, 1)]
+    # One number holds for every round, and only the steps change.
+    usual = search_rounds(*CZII, schedule="coarse_to_fine", global_rounds=2)
+    five = search_rounds(*CZII, schedule="coarse_to_fine", global_rounds=2, angular_steps=[5])
+    assert {r.step for r in five} == {r.sampling for r in five} == {5.0}
+    assert [(r.low, r.dim, r.refine) for r in five] == [(r.low, r.dim, r.refine) for r in usual]
+    assert [r.cone_range for r in five] == [360.0, 360.0, 15.0, 15.0, 15.0]
+
+
 @pytest.mark.parametrize("shape, refusal", [
+    ({"schedule": "coarse_to_fine", "angular_steps": [5, 4]}, r"one per round \(5 rounds\)"),
+    ({"schedule": "coarse_to_fine", "angular_steps": [0]}, "above 0 and at most 180"),
+    ({"schedule": "coarse_to_fine", "global_rounds": 1, "global_step": 18,
+      "angular_steps": [9]}, "leave out global_step"),
+    ({"schedule": "fixed", "angular_steps": [3]}, "Dynamo's 5 deg steps"),
     ({"schedule": "fixed", "rounds": 2}, "one band in one round, not 2"),
     ({"schedule": "coarse_to_fine", "rounds": 1}, "at least 2 rounds"),
     ({"schedule": "coarse_to_fine", "rounds": 0}, "whole number above 0"),
@@ -358,6 +390,22 @@ def test_the_schedules_shape_reaches_only_the_search(tmp_path: Path) -> None:
         _plan(export, rounds=3, global_rounds=4)
     with pytest.raises(ValueError, match="one band in one round"):
         _plan(export, schedule="fixed", rounds=2)
+
+
+def test_angular_steps_are_a_variable_only_when_given(tmp_path: Path) -> None:
+    export = _export(tmp_path)
+    usual = _plan(export, global_rounds=1)
+    assert "angular_step_deg" not in usual.setup["variables"]
+    stepped = _plan(export, global_rounds=1, angular_steps=[20, 9, 8, 7, 6], refine_levels=1)
+    assert stepped.setup["variables"] == {**usual.setup["variables"],
+                                          "angular_step_deg": [20.0, 9.0, 8.0, 7.0, 6.0]}
+    assert [(s.cone_sampling, s.refine) for s in stepped.settings] == [
+        (20.0, 1), (9.0, 1), (8.0, 1), (7.0, 1), (6.0, 1)]
+    for channel, reference in usual.references.items():
+        np.testing.assert_array_equal(stepped.references[channel], reference)
+    # Refused before the particles are read.
+    with pytest.raises(ValueError, match="leave out global_step"):
+        _plan(export, global_rounds=1, global_step=30, angular_steps=[9])
 
 
 def test_the_shift_limit_reaches_every_round_and_only_the_search(tmp_path: Path) -> None:

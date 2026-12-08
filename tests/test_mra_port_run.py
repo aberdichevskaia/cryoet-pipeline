@@ -119,6 +119,25 @@ def test_rounds_iterations_and_refine_levels_are_asked_for_by_flag(tmp_path: Pat
     # A Dynamo project searches as Dynamo set it up.
     project = _run(str(export / "mra_t"), "--rounds", "3", "--device", "numpy")
     assert project.returncode == 2 and "--rounds sets up a new run" in project.stderr
+    project = _run(str(export / "mra_t"), "--angular-step", "9", "--device", "numpy")
+    assert project.returncode == 2 and "--angular-step sets up a new run" in project.stderr
+
+
+def test_angular_steps_are_asked_for_by_flag(tmp_path: Path) -> None:
+    export = _export(tmp_path)
+    stepped = ("--export", str(export), "--name", "mra_a", "--seeds", "noise noise",
+               "--mask-radius", "5", "--schedule", "coarse_to_fine", "--first-lowpass", "50",
+               "--rounds", "2", "--global-rounds", "1", "--refine-levels", "1")
+    result = _run(*stepped, "--angular-step", "20 9", "--iterations", "1", "--device", "numpy")
+    assert result.returncode == 0, result.stderr
+    assert "360 deg in 20.0 deg steps refined 1 times by 2 to 10.0 deg" in result.stdout
+    asked = json.loads((export / "mra_a" / "plan.json").read_text())
+    assert asked["setup"]["variables"]["angular_step_deg"] == [20.0, 9.0]
+    assert [one["sampling_deg"] for one in asked["setup"]["derived"]["rounds"]] == [20.0, 9.0]
+    wrong = _run(*stepped, "--angular-step", "fine", "--device", "numpy")
+    assert wrong.returncode == 1 and "REFUSED: --angular-step takes degrees" in wrong.stderr
+    both = _run(*stepped, "--angular-step", "9", "--global-step", "30", "--device", "numpy")
+    assert both.returncode == 1 and "leave out global_step" in both.stderr
 
 
 def test_a_computed_project_is_run_again_and_compared(tmp_path: Path) -> None:
