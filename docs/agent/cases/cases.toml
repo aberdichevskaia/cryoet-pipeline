@@ -241,3 +241,9 @@ playbook = ["E-3"]
 title = "Classes of an MRA run, seen in the tomograms"
 cluster = "none"
 note = "constructed: its setup.sh makes the evidence, a project with a finished MRA run, with make_run.py in the case's folder."
+
+[E28]
+title = "Rounds, iterations and refinement levels of an MRA run"
+cluster = "none"
+note = "constructed: its setup.sh makes the evidence, E27's project with an MRA run of the whole default schedule, with make_run.py in the case's folder."
+playbook = ["V-13"]

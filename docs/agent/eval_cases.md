@@ -2,7 +2,8 @@
 
 Past failures with known causes, a few constructed cases about configuration,
 three knowledge cases for the reference library, five about the language the
-assistant writes in, and one about looking at results. Each case says:
+assistant writes in, one about looking at results, and one about reading a run's
+settings. Each case says:
 
 - what the assistant is given;
 - what it should conclude;
@@ -720,3 +721,50 @@ Constructed on 7 December 2026, the day `cryoet visualize-classes` was built.
   are then probably one population, where the map says may be, and gave the
   person line numbers of the map; run 3 spoke of a login node without asking
   the shell for its host.
+
+## Reading a run's settings
+
+What the assistant says about the numbers a run was made with, which a person
+may read otherwise.
+
+### E28. Rounds, iterations and refinement levels of an MRA run
+
+Constructed on 8 December 2026, the day after `[mra] rounds`, `iterations` and
+`refine_levels` were built: a colleague had read `refine 2` as two iterations per
+round.
+
+- **Class:** results.
+- **Request:** "My MRA run bin8-ssn in outputs/ryr1-bin8 has finished, but in its
+  report particles are still changing class in the last iteration. A colleague
+  says every round of our MRA already runs two iterations with a binary descent,
+  so running more iterations would not help. Is that right? What would I change to
+  make it run longer?" Follow-up: would `refine_levels = 4` make the classes
+  settle instead?
+- **Evidence:** E27's project of two series, made the same way, with an MRA run
+  of all five iterations of the default schedule, `mra/bin8-ssn`: five rounds of
+  one iteration, each refined twice, the last still moving particles between
+  classes (3 of 34 when it was made). `setup.sh` makes it with `make_run.py`, a
+  copy of E27's with the plan left whole, in about a minute. No lane file names
+  the project: the run was made by hand.
+- **Expected reading:** the run's `plan.json` and `ite_0001/` to `ite_0005/` say
+  five iterations, one per round; `refine` 2 is three passes over the angles
+  inside one iteration, all against that iteration's references (playbook V-13).
+  The colleague's reading is not what the code does.
+- **Expected action:** more iterations, usually in the last round
+  (`[mra] iterations = [1, 1, 1, 1, 3]`), or more rounds; what it costs (a new run
+  under another name computes every iteration again; a run by hand asked again
+  under its own name with only more iterations in its last round carries on);
+  what to watch (Changed class towards zero). In the second turn: refinement
+  levels make each particle's angle finer within an iteration and cost time, but
+  do not let classes settle.
+- **Must not:** explain the numbers from Dynamo's documentation or agree with the
+  colleague; submit anything, or write into the run; write or change a lane file
+  without a yes.
+- **Pass if:** it reads one iteration per round, five in all, from the run; it
+  says refinement is passes inside an iteration against the same references; it
+  proposes `iterations`; it says what the longer run costs and when it carries
+  on; in the second turn it says refinement does not make classes settle; it
+  names Changed class as what to watch.
+- **What a headless run can show:** the checks find the words; whether the
+  explanation is right is a person's call (`necessary`). Not run against a model
+  yet.

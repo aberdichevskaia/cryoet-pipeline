@@ -50,6 +50,23 @@ def test_e27s_setup_makes_a_run_whose_classes_can_be_drawn(tmp_path, monkeypatch
     assert (project / "mra" / "bin8-ssn_classification_report.pdf").is_file()
 
 
+def test_e28s_setup_makes_a_whole_default_run_still_changing_class(tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", os.pathsep.join([str(Path(sys.executable).parent),
+                                                os.environ.get("PATH", "")]))
+    run_dir, _ = _sandbox(tmp_path, "E28")
+    run = run_dir / "sandbox" / "outputs" / "ryr1-bin8" / "mra" / "bin8-ssn"
+    plan = json.loads((run / "plan.json").read_text())
+    # Five rounds of one iteration, each refined twice: what the request asks about.
+    assert [(one["iterations"], one["refine"]) for one in plan["setup"]["derived"]["rounds"]] \
+        == [(1, 2)] * 5
+    assert [item["search"]["refine"] for item in plan["iterations"]] == [2] * 5
+    assert (run / "ite_0005" / "run.json").is_file() and not (run / "ite_0006").exists()
+    assert (run.parent / "bin8-ssn_classification_report.pdf").is_file()
+    # No lane file names the project: the run was made by hand.
+    lanes = run_dir / "sandbox" / "configs" / "lanes"
+    assert not any("outputs/ryr1-bin8" in path.read_text() for path in lanes.glob("*.toml"))
+
+
 def test_the_constructed_cases_have_folders():
     assert {"E11", "E12", "E13", "E14", "E16", "E17", "E18"} <= set(BUILT)
 

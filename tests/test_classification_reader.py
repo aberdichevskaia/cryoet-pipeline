@@ -104,6 +104,9 @@ def test_the_report_draws_every_page_of_a_run(
     assert rows[("References", "particles swap between channels")] == "yes"
     assert rows[("Masks", "alignment")].startswith("sphere 5 px with a 2 px edge: ")
     assert rows[("Search", "iteration 1")].startswith("band 80–53 Å (px 2–3) · cone 31.2°")
+    # Refinement levels are passes inside one iteration, which the row says.
+    assert "refine 2×2 (3 passes over the angles per iteration)" in rows[("Search",
+                                                                          "iteration 1")]
     assert rows[("Data", "pixel size")] == "10.000 Å, from the run's particle table"
 
 

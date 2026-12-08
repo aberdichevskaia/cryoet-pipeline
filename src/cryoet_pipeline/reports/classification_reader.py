@@ -474,7 +474,8 @@ def _search_line(search: Mapping[str, Any], box: int, spacing: float | None) -> 
             if spacing and box else f"band {pixels}")
     line = (f"{band} · cone {search['cone_aperture']:g}°, step {search['cone_sampling']:g}° · "
             f"in-plane {search['inplane_range']:g}°, step {search['inplane_sampling']:g}° · "
-            f"refine {search['refine']}×{search['refine_factor']:g} · shifts up to "
+            f"refine {search['refine']}×{search['refine_factor']:g} "
+            f"({int(search['refine']) + 1} passes over the angles per iteration) · shifts up to "
             f"{search['shift_limit']:g} px, {_area_mode(search['area_search_modus'])}")
     if search.get("dim"):
         line += f" · searched at {search['dim']} px"
