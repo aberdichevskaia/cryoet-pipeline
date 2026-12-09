@@ -62,9 +62,23 @@ like, in loops, pipes and substitutions too), nothing is written but to
 home folder (~/.ssh, ~/.netrc, the clients' logins), a key file, a variable
 named like a token, or a search through the home folder or above it. It also
 answers "allow" for a Read, Grep or Glob of any such path, so the data folders,
-the outputs and the library read without asking. A line it cannot read, or
-reads differently from a shell, is left to the rules, which ask. Codex needs
-none of this: its read-only sandbox already runs every command without asking.
+the outputs and the library read without asking. awk counts when its program
+runs nothing and writes no file (no system(), no pipe, no print > file), and
+Python given its code with -c or in a quoted here-document (`python3 - <<'EOF'`)
+when that code imports only modules that compute and read (json, re, glob, csv,
+os and sys with their reading names only...), opens files only to read and
+calls nothing that runs code; python_code_reads() reads the code to tell. A line
+it cannot read, or reads differently from a shell, is left to the rules, which
+ask. Codex needs none of this: its read-only sandbox already runs every command
+without asking.
+
+It also answers "allow" for the dry run of submit_lanes.py, submit_recipe.py or
+export_relion.py in any such line (settings.json allows one alone), and for the
+run itself, with --reason, when the person wrote in the chat after its dry run
+and the run is the one the dry run showed. The assistant asks for that yes in
+words, with the reason the journal will keep; a second question with the
+command line, after the person has answered, frightened biologists more than it
+protected them. The scripts still run only what their last dry run showed.
 
 Like the permission rules, this is a second layer and not a sandbox: a command
 that hides the call (a Python one-liner that runs sbatch, say) gets past it.
@@ -77,14 +91,17 @@ Written for the python3 of a login node, which may be old: standard library only
 nothing newer than Python 3.6.
 """
 
+import ast
 import fnmatch
 import glob
+import importlib
 import itertools
 import json
 import os
 import re
 import shlex
 import sys
+import types
 
 SLURM_JOBS = {"sbatch", "srun", "salloc"}
 # Words that run the command after them: the word after one of these is a
@@ -203,36 +220,55 @@ def without_heredocs(command):
     input of a command, not commands: a patch given to apply_patch, say. Only a
     `<<` outside quotes starts one, and only one that ends on its own line is
     taken out; a line that does not end it is left whole."""
-    pending, kept = [], []
-    quote = None
-    i = 0
+    spans = heredoc_spans(command)
+    if not spans:
+        return command
+    kept, at = [], 0
+    for _, start, end in spans:
+        kept.append(command[at:start])
+        at = end
+    kept.append(command[at:])
+    return "".join(kept)
+
+
+def heredoc_spans(command):
+    """Each here-document a command line starts outside quotes: the match of its
+    `<<`, where its lines start and where the line after its delimiter's starts.
+    None when one never ends, or a `<<` starts none. `<<<` gives a word, not
+    lines: `cat <<< x` followed by `sbatch job` on the next line runs both."""
+    spans, pending, quote, i = [], [], None, 0
     while i < len(command):
         char = command[i]
         if quote == "'":
             quote = None if char == "'" else quote
         elif char == "\\":
-            kept.append(command[i:i + 2])
             i += 2
             continue
         elif char in "'\"" and quote in (None, char):
             quote = None if quote else char
-        elif quote is None and command.startswith("<<", i) and not command.startswith("<<<", i):
+        elif quote is None and command.startswith("<<<", i):
+            i += 3
+            continue
+        elif quote is None and command.startswith("<<", i):
             match = _HEREDOC.match(command, i)
-            if match:
-                delimiter = next(one for one in match.groups()[1:] if one is not None)
-                pending.append((delimiter, bool(match.group(1))))
+            if match is None:
+                return None
+            pending.append(match)
+            i = match.end()
+            continue
         elif quote is None and char == "\n" and pending:
             end = i + 1
-            for delimiter, tabs in pending:
-                end = heredoc_end(command, end, delimiter, tabs)
+            for match in pending:
+                delimiter = next(one for one in match.groups()[1:] if one is not None)
+                start = end
+                end = heredoc_end(command, start, delimiter, bool(match.group(1)))
                 if end is None:
-                    return command
-            kept.append("\n")
+                    return None
+                spans.append((match, start, end))
             pending, i = [], end
             continue
-        kept.append(char)
         i += 1
-    return "".join(kept)
+    return None if pending else spans
 
 
 def heredoc_end(command, start, delimiter, tabs):
@@ -845,7 +881,7 @@ def library_message(what):
 
 # Commands that read and write nothing, whatever their arguments, but for the
 # few that command_reads() checks further. READERS are those the library allows.
-# Not here: awk (system(), print > file), tee, tree (-o), xxd (-r), env and set
+# Not here: awk, which awk_reads() checks, tee, tree (-o), xxd (-r), env and set
 # (they print every variable), sleep and watch (they wait).
 READ_COMMANDS = READERS | {
     "sort", "uniq", "comm", "paste", "join", "fold", "rev", "od", "hexdump", "strings",
@@ -887,24 +923,35 @@ ALLOW = {
     "hookSpecificOutput": {
         "hookEventName": "PreToolUse",
         "permissionDecision": "allow",
-        "permissionDecisionReason": "only reads (assistant/guard.py)",
+        "permissionDecisionReason": "only reads, or runs what the person answered "
+                                    "(assistant/guard.py)",
     }
 }
 
 
-def reads_only(command, cwd, depth=0, own=()):
+def reads_only(command, cwd, depth=0, own=(), stdin_code=None, answered=None):
     """Whether every command of a line only reads, writes nothing but to
-    /dev/null, and names no secret place (private_word). Anything this cannot
-    read the way a shell does counts as not only reading: here-documents,
+    /dev/null, and names no secret place (private_word); or is a dry run of the
+    scripts that submit, which settings.json allows on its own, or the run
+    whose dry run the person answered (`answered`, from answered_dry_runs()).
+    Anything this cannot read the way a shell does counts as not only reading:
     arithmetic, `case`, functions, a command named by a path, a `cd` to where it
-    cannot tell. `own` are folders read freely although they are secret places:
-    the session's own saved tool output."""
+    cannot tell, a here-document but the code of one Python. `own` are folders
+    read freely although they are secret places: the session's own saved tool
+    output. `stdin_code` is that Python's code, which STDIN_PYTHON stands for."""
     if depth > 3 or not command.strip():
         return False
     if _SECRET_VARIABLE.search(command) or _INDIRECT.search(command):
         return False
-    if re.search(r"<<(?!<)", command):
+    spans = heredoc_spans(command)
+    if spans is None:
         return False
+    if spans:
+        split = python_heredoc(command, spans)
+        if split is None or stdin_code is not None:
+            return False
+        line, code = split
+        return reads_only(line, cwd, depth + 1, own, code, answered)
     split = substitutions(command)
     if split is None:
         return False
@@ -980,7 +1027,7 @@ def reads_only(command, cwd, depth=0, own=()):
         while end < len(words) and words[end] not in SEPARATORS and words[end] not in ("(", ")"):
             end += 1
         rest = arguments(words[i + 1:end])
-        if not command_reads(word, rest, here, depth, own):
+        if not command_reads(word, rest, here, depth, own, stdin_code, answered):
             return False
         if word == "cd":
             if private(rest[0], here):
@@ -1005,15 +1052,19 @@ def arguments(words):
     return kept
 
 
-def command_reads(name, rest, here, depth, own):
+def command_reads(name, rest, here, depth, own, stdin_code=None, answered=None):
     """Whether a command with these arguments only reads."""
     if "/" in name or name == SUBSTITUTED:
         return False
+    if name == STDIN_PYTHON:
+        return stdin_code is not None and python_code_reads(stdin_code, here, own)
     if PYTHON_NAME.match(name):
-        return python_reads(rest, here)
+        return python_reads(rest, here, own, answered)
     if name in SHELLS:
         script = shell_script(rest)
         return script is not None and reads_only(script, here, depth + 1, own)
+    if name in AWKS:
+        return awk_reads(rest, here, own)
     if name not in READ_COMMANDS:
         return False
     singles = [one for one in rest if one.startswith("-") and not one.startswith("--")]
@@ -1119,23 +1170,325 @@ def sed_reads(rest):
     )
 
 
-def python_reads(rest, here):
-    """Python running one of this repository's scripts that only read, any of
-    its scripts with --help alone, or json.tool printing one file."""
+def python_reads(rest, here, own=(), answered=None):
+    """Python running code given with -c that only reads (python_code_reads),
+    one of this repository's scripts that only read, any of its scripts with
+    --help alone, json.tool printing one file, a dry run of a script that
+    submits, or its run with --reason after the person answered its dry run."""
     words = list(rest)
     while words and words[0] in QUIET_FLAGS:
         words.pop(0)
     if words[:2] == ["-m", "json.tool"]:
         return len([one for one in words[2:] if not one.startswith("-")]) <= 1
+    if words[:1] == ["-c"]:
+        # In double quotes the shell would put a variable's value into the code.
+        return (
+            len(words) > 1
+            and not any(char in words[1] for char in "$`")
+            and SUBSTITUTED not in words[1]
+            and python_code_reads(words[1], here, own)
+        )
     if not words or words[0].startswith("-"):
         return False
     script = resolve(words[0], here)
     if os.path.dirname(script) != os.path.join(REPOSITORY, "scripts"):
         return False
-    after = words[1:]
-    if os.path.basename(script) in READ_SCRIPTS:
+    after, name = words[1:], os.path.basename(script)
+    if name in READ_SCRIPTS:
         return not any(one.startswith("--e") for one in after)
+    if name in SUBMITTERS:
+        if DRY_RUN in after or after in (["--help"], ["-h"]):
+            return True
+        if name == "submit_recipe.py" and after == ["--list"]:
+            return True
+        has_reason = any(one == "--reason" or one.startswith("--reason=") for one in after)
+        return has_reason and (answered or {}).get(name) == run_key(after)
     return after in (["--help"], ["-h"])
+
+
+# The word python_heredoc() puts where a Python reads its code from a
+# here-document, so that reads_only() checks that code where the Python runs.
+STDIN_PYTHON = "__python_reads_its_here_document__"
+# Its words after `-` are sys.argv, plain words only: `python3 -I - a.json <<'EOF'`.
+_PYTHON_STDIN = re.compile(
+    r"(?:^|(?<=[\s;&|(]))python(?:\d+(?:\.\d+)?)?(?:[ \t]+-[IuBEsSOqbP]+)*"
+    r"(?:[ \t]+-(?P<argv>(?:[ \t]+[^\s;&|<>()'\"`$\\]+)*))?[ \t]*$"
+)
+
+
+def python_heredoc(command, spans):
+    """A command line whose one here-document is the code of `python3 -` (or
+    `python3` alone): the line with that Python replaced by STDIN_PYTHON, its
+    words after `-` kept, and its lines left out; and the code. None for any other here-document, and for one
+    whose delimiter is not quoted and whose lines have $, ` or \\, which the
+    shell would change."""
+    if len(spans) != 1:
+        return None
+    match, start, end = spans[0]
+    quoted = match.group(4) is None or command[match.start(4) - 1] == "\\"
+    lines = command[start:end]
+    if lines.endswith("\n"):
+        lines = lines[:-1]
+    last = lines.rfind("\n")
+    code = lines[:last] if last != -1 else ""
+    if match.group(1):
+        code = "\n".join(line.lstrip("\t") for line in code.split("\n"))
+    if not quoted and any(char in code for char in "$`\\"):
+        return None
+    head = command[:match.start()]
+    python = _PYTHON_STDIN.search(head)
+    if python is None:
+        return None
+    argv = python.group("argv") or ""
+    line = (head[:python.start()] + STDIN_PYTHON + argv + " " + command[match.end():start]
+            + command[end:])
+    return line, code
+
+
+# Modules that inline Python may import: they compute, parse and read, and
+# write or run nothing but through open(), which is checked. os and sys only
+# with the names below. Not here: pathlib (write_text), shutil, subprocess,
+# io, numpy (np.load runs pickles), string and operator (they reach attributes
+# by name), time (sleep).
+PYTHON_MODULES = {
+    "json", "re", "math", "glob", "fnmatch", "collections", "statistics", "csv",
+    "itertools", "functools", "datetime", "tomllib", "tomli", "textwrap", "pprint",
+    "decimal", "fractions", "difflib", "heapq", "bisect", "copy", "os", "os.path",
+    "posixpath", "sys",
+}
+PYTHON_LIMITED = {
+    "os": {
+        "path", "listdir", "scandir", "walk", "getcwd", "stat", "lstat", "sep", "linesep",
+        "curdir", "pardir", "extsep", "fspath", "cpu_count",
+    },
+    "sys": {
+        "argv", "stdin", "stdout", "stderr", "exit", "version", "version_info", "maxsize",
+        "platform", "byteorder", "float_info",
+    },
+}
+# Built-ins that run code, reach any attribute by name or wait. An attribute
+# never counts by these names (re.compile), but os.path.expandvars, which reads
+# the environment.
+PYTHON_UNSAFE = {
+    "exec", "eval", "compile", "getattr", "setattr", "delattr", "globals", "locals", "vars",
+    "input", "breakpoint", "help", "expandvars",
+}
+# Attributes that reach a function's globals or a frame's: from there any module.
+_PYTHON_HIDDEN = re.compile(r"^(_|gi_|f_|tb_|cr_|ag_|co_|func_)")
+_MISSING = object()
+
+
+def python_string(node):
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if sys.version_info < (3, 8) and isinstance(node, ast.Str):
+        return node.s
+    return None
+
+
+def python_module(name):
+    """The module, if inline Python may import it."""
+    if name not in PYTHON_MODULES:
+        return None
+    try:
+        module = importlib.import_module(name)
+    except ImportError:
+        return None
+    return module if module.__name__ in PYTHON_MODULES else None
+
+
+def python_attribute(module, name):
+    """A module's attribute as inline Python may reach it: no hidden one, only
+    the names PYTHON_LIMITED lists of os and sys, and a module only if it may
+    be imported (glob.os is os, and as limited)."""
+    if _PYTHON_HIDDEN.match(name):
+        return _MISSING
+    if name not in PYTHON_LIMITED.get(module.__name__, {name}):
+        return _MISSING
+    value = getattr(module, name, _MISSING)
+    if isinstance(value, types.ModuleType) and value.__name__ not in PYTHON_MODULES:
+        return _MISSING
+    return value
+
+
+def python_code_reads(code, here, own=()):
+    """Whether Python code only reads: it imports nothing but PYTHON_MODULES,
+    uses a module only to reach its attributes (python_attribute), opens files
+    only to read, calls nothing that runs code or reaches attributes by name,
+    and names no secret place in its strings (private_word). Code it cannot
+    parse does not count. This reads names, as the rest of the guard does: it
+    tells code that only reads from code that writes or runs something, and
+    does not stop code written to hide a path from it."""
+    try:
+        tree = ast.parse(code)
+    except (SyntaxError, ValueError):
+        return False
+    homes = home_folders()
+    parents, modules = {}, {}
+    for node in ast.walk(tree):
+        for child in ast.iter_child_nodes(node):
+            parents[child] = node
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                module = python_module(alias.name)
+                bound = alias.asname or alias.name.split(".")[0]
+                if module is None or python_module(alias.name.split(".")[0]) is None:
+                    return False
+                modules[bound] = module if alias.asname else python_module(bound)
+        elif isinstance(node, ast.ImportFrom):
+            module = python_module(node.module or "") if not node.level else None
+            if module is None:
+                return False
+            for alias in node.names:
+                value = _MISSING if alias.name == "*" else python_attribute(module, alias.name)
+                if value is _MISSING:
+                    return False
+                if isinstance(value, types.ModuleType):
+                    modules[alias.asname or alias.name] = value
+        elif isinstance(node, ast.Attribute):
+            if _PYTHON_HIDDEN.match(node.attr) or node.attr == "expandvars":
+                return False
+        elif isinstance(node, ast.Name):
+            if node.id.startswith("__") or node.id in PYTHON_UNSAFE:
+                return False
+        else:
+            text = python_string(node)
+            if text is not None:
+                if "__" in text:
+                    return False
+                named = text.strip("/ ") or python_path_argument(node, parents)
+                if named and private_word(text, here, homes, own):
+                    return False
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Name):
+            continue
+        if node.id in modules and not python_module_use(node, modules[node.id], parents):
+            return False
+        if node.id == "open" and not python_open_reads(node, parents):
+            return False
+    return True
+
+
+# str's methods, whose arguments are text, not paths: '/'.join(parts), x.split('/').
+STR_METHODS = {
+    "join", "split", "rsplit", "replace", "strip", "lstrip", "rstrip", "startswith",
+    "endswith", "partition", "rpartition", "count", "find", "rfind", "index", "rindex",
+}
+
+
+def python_path_argument(node, parents):
+    """Whether a string is given to a call, other than a method of str's: '/'
+    in os.walk('/') names the root folder, in a + '/' + b or '/'.join(x) it
+    does not."""
+    call = parents.get(node)
+    if not isinstance(call, ast.Call) or not any(one is node for one in call.args):
+        return False
+    return not (isinstance(call.func, ast.Attribute) and call.func.attr in STR_METHODS)
+
+
+def python_module_use(node, module, parents):
+    """Whether a module's name only reaches its attributes, to a value that is
+    not a module: `os.path.join`, never `x = os` or `glob.os.system`."""
+    child, parent = node, parents.get(node)
+    while isinstance(parent, ast.Attribute) and parent.value is child:
+        value = python_attribute(module, parent.attr)
+        if value is _MISSING:
+            return False
+        if not isinstance(value, types.ModuleType):
+            return True
+        module, child, parent = value, parent, parents.get(parent)
+    return False
+
+
+def python_open_reads(node, parents):
+    """Whether open() is called, to read: a mode with none of w, a, x, +; no
+    opener, no * or ** that could give either."""
+    call = parents.get(node)
+    if not isinstance(call, ast.Call) or call.func is not node:
+        return False
+    starred = getattr(ast, "Starred", ())
+    if any(isinstance(one, starred) for one in call.args) or len(call.args) > 2:
+        return False
+    mode = call.args[1] if len(call.args) > 1 else None
+    for keyword in call.keywords:
+        if keyword.arg is None or keyword.arg == "opener":
+            return False
+        if keyword.arg == "mode":
+            mode = keyword.value
+    if mode is None:
+        return True
+    text = python_string(mode)
+    return text is not None and all(char in "rbtU" for char in text)
+
+
+AWKS = {"awk", "gawk", "mawk", "nawk"}
+# What in an awk program runs a command or writes: system(), a pipe to or from
+# a command, print or printf into a file; and what reads the environment or
+# loads code (gawk's @include, @load, indirect calls). The pipe and the file
+# count outside strings and regular expressions: /iterations|early_stop/ reads.
+_AWK_RUNS = re.compile(r"\bsystem\b|\bENVIRON\b|@")
+_AWK_WRITES = re.compile(r"\b(print|printf)\b[^;{}\n]*>")
+# After these a / starts a regular expression, where awk expects an operand;
+# after anything else (a name, a number, `)`) it divides.
+_AWK_OPERAND = set("(,{};!~&|=?:\n") | {""}
+
+
+def awk_reads(rest, here, own=()):
+    """awk printing what it reads: options -F and -v only, a program given on
+    the line that runs nothing, writes no file and names no secret place."""
+    i = 0
+    while i < len(rest):
+        one = rest[i]
+        if one == "--":
+            i += 1
+            break
+        if one in ("-F", "-v"):
+            i += 2
+            continue
+        if one.startswith(("-F", "-v")):
+            i += 1
+            continue
+        if one.startswith("-") and one != "-":
+            return False
+        break
+    if i >= len(rest):
+        return False
+    program = rest[i]
+    parts = awk_parts(program)
+    if parts is None or _AWK_RUNS.search(program):
+        return False
+    code, strings = parts
+    if "|" in code.replace("||", "") or _AWK_WRITES.search(code):
+        return False
+    homes = home_folders()
+    return not any(
+        private_word(text, here, homes, own) for text in strings if text.strip("/ ")
+    )
+
+
+def awk_parts(program):
+    """An awk program's code with its strings and regular expressions blanked
+    out, and its strings; None for one that does not close."""
+    code, strings, previous, i = [], [], "", 0
+    while i < len(program):
+        char = program[i]
+        if char == '"' or (char == "/" and previous in _AWK_OPERAND):
+            end = i + 1
+            while end < len(program) and program[end] != char:
+                end += 2 if program[end] == "\\" else 1
+            if end >= len(program):
+                return None
+            if char == '"':
+                strings.append(program[i + 1:end])
+            code.append(" ")
+            previous, i = "x", end + 1
+            continue
+        code.append(char)
+        if char == "\n" or not char.isspace():
+            previous = char
+        i += 1
+    return "".join(code), strings
 
 
 def home_folders():
@@ -1219,11 +1572,123 @@ def from_claude_code(call, environ):
     )
 
 
+_SUBMITTER_WORD = re.compile(r"\b(?:submit_lanes|submit_recipe|export_relion)\.py\b")
+
+
+def answered_dry_runs(call):
+    """The runs the person answered, by script: for each script that submits,
+    its run_key as its last dry run in this session showed it, if the person
+    wrote in the chat after it. The dry run ends with the assistant's question
+    in words; the person's answer, not a second question with the command,
+    lets that run go, and only that one. Whether the answer was a yes is the
+    assistant's reading, which goes into the journal with --reason. Read from
+    Claude Code's transcript, where the message that makes the call is not yet
+    when the guard runs: a dry run beside the run in one message is unseen, and
+    run_key is how a run that differs from what the person saw still asks."""
+    path = call.get("transcript_path")
+    if not isinstance(path, str):
+        return {}
+    shown, answered = {}, {}
+    try:
+        with open(path, encoding="utf-8") as handle:
+            for line in handle:
+                row = transcript_row(line)
+                if row is None:
+                    continue
+                kind, content = row
+                if kind == "typed":
+                    answered.update(shown)
+                    shown = {}
+                    continue
+                for block in content:
+                    if block.get("type") != "tool_use" or block.get("name") != "Bash":
+                        continue
+                    command = (block.get("input") or {}).get("command")
+                    for name, key in dry_runs_in(command):
+                        shown[name] = key
+                        answered.pop(name, None)
+    except (OSError, UnicodeDecodeError):
+        return {}
+    return answered
+
+
+def run_key(words):
+    """A run of a script that submits, as its dry run and its run share it: its
+    words without redirections, --dry-run and --reason."""
+    kept, skip = [], False
+    for one in arguments(words):
+        if skip:
+            skip = False
+        elif one == "--reason":
+            skip = True
+        elif one != DRY_RUN and not one.startswith("--reason="):
+            kept.append(one)
+    return tuple(kept)
+
+
+def transcript_row(line):
+    """A transcript line as ("typed", text) for what the person wrote in the
+    chat, ("assistant", content blocks) for the assistant's message, or None.
+    Tool results, notes the client adds (isMeta), the summary of a compacted
+    session, slash commands and an interruption are not the person's words."""
+    if '"user"' not in line and '"assistant"' not in line:
+        return None
+    try:
+        row = json.loads(line)
+    except ValueError:
+        return None
+    if not isinstance(row, dict) or row.get("isSidechain"):
+        return None
+    message = row.get("message")
+    if not isinstance(message, dict):
+        return None
+    content = message.get("content")
+    if row.get("type") == "assistant":
+        return ("assistant", [one for one in content if isinstance(one, dict)]) \
+            if isinstance(content, list) else None
+    if row.get("type") != "user" or row.get("isMeta") or row.get("isCompactSummary"):
+        return None
+    if isinstance(content, str):
+        texts = [content]
+    elif isinstance(content, list) and all(isinstance(one, dict) for one in content):
+        if any(one.get("type") == "tool_result" for one in content):
+            return None
+        texts = [one.get("text") or "" for one in content if one.get("type") == "text"]
+    else:
+        return None
+    words = " ".join(texts).strip()
+    if not words or words.startswith(("<command-", "<local-command-", "[Request interrupted")):
+        return None
+    return ("typed", words)
+
+
+def dry_runs_in(command):
+    """The dry runs of scripts that submit a command line runs, as (the
+    script's name, run_key of its words after it)."""
+    if not isinstance(command, str) or DRY_RUN not in command:
+        return []
+    found = []
+    for name, rest in commands_in(command) or []:
+        if not PYTHON_NAME.match(name):
+            continue
+        rest = arguments(rest)
+        at = next((k for k, one in enumerate(rest) if not one.startswith("-")), None)
+        if at is None:
+            continue
+        script = os.path.basename(rest[at])
+        if script in SUBMITTERS and DRY_RUN in rest[at + 1:]:
+            found.append((script, run_key(rest[at + 1:])))
+    return found
+
+
 def only_reads(call, tool, tool_input, cwd):
     own = own_folders(call)
     if tool == "Bash":
         command = tool_input.get("command") or ""
-        return isinstance(command, str) and reads_only(command, cwd, own=own)
+        if not isinstance(command, str):
+            return False
+        answered = answered_dry_runs(call) if _SUBMITTER_WORD.search(command) else {}
+        return reads_only(command, cwd, own=own, answered=answered)
     if tool in ("Read", "Grep", "Glob"):
         return file_reads(tool, tool_input, cwd, own)
     return False

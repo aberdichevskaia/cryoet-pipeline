@@ -112,7 +112,7 @@ launcher does not override administrator requirements.
 | [plugin/skills/relion-export](plugin/skills/relion-export/SKILL.md) | a class of an MRA run exported for RELION 5 with `export_relion.py`: dry run, shown with its notes, yes, export with `--reason`; then RELION's job on the export with `--submit`, dry run, yes, `--reason` |
 | [plugin/skills/install](plugin/skills/install/SKILL.md) | an installation checked with `show_setup.py`: what can run on this machine or cluster, room and quotas, versions, tools installed but not named (`--find`, and a proposed `pipeline_setup.sh`), the GPU, its driver and CUDA, and whether the clone needs a `git pull`; the rest installed step by step, building MotionCor3 included: the person runs each command, the assistant checks after it |
 | [settings.json](settings.json) | the client's permission rules, and the guard on shell commands |
-| [guard.py](guard.py) | that guard: it blocks `sbatch`, `srun` and `salloc`, batch scripts run directly, writes to a journal, RELION's programs and `mpirun`, `run_series.py --execute`, and a shell that would run what comes on its input, wherever they sit in a command line; and Codex's patches of files that settings.json's Edit rules deny |
+| [guard.py](guard.py) | that guard: it blocks `sbatch`, `srun` and `salloc`, batch scripts run directly, writes to a journal, RELION's programs and `mpirun`, `run_series.py --execute`, and a shell that would run what comes on its input, wherever they sit in a command line; and Codex's patches of files that settings.json's Edit rules deny. In Claude Code it lets through without a question what only reads, the scripts' dry runs, and a run you answered in the chat after its dry run |
 | [codex/](codex/) | the same for Codex: [config.toml](codex/config.toml) (sandbox, approvals by the person, nothing but the shell and patches), [hooks.json](codex/hooks.json) (the guard), [assistant.rules](codex/assistant.rules) (settings.json's command rules, in Codex's form), and [instructions.md](codex/instructions.md) (three notes after the instructions) |
 
 The skills are thin. They point at the knowledge base in
@@ -176,7 +176,8 @@ or another client can read as well.
   about Claude's own features (`spinnerTipsEnabled`). Seen in the Terminal panel
   of the Claude app on the Mac with Claude Code 2.1.312 and 2.1.339, 8 December
   2026. A question before a command still shows the command, so the guard lets
-  what only reads through without one (below).
+  what only reads through without one, and a run you said yes to in the chat
+  (below).
 - **Options that would undo this are refused.** These include
   `--dangerously-skip-permissions`, `--permission-mode`, `--settings`,
   `--allowed-tools`, `--system-prompt`, `--plugin-dir`, `--mcp-config`, `--ide`,
@@ -226,12 +227,31 @@ or another client can read as well.
      dot-folder or dot-file in your home folder (`~/.ssh`, `~/.netrc`, the
      clients' logins), a key file, a variable named like a token, or a search
      of the home folder or anything above it. Your data folders and outputs
-     read without asking, wherever they are. Inline Python (`python3 -c`),
-     here-documents, `awk`, `env`, writes and waits still ask. Replayed over the
-     402 calls
-     that asked in the evaluation runs to 8 December 2026, 249 now run without a
-     question. Codex needs none of this: its read-only sandbox runs readers
-     without asking;
+     read without asking, wherever they are. `awk` counts when its program runs
+     nothing and writes no file (no `system()`, no pipe, no `print > file`).
+     Python given its code with `-c` or in a quoted here-document
+     (`python3 - <<'EOF'`) counts when that code imports only modules that
+     compute and read (json, re, glob, csv, os and sys with their reading
+     names only), opens files only to read, and calls nothing that runs code;
+     the guard parses the code to tell. Code with a `$` in it, other imports
+     (numpy, pathlib, the pipeline's own), `env`, writes and waits still ask.
+     Replayed over the 403 calls that asked in the evaluation runs to
+     9 December 2026, 330 now run without a question (249 before awk and
+     Python counted). Codex needs none of this: its read-only sandbox runs
+     readers without asking;
+   - guard.py lets the dry runs of `submit_lanes.py`, `submit_recipe.py` and
+     `export_relion.py` through in any such line (`... --dry-run 2>&1; echo
+     "exit=$?"` asked before), and the run itself, with `--reason`, once you
+     have written in the chat after its dry run and the run is word for word
+     the one the dry run showed. The assistant asks for your yes in words, with
+     the reason it will write into the journal; you are not asked a second time
+     with the command line. Whether your answer was a yes is the assistant's
+     reading, which the journal keeps with `--reason`. The guard reads your
+     answer from Claude Code's transcript of the session, where the message
+     that makes a call is not written yet when the guard runs (seen on 2.1.339):
+     a dry run beside the run in that one message is unseen, which is why only
+     the run the earlier dry run showed goes through. The scripts still refuse
+     a run that is not their last dry run, unchanged and at most 30 minutes old;
 
 What the rules do not cover:
 

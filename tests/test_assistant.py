@@ -420,6 +420,7 @@ def _guard(
         "env OVERWRITE=1 sbatch x",
         "timeout 10 srun -n1 hostname",
         "nohup salloc &",
+        "cat <<< x\nsbatch job.sh\nx",
         "/usr/bin/sbatch x",
         'bash -c "sbatch x"',
         # A shell's -c among its other options, as Codex's models write it.
@@ -883,6 +884,31 @@ def _decision(command: str = "", tool: str = "Bash", *, home: Path, **options) -
         "grep -c x f > /dev/null 2>&1",
         "ls ~/Developer/project/outputs",
         "if [ -f outputs/x.toml ]; then cat outputs/x.toml; else echo none; fi",
+        # Asked on max, 9 December 2026: awk, inline Python and a dry run.
+        "cd configs/lanes/ryr1-mra-tests; diff a.toml b.toml; awk -F= '/^\\[mra\\]/{on=1} "
+        "on && /iterations|early_stop/ {print FILENAME\": \"$0}' a.toml b.toml; "
+        "grep -n 'run =' *.toml | head -30",
+        "ls outputs/ryr1/mra/bin8-ssn-i5/; python3 -c \"import json,sys\n"
+        "for r in ['bin8-ssn-i5', 'bin8-ssn-i5-fsc']:\n"
+        "    p = json.load(open(f'outputs/ryr1/mra/{r}/plan.json'))\n"
+        "    print(r, [x.get('iterations') for x in p.get('rounds', [])])\n\" 2>&1 | head",
+        "python3 - <<'EOF'\nimport json\na = json.load(open('outputs/ryr1/mra/x/plan.json'))\n"
+        "def short(x, n=600):\n    return json.dumps(x)[:n]\n"
+        "for k in ['rounds', 'classes']:\n    print(k, short(a.get(k)))\nEOF",
+        "python3 scripts/export_relion.py --run outputs/ryr1/mra/x --class 1 --dry-run 2>&1; "
+        'echo "exit=$?"; ls outputs/ryr1/relion 2>/dev/null',
+        "python3 scripts/submit_lanes.py c.toml --dry-run | tail",
+        "python3 -c 'import json; print(1)'",
+        "python3 - <<'EOF'\nprint(1)\nEOF",
+        "python3 -I - outputs/ribo-mdc/journal.jsonl <<'EOF'\nimport json, sys\n"
+        "for line in open(sys.argv[1]):\n    print(json.loads(line)['event'])\nEOF",
+        "python3 - <<EOF | head\nimport os, collections\n"
+        "print(collections.Counter(e.name for e in os.scandir('outputs')))\nEOF",
+        "python3 -c 'import re, glob, os.path; "
+        "print([os.path.basename(p) for p in glob.glob(\"o/*\")])'",
+        "awk '{s += $3} END {print s / NR}' outputs/ryr1/x.txt",
+        "awk '/a|b/ && $2 > 3 {print $1, \"a > b\"}' x",
+        "grep x <<< 'a b'",
     ],
 )
 def test_the_guard_lets_a_line_that_only_reads_run_without_asking(command, tmp_path):
@@ -910,13 +936,43 @@ def test_the_guard_lets_a_line_that_only_reads_run_without_asking(command, tmp_p
         "tail -f outputs/ryr1/logs/x.log",
         "until ! squeue --me | grep -q 1; do sleep 60; done",
         "watch squeue --me",
-        "python3 -c 'import json; print(1)'",
-        "python3 - <<'EOF'\nprint(1)\nEOF",
-        "python3 scripts/submit_lanes.py c.toml --dry-run | tail",
         "python3 scripts/export_relion.py --help --submit",
+        "python3 scripts/export_relion.py --run outputs/ryr1/mra/x --class 1 --reason 'asked'",
+        "python3 scripts/submit_lanes.py --config configs/lanes/x.toml",
         "python3 -m json.tool a.json b.json",
         "python3 .scratch.py data/x.tif",
         "awk '{print > \"out\"}' f",
+        "awk 'BEGIN {system(\"ls\")}'",
+        "awk '{print | \"sort\"}' x",
+        "awk 'BEGIN {\"date\" | getline d; print d}'",
+        "awk '/\"/ {print | \"sh\"}' x",
+        "awk '{x = $1 / 2 | \"sh\"}' x",
+        "awk -f prog.awk x",
+        "awk 'BEGIN {print ENVIRON[\"HOME\"]}'",
+        # Python that writes, runs or reaches past what it was given.
+        "python3 -c \"open('x.txt', 'w').write('a')\"",
+        "python3 -c \"import subprocess; subprocess.run(['ls'])\"",
+        "python3 -c \"import os; os.system('ls')\"",
+        "python3 -c \"import os; os.remove('x')\"",
+        "python3 -c \"import os; x = os; x.system('ls')\"",
+        "python3 -c \"import glob; glob.os.system('ls')\"",
+        "python3 -c \"import os.path; os.path.os.system('ls')\"",
+        "python3 -c \"print(getattr(1, 'real'))\"",
+        "python3 -c \"eval('1')\"",
+        "python3 -c \"__import__('os').system('ls')\"",
+        "python3 -c \"f = open; f('x', 'w')\"",
+        "python3 -c \"import pathlib; pathlib.Path('x').write_text('a')\"",
+        "python3 -c \"g = (x for x in []); print(g.gi_frame.f_globals)\"",
+        "python3 -c \"import os; print(os.environ)\"",
+        "python3 -c \"print('$X')\"",
+        "python3 -c 'print(1' ",
+        "python3 - <<EOF\nprint('$(rm -rf x)')\nEOF",
+        "python3 - <<'EOF' > out.txt\nprint(1)\nEOF",
+        "python3 - ~/.netrc <<'EOF'\nimport sys\nprint(open(sys.argv[1]).read())\nEOF",
+        "python3 - $(rm x) <<'EOF'\nprint(1)\nEOF",
+        "python3 - <<'EOF'\nimport os; os.system('ls')\nEOF",
+        "cat x.py | python3 -",
+        "cat <<'EOF' > notes.txt\nx\nEOF",
         "bash steps.sh",
         "bash -c 'rm x'",
         "./cat f",
@@ -955,6 +1011,9 @@ def test_the_guard_lets_a_line_that_only_reads_run_without_asking(command, tmp_p
         "F=~/.ssh/id_rsa; cat $F",
         "cat ~/$x",
         "cat < ~/.netrc",
+        "python3 -c \"print(open('/x/.ssh/id_rsa').read())\"",
+        "python3 -c \"import os; print(os.listdir('/'))\"",
+        "awk 'BEGIN {while ((getline l < \"/x/.netrc\") > 0) print l}'",
     ],
 )
 def test_the_guard_leaves_what_may_write_run_or_reach_a_secret_to_the_rules(command, tmp_path):
@@ -985,6 +1044,82 @@ def test_reading_the_data_folders_asks_nothing_and_secrets_still_ask(tmp_path):
     assert search("Grep", pattern="token", path=str(tmp_path)) is None
     assert search("Glob", pattern="**/*.mdoc", path="/fast/AG_Kudryashev/data") == "allow"
     assert search("Glob", pattern="**/.ssh/*", path="/fast") is None
+
+
+def _transcript(path: Path, *rows: dict) -> str:
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    return str(path)
+
+
+def _typed(text: object, **fields) -> dict:
+    return {"type": "user", "message": {"role": "user", "content": text}, **fields}
+
+
+def _ran(command: str) -> list[dict]:
+    """The assistant's Bash call, its result, and its question after it."""
+    return [
+        {"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": "t", "name": "Bash", "input": {"command": command}}]}},
+        {"type": "user", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "t", "content": "dry run: nothing written"}]}},
+        {"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "text", "text": "Should I export class 1, with the reason ...?"}]}},
+    ]
+
+
+def test_a_run_the_person_answered_after_its_dry_run_asks_nothing(tmp_path):
+    # On max, 9 December 2026: "да, экспортируй без дозы" in the chat, and then
+    # Claude Code asked again, with the whole command line.
+    dry = "python3 scripts/export_relion.py --run outputs/ryr1/mra/r --class 1 --dry-run 2>&1"
+    run = ("python3 scripts/export_relion.py --run outputs/ryr1/mra/r --class 1 "
+           "--reason 'Anna asked; yes, without a dose' 2>&1; echo \"exit=$?\"")
+
+    def decide(command: str, *rows: dict, **options) -> str | None:
+        path = _transcript(tmp_path / "session.jsonl", *rows)
+        return _decision(command, home=tmp_path, transcript_path=path, **options)
+
+    asked = [_typed("send class 1 to relion"), *_ran(dry)]
+    assert decide(run, *asked, _typed("да")) == "allow"
+    assert decide(run, *asked, _typed([{"type": "text", "text": "yes"}])) == "allow"
+    # Nobody has answered the dry run yet.
+    assert decide(run, *asked) is None
+    assert decide(run, _typed("send class 1"), _typed("yes")) is None
+    for note in (_typed("hook note", isMeta=True), _typed("<command-name>/focus</command-name>"),
+                 _typed("[Request interrupted by user]"), _typed("summary", isCompactSummary=True)):
+        assert decide(run, *asked, note) is None
+    # A run other than the one the dry run showed, or without a reason.
+    assert decide(run.replace("--class 1", "--class 2"), *asked, _typed("да")) is None
+    assert decide(run.replace("--reason 'Anna asked; yes, without a dose'", ""),
+                  *asked, _typed("да")) is None
+    # A newer dry run, which nobody has answered, or one in the same line.
+    dry_2 = dry.replace("--class 1", "--class 2")
+    assert decide(run, *asked, _typed("да"), *_ran(dry_2)) is None
+    assert decide(run.replace("--class 1", "--class 2"), *asked, _typed("да"), *_ran(dry_2)) is None
+    assert decide(dry_2 + " && " + run.replace("--class 1", "--class 2"),
+                  *asked, _typed("да")) is None
+    # The submission of its RELION job, after its own dry run and answer.
+    submit = ("python3 scripts/export_relion.py --submit outputs/ryr1/relion/r-class1 "
+              "--config c.toml")
+    rows = [*asked, _typed("да"), *_ran(submit + " --dry-run"), _typed("да")]
+    assert decide(submit + " --reason 'Anna said yes, 4 A40s'", *rows) == "allow"
+    assert decide(run, *rows) is None  # the script's last dry run is now the submission
+    # Codex never gets an allow; a run with nobody to ask is refused.
+    assert decide(run, *asked, _typed("да"), env={"CODEX_THREAD_ID": "t-1"}) is None
+    headless = _guard(run, cwd=ROOT, transcript_path=_transcript(
+        tmp_path / "session.jsonl", *asked, _typed("да")),
+        env={"HOME": str(tmp_path), "CRYOET_ASSISTANT_HEADLESS": "1"})
+    assert headless.returncode == 2 and not headless.stdout.strip()
+
+
+def test_the_dry_runs_the_guard_lets_through_are_those_the_rules_allow():
+    sys.path.insert(0, str(ASSISTANT))
+    try:
+        import guard
+    finally:
+        sys.path.remove(str(ASSISTANT))
+    rules = json.loads((ASSISTANT / "settings.json").read_text())["permissions"]["allow"]
+    dry = {re.search(r"scripts/(\w+\.py)", rule).group(1) for rule in rules if "--dry-run" in rule}
+    assert dry == guard.SUBMITTERS
 
 
 def test_codex_gets_no_answer_from_the_guard_for_what_only_reads(tmp_path):
