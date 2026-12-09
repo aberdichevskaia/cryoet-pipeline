@@ -61,17 +61,23 @@ shows:
 - the checks: classes dropped (V-9), rounds early stop ended (V-15), failed
   attempts with their error, classes still changing in the run's last
   iteration (V-13), a job whose time limit ends before the run;
-- about how long is left, and when it should be done.
+- about how long is left of the iteration a job is on, or will go on with, and
+  of the whole MRA; while a job is on it, when each should be done.
 
-Report in a few lines: where the run is, how long is left, what the checks
-flag. Do not paste the table unless asked.
+Report in a few lines: where the run is, how long the current iteration and the
+whole MRA have left, what the checks flag. Do not paste the table unless asked.
 
 - Refinement levels are passes inside each iteration, against one reference,
   and leave no record (V-13). Never report a pass as done or to come.
 - The estimate is the run's own search rate times the orientations each
   iteration still to come tries. Give it as "about"; "rough" means a box no
-  finished iteration searched at, and early stop may make the run shorter.
-  There is none before the first iteration has finished.
+  finished iteration searched at. There is none before the first iteration has
+  finished.
+- The current iteration's estimate is what it has left; after a stopped job, it
+  counts from the iteration's start, since a half-done attempt is not kept.
+- The whole MRA's estimate counts every iteration to come. With early stop on,
+  the status says so, and the run may end sooner: say it. With early stop off,
+  do not say it could.
 - A run stopped by a time limit, or with an iteration half done, carries on
   from its last finished iteration when it is submitted again: for a lane,
   `--from-stage mra` after the dry run and a yes (`lane-config` skill).

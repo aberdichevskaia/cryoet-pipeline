@@ -238,9 +238,11 @@ iterations, search and passes over the angles), each iteration (done, running, l
 by early stop or to come; its time or estimate; class sizes, changed class, median CC,
 how far the poses moved, the even/odd FSC when measured), checks per round (a class
 dropped, a round early stop ended, a failed attempt, classes still changing at the run's
-end, a time limit the run will not fit in) and about how long is left. The estimate is
-the run's own search rate per orientation, card, particle and class, times what each
-iteration still to come searches: on max one rate held across both global rounds of
+end, a time limit the run will not fit in) and about how long is left: of the iteration
+a job is on, or will go on with, from its start after a stopped job, and of the whole
+MRA, which counts every iteration to come and says so when early stop is on. The
+estimate is the run's own search rate per orientation, card, particle and class, times
+what each iteration still to come searches: on max one rate held across both global rounds of
 g2full (177.9 and 268.4 min of search for 21,561 and 32,583 orientations a search). Its
 header says the rest.
 

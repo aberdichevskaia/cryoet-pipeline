@@ -582,8 +582,8 @@ checks the files and the answers on the imports' lists before the queue.
   `<project>/mra/<name>_classification_report.pdf`.
 - Status while it runs and after: `python3 scripts/show_mra.py <config>` (or the
   run's folder, or the project for all its runs): rounds, iterations done and to
-  come, what each gave, checks per round, the job on it, and about how long is
-  left.
+  come, what each gave, checks per round, the job on it, and about how long the
+  current iteration and the whole MRA have left (early stop not counted).
 
 ### After the MRA: `visualize-classes`
 
