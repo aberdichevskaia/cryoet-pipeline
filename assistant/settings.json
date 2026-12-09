@@ -6,6 +6,8 @@
     "allow": [
       "Bash(python3 scripts/show_project.py *)",
       "Bash(python scripts/show_project.py *)",
+      "Bash(python3 scripts/show_mra.py *)",
+      "Bash(python scripts/show_mra.py *)",
       "Bash(python3 scripts/show_failure.py *)",
       "Bash(python scripts/show_failure.py *)",
       "Bash(python3 scripts/show_series.py *)",
@@ -93,8 +95,23 @@
             "command": "python3 \"$CLAUDE_PROJECT_DIR/assistant/guard.py\""
           }
         ]
+      },
+      {
+        "matcher": "Read|Grep|Glob",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/assistant/guard.py\""
+          }
+        ]
       }
     ]
+  },
+  "viewMode": "focus",
+  "spinnerTipsEnabled": false,
+  "spinnerVerbs": {
+    "mode": "replace",
+    "verbs": ["Working"]
   },
   "language": "english",
   "syncClaudeAiSkills": false,

@@ -105,7 +105,7 @@ launcher does not override administrator requirements.
 | File | What it is |
 |---|---|
 | [instructions.md](instructions.md) | the rules in force in every turn: the gates, what never to do, how to cite evidence, and the words to use |
-| [plugin/skills/project-status](plugin/skills/project-status/SKILL.md) | where a project stands and why something failed: `show_project.py`, then `show_failure.py`, then the playbook and the recipes |
+| [plugin/skills/project-status](plugin/skills/project-status/SKILL.md) | where a project stands and why something failed: `show_project.py`, then `show_failure.py`, then the playbook and the recipes; where an MRA run stands, with its time left, by `show_mra.py` |
 | [plugin/skills/emdb-template](plugin/skills/emdb-template/SKILL.md) | one to three EMDB entries proposed as the picking template with `show_emdb.py`, each checked against the lane, for the person to choose |
 | [plugin/skills/empiar-download](plugin/skills/empiar-download/SKILL.md) | an EMPIAR entry read with `show_empiar.py`, its download layout written and checked against each series' mdoc, and the download command handed to the person |
 | [plugin/skills/lane-config](plugin/skills/lane-config/SKILL.md) | writing a lane config with the source of every value: the data read with `show_folder.py`, or with `show_imports.py` for tomograms, picks or particles made elsewhere, then checking it, dry run, yes, and submit |
@@ -165,6 +165,18 @@ or another client can read as well.
   may name: Claude Code 2.1.312 then tells the model to use that language "for
   all explanations, comments, and communications with the user". Codex is given no
   such setting; the instructions hold there.
+- **Focus view.** `assistant/settings.json` sets `viewMode` to `focus`: a turn
+  shows your request, one line per kind of call ("Searched for 1 pattern"), and
+  the answer, never the commands. While a command runs, its description shows in
+  words. Ctrl+O shows everything, and `/focus` switches the view off, for that
+  session and the next ones. Claude Code tells the model that you see only its
+  last message of each turn. A command that runs long shows its description and
+  "(ctrl+b to run in background)", still without the command. The spinner says
+  "Working" (`spinnerVerbs`), not "Improvising" or "Wibbling", and shows no tips
+  about Claude's own features (`spinnerTipsEnabled`). Seen in the Terminal panel
+  of the Claude app on the Mac with Claude Code 2.1.312 and 2.1.339, 8 December
+  2026. A question before a command still shows the command, so the guard lets
+  what only reads through without one (below).
 - **Options that would undo this are refused.** These include
   `--dangerously-skip-permissions`, `--permission-mode`, `--settings`,
   `--allowed-tools`, `--system-prompt`, `--plugin-dir`, `--mcp-config`, `--ide`,
@@ -202,7 +214,24 @@ or another client can read as well.
      auto, where a classifier approves;
    - [guard.py](guard.py) catches what the permission patterns miss. Claude
      Code's documentation says they miss `env sbatch`, `bash -c '...'` and
-     `/usr/bin/sbatch`.
+     `/usr/bin/sbatch`;
+   - guard.py also lets through, without a question, a command line in which
+     every command only reads, and a Read, Grep or Glob outside a secret place.
+     Claude Code asks about most chains of readers itself (`for ... do grep`,
+     `cd x; ls`, `$(ls ...)`) and about reads outside the clone, and the
+     tutorials found those questions frightening. "Only reads" means: cat,
+     grep, ls, find without `-exec` or `-delete`, `sed -n` with `p`, the
+     `show_*.py` scripts, `squeue`, `sacct` and the like, in loops, pipes and
+     substitutions, written nowhere but to `/dev/null`. A secret place is a
+     dot-folder or dot-file in your home folder (`~/.ssh`, `~/.netrc`, the
+     clients' logins), a key file, a variable named like a token, or a search
+     of the home folder or anything above it. Your data folders and outputs
+     read without asking, wherever they are. Inline Python (`python3 -c`),
+     here-documents, `awk`, `env`, writes and waits still ask. Replayed over the
+     402 calls
+     that asked in the evaluation runs to 8 December 2026, 249 now run without a
+     question. Codex needs none of this: its read-only sandbox runs readers
+     without asking;
 
 What the rules do not cover:
 

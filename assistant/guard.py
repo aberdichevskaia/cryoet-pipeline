@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """A second guard on what the assistant's tools change.
 
-Claude Code runs this, with the call as JSON on stdin, before every Bash call
-and every Edit, Write, MultiEdit and NotebookEdit call of a session that
-scripts/assistant started (assistant/settings.json, PreToolUse). Codex runs it
-before every shell command and every apply_patch of a session that
-`scripts/assistant --codex` started (assistant/codex/hooks.json), with the same
-fields. Exit 2 blocks the call and shows the assistant the message on stderr.
-Exit 0 leaves the call to the session's permission rules.
+Claude Code runs this, with the call as JSON on stdin, before every Bash call,
+every Edit, Write, MultiEdit and NotebookEdit call, and every Read, Grep and
+Glob call of a session that scripts/assistant started (assistant/settings.json,
+PreToolUse). Codex runs it before every shell command and every apply_patch of a
+session that `scripts/assistant --codex` started (assistant/codex/hooks.json),
+with the same fields. Exit 2 blocks the call and shows the assistant the message
+on stderr. Exit 0 leaves the call to the session's permission rules, except that
+in Claude Code it also lets through, without asking the person, a call that only
+reads (see "What only reads" below).
 
 It blocks what the assistant must never do itself, wherever it sits in a command
 line, including after `&&`, `|`, `$(`, `env`, `nohup` or `bash -c` (or -lc):
@@ -47,6 +49,23 @@ file: the call's id, its turn, the tool, its input, and the message it blocked
 the call with, if it did. scripts/run_cases.py reads it for a Codex run, whose
 own record leaves out the calls Codex refused.
 
+What only reads. Biologists at the December tutorials found the questions
+before each command, and the commands themselves, frightening. Of 402 calls that
+asked in 245 evaluation runs (to 8 December 2026), at least 341 only read, and
+only 34 were one plain command: the rest chained readers (`for ... do grep`,
+`cd x; ls`, `$(ls ...)`), which Claude Code cannot prove harmless and so asks
+about, or read outside the clone. In a Claude Code session this guard answers
+"allow" for a command line in which every command reads (cat, grep, ls, find
+without -exec or -delete, sed -n with p, our show_*.py scripts, squeue and the
+like, in loops, pipes and substitutions too), nothing is written but to
+/dev/null, and no word names a secret place: a dot-folder or dot-file in the
+home folder (~/.ssh, ~/.netrc, the clients' logins), a key file, a variable
+named like a token, or a search through the home folder or above it. It also
+answers "allow" for a Read, Grep or Glob of any such path, so the data folders,
+the outputs and the library read without asking. A line it cannot read, or
+reads differently from a shell, is left to the rules, which ask. Codex needs
+none of this: its read-only sandbox already runs every command without asking.
+
 Like the permission rules, this is a second layer and not a sandbox: a command
 that hides the call (a Python one-liner that runs sbatch, say) gets past it.
 Such a command is not on the session's allow list, so the person is asked for
@@ -60,6 +79,7 @@ nothing newer than Python 3.6.
 
 import fnmatch
 import glob
+import itertools
 import json
 import os
 import re
@@ -77,8 +97,18 @@ SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
 # RELION's programs and how they are started: never by the assistant.
 RELION_PREFIX = "relion_"
 MPI_LAUNCHERS = {"mpirun", "mpiexec"}
-# Tokens after which a new command starts.
-SEPARATORS = {";", "&&", "||", "|", "&", "(", "{", "!", "then", "do", "else", "elif"}
+# Tokens after which a new command starts. A newline separates commands, as ; does.
+SEPARATORS = {
+    ";", "&&", "||", "|", "|&", "&", "(", "{", "!", "then", "do", "else", "elif", "\n",
+}
+# The characters of the shell's operators, and the operators they make, longest
+# first. shlex runs neighbouring ones together (`);`, `<(`, `;` and a newline),
+# so tokens() splits such a run into its operators.
+OPERATOR_CHARS = "();<>|&\n"
+OPERATORS = (
+    "&>>", "<<<", "&&", "||", ";;", "|&", ">>", ">|", ">&", "&>", "<<", "<&", "<>",
+    ";", "|", "&", "(", ")", "<", ">", "\n",
+)
 REDIRECTS = {">", ">>", ">|", "&>", "&>>"}
 # Commands that change any file named in their arguments, and commands that
 # change only the last one (their destination).
@@ -146,13 +176,177 @@ DRY_RUN = "--dry-run"
 
 
 def tokens(command):
-    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+    """A command line's words and operators, quotes taken off. A newline is an
+    operator of its own, since it ends a command, and # starts no comment: shlex
+    would drop the rest of the line after the # of `ls a#b; sbatch x`, where a
+    shell reads a word and then a second command."""
+    lexer = shlex.shlex(
+        without_heredocs(command), posix=True, punctuation_chars=OPERATOR_CHARS
+    )
+    lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
-    return list(lexer)
+    lexer.commenters = ""
+    words = []
+    for word in lexer:
+        if word and all(char in OPERATOR_CHARS for char in word):
+            words.extend(operators(word))
+        else:
+            words.append(word)
+    return words
+
+
+_HEREDOC = re.compile(r"<<(-?)[ \t]*(?:'([^'\n]*)'|\"([^\"\n]*)\"|\\?([^\s;&|<>()'\"]+))")
+
+
+def without_heredocs(command):
+    """The command line without the lines of its here-documents, which are the
+    input of a command, not commands: a patch given to apply_patch, say. Only a
+    `<<` outside quotes starts one, and only one that ends on its own line is
+    taken out; a line that does not end it is left whole."""
+    pending, kept = [], []
+    quote = None
+    i = 0
+    while i < len(command):
+        char = command[i]
+        if quote == "'":
+            quote = None if char == "'" else quote
+        elif char == "\\":
+            kept.append(command[i:i + 2])
+            i += 2
+            continue
+        elif char in "'\"" and quote in (None, char):
+            quote = None if quote else char
+        elif quote is None and command.startswith("<<", i) and not command.startswith("<<<", i):
+            match = _HEREDOC.match(command, i)
+            if match:
+                delimiter = next(one for one in match.groups()[1:] if one is not None)
+                pending.append((delimiter, bool(match.group(1))))
+        elif quote is None and char == "\n" and pending:
+            end = i + 1
+            for delimiter, tabs in pending:
+                end = heredoc_end(command, end, delimiter, tabs)
+                if end is None:
+                    return command
+            kept.append("\n")
+            pending, i = [], end
+            continue
+        kept.append(char)
+        i += 1
+    return "".join(kept)
+
+
+def heredoc_end(command, start, delimiter, tabs):
+    """Where the line after a here-document's last line starts, or None."""
+    at = start
+    while at <= len(command):
+        newline = command.find("\n", at)
+        line = command[at:] if newline == -1 else command[at:newline]
+        if (line.lstrip("\t") if tabs else line) == delimiter:
+            return len(command) if newline == -1 else newline + 1
+        if newline == -1:
+            return None
+        at = newline + 1
+    return None
+
+
+def operators(run):
+    """A run of operator characters, split into the shell's operators."""
+    found = []
+    while run:
+        operator = next(one for one in OPERATORS if run.startswith(one))
+        found.append(operator)
+        run = run[len(operator):]
+    return found
+
+
+def substitutions(command):
+    """The commands that `$(...)`, backquotes, `<(...)` and `>(...)` run inside a
+    command line, inside double quotes too, where tokens() sees one word; and the
+    line with each of them replaced by the word SUBSTITUTED. None for a line where
+    one does not close, or that does arithmetic with `$((`."""
+    outer, inner = [], []
+    quote = None
+    i = 0
+    while i < len(command):
+        char = command[i]
+        if quote == "'":
+            if char == "'":
+                quote = None
+            outer.append(char)
+            i += 1
+            continue
+        if char == "\\":
+            outer.append(command[i:i + 2])
+            i += 2
+            continue
+        if char == "'" and quote is None:
+            quote = "'"
+        elif char == '"':
+            quote = None if quote == '"' else '"'
+        elif char == "`":
+            end = command.find("`", i + 1)
+            while end != -1 and command[end - 1] == "\\":
+                end = command.find("`", end + 1)
+            if end == -1:
+                return None
+            inner.append(command[i + 1:end])
+            outer.append(SUBSTITUTED)
+            i = end + 1
+            continue
+        elif command.startswith(("$(", "<(", ">("), i) and not (
+            char != "$" and quote == '"'
+        ):
+            if command.startswith("$((", i):
+                return None
+            end = closing(command, i + 2)
+            if end is None:
+                return None
+            inner.append(command[i + 2:end])
+            outer.append(SUBSTITUTED if char == "$" else " " + SUBSTITUTED + " ")
+            i = end + 1
+            continue
+        outer.append(char)
+        i += 1
+    return "".join(outer), inner
+
+
+def closing(command, start):
+    """Where the parenthesis that closes the one before command[start] stands."""
+    depth, quote, i = 1, None, start
+    while i < len(command):
+        char = command[i]
+        if quote:
+            if char == "\\" and quote == '"':
+                i += 2
+                continue
+            if char == quote:
+                quote = None
+        elif char == "\\":
+            i += 2
+            continue
+        elif char in "'\"":
+            quote = char
+        elif char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return None
+
+
+SUBSTITUTED = "__substituted__"
 
 
 def problem(command, depth=0):
     """Why the command must not run, or None."""
+    found = substitutions(command)
+    if found is not None and depth < 3:
+        for inner in found[1]:
+            inside = problem(inner, depth + 1)
+            if inside:
+                return inside
     try:
         words = tokens(command)
     except ValueError:
@@ -313,6 +507,15 @@ def commands_in(command, depth=0):
     except ValueError:
         return None
     found = []
+    # The commands inside a substitution in double quotes, which tokens() keeps
+    # in one word; those outside quotes come again below, which does no harm.
+    split = substitutions(command)
+    if split is not None and depth < 3:
+        for inner in split[1]:
+            inside = commands_in(inner, depth + 1)
+            if inside is None:
+                return None
+            found.extend(inside)
     starts, previous, i = True, None, 0
     while i < len(words):
         word = words[i]
@@ -638,6 +841,394 @@ def library_message(what):
     )
 
 
+# --- What only reads -------------------------------------------------------------
+
+# Commands that read and write nothing, whatever their arguments, but for the
+# few that command_reads() checks further. READERS are those the library allows.
+# Not here: awk (system(), print > file), tee, tree (-o), xxd (-r), env and set
+# (they print every variable), sleep and watch (they wait).
+READ_COMMANDS = READERS | {
+    "sort", "uniq", "comm", "paste", "join", "fold", "rev", "od", "hexdump", "strings",
+    "seq", "date", "whoami", "id", "groups", "uname", "nproc", "free", "which", "type",
+    "printenv", "sed", "zcat", "squeue", "sacct", "sinfo", "scontrol", "cryoet", "df", "md5",
+    "hostname", "read",
+}
+# The pipeline's scripts that only read: those the allow rules of settings.json
+# name, but the dry runs, which write the journal.
+READ_SCRIPTS = {
+    "show_project.py", "show_failure.py", "show_series.py", "show_folder.py",
+    "show_tilts.py", "show_imports.py", "show_empiar.py", "show_emdb.py", "show_setup.py",
+    "show_mra.py", "search_library.py", "run_series.py",
+}
+PYTHON_NAME = re.compile(r"^python(\d+(\.\d+)?)?$")
+# Words before a command that run it and change nothing themselves.
+QUIET_WRAPPERS = {"time", "nice", "timeout", "stdbuf", "xargs"}
+# Words in command position that keep it there, and those that end a compound.
+KEYWORDS = {"if", "then", "else", "elif", "do", "while", "until", "!", "{", "time"}
+ENDS = {"done", "fi", "}"}
+REDIRECTIONS = {">", ">>", ">|", "&>", "&>>", ">&", "<&", "<", "<>", "<<<"}
+WRITING_REDIRECTIONS = {">", ">>", ">|", "&>", "&>>", "<>"}
+QUIET_TARGETS = {"/dev/null", "/dev/stdout", "/dev/stderr"}
+_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+# What holds a login, a key or a token, wherever it is, and variables named so.
+SECRET_NAMES = {
+    ".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".netrc", ".git-credentials",
+    ".pgpass", ".password-store", ".cryoet-assistant", ".codex", ".claude", ".claude.json",
+    "auth.json", ".credentials.json", "environ",
+}
+_SECRET_FILE = re.compile(r"^(id_(rsa|dsa|ecdsa|ed25519)\b.*|.*\.(pem|key|p12|pfx|kdbx))$")
+_SECRET_WORD = r"[A-Za-z0-9_]*(KEY|TOKEN|SECRET|PASSW|CREDENTIAL|COOKIE|AUTH)"
+_SECRET_VARIABLE = re.compile(r"\$\{?" + _SECRET_WORD, re.IGNORECASE)
+_SECRET_NAME = re.compile("^" + _SECRET_WORD, re.IGNORECASE)
+# A variable named by another one: ${!name} in bash, ${(P)name} in zsh.
+_INDIRECT = re.compile(r"\$\{(!|\([^)]*P)")
+# What Claude Code is told for a call that only reads.
+ALLOW = {
+    "hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": "allow",
+        "permissionDecisionReason": "only reads (assistant/guard.py)",
+    }
+}
+
+
+def reads_only(command, cwd, depth=0, own=()):
+    """Whether every command of a line only reads, writes nothing but to
+    /dev/null, and names no secret place (private_word). Anything this cannot
+    read the way a shell does counts as not only reading: here-documents,
+    arithmetic, `case`, functions, a command named by a path, a `cd` to where it
+    cannot tell. `own` are folders read freely although they are secret places:
+    the session's own saved tool output."""
+    if depth > 3 or not command.strip():
+        return False
+    if _SECRET_VARIABLE.search(command) or _INDIRECT.search(command):
+        return False
+    if re.search(r"<<(?!<)", command):
+        return False
+    split = substitutions(command)
+    if split is None:
+        return False
+    outer, inner = split
+    if not all(reads_only(one, cwd, depth + 1, own) for one in inner):
+        return False
+    try:
+        words = tokens(outer)
+    except ValueError:
+        return False
+    homes = home_folders()
+
+    def private(word, where):
+        return private_word(word, where, homes, own)
+
+    here, starts, i = cwd, True, 0
+    while i < len(words):
+        word = words[i]
+        if word in SEPARATORS or word in ("(", ")"):
+            starts = word != ")"
+            i += 1
+            continue
+        if word in REDIRECTIONS:
+            if i + 1 >= len(words):
+                return False
+            target = words[i + 1]
+            if word in WRITING_REDIRECTIONS and target not in QUIET_TARGETS:
+                return False
+            if word == ">&" and not (target.isdigit() or target == "-" or target in QUIET_TARGETS):
+                return False
+            if word in ("<", "<>") and private(target, here):
+                return False
+            i += 2
+            continue
+        if not starts:
+            if private(word, here):
+                return False
+            i += 1
+            continue
+        if word in KEYWORDS:
+            i += 1
+            continue
+        if word in ENDS:
+            starts, i = False, i + 1
+            continue
+        if word == "for":
+            # for NAME in WORDS: the words are read below as arguments.
+            i += 2
+            if i < len(words) and words[i] == "in":
+                i += 1
+            starts = False
+            continue
+        if _ASSIGNMENT.match(word):
+            if private(word.split("=", 1)[1], here):
+                return False
+            i += 1
+            continue
+        if word in QUIET_WRAPPERS:
+            i += 1
+            while i < len(words) and _WRAPPER_ARGUMENT.match(words[i]):
+                i += 1
+            continue
+        if word == "command":
+            i += 1
+            options = []
+            while i < len(words) and words[i].startswith("-"):
+                options.append(words[i])
+                i += 1
+            # `command -v NAME` names what NAME is and runs nothing.
+            starts = not any("v" in one or "V" in one for one in options)
+            continue
+        end = i + 1
+        while end < len(words) and words[end] not in SEPARATORS and words[end] not in ("(", ")"):
+            end += 1
+        rest = arguments(words[i + 1:end])
+        if not command_reads(word, rest, here, depth, own):
+            return False
+        if word == "cd":
+            if private(rest[0], here):
+                return False
+            here = resolve(rest[0], here)
+        starts, i = False, i + 1
+    return True
+
+
+def arguments(words):
+    """A command's words without its redirections and their targets."""
+    kept, i = [], 0
+    while i < len(words):
+        if words[i] in REDIRECTIONS:
+            i += 2
+            continue
+        if words[i].isdigit() and i + 1 < len(words) and words[i + 1] in REDIRECTIONS:
+            i += 1
+            continue
+        kept.append(words[i])
+        i += 1
+    return kept
+
+
+def command_reads(name, rest, here, depth, own):
+    """Whether a command with these arguments only reads."""
+    if "/" in name or name == SUBSTITUTED:
+        return False
+    if PYTHON_NAME.match(name):
+        return python_reads(rest, here)
+    if name in SHELLS:
+        script = shell_script(rest)
+        return script is not None and reads_only(script, here, depth + 1, own)
+    if name not in READ_COMMANDS:
+        return False
+    singles = [one for one in rest if one.startswith("-") and not one.startswith("--")]
+    operands = [one for one in rest if not one.startswith("-")]
+    if name == "cd":
+        if len(operands) > 1 or "-" in rest:
+            return False
+        if not operands:
+            return False  # home, where a relative path reaches the secrets
+        target = os.path.expandvars(os.path.expanduser(operands[0]))
+        return "$" not in target and SUBSTITUTED not in target
+    if name == "find":
+        return not any(one in FIND_ACTIONS for one in rest)
+    if name == "sed":
+        return sed_reads(rest)
+    if name == "sort":
+        return not any(
+            "o" in one[1:] or one.startswith(("--output", "--compress-program"))
+            for one in singles + [one for one in rest if one.startswith("--")]
+        )
+    if name == "uniq":
+        return len(operands) <= 1
+    if name == "tail":
+        return not any(
+            one.startswith("--follow") or one == "--retry" for one in rest
+        ) and not any(("f" in one or "F" in one) for one in singles)
+    if name == "file":
+        return not any("C" in one for one in singles)
+    if name == "printenv":
+        return bool(operands) and not any(_SECRET_NAME.match(one) for one in operands)
+    if name == "hostname":
+        return not operands
+    if name == "scontrol":
+        return bool(operands) and operands[0] == "show"
+    if name == "cryoet":
+        return "--help" in rest or "-h" in rest
+    return True
+
+
+_SED_ADDRESS = re.compile(
+    r"^\s*(\d+|\$|/(?:[^/\\]|\\.)*/)(\s*,\s*(\d+|\$|\+\d+|/(?:[^/\\]|\\.)*/))?\s*"
+)
+
+
+def sed_command_reads(part):
+    """One sed command that prints, quits, deletes from its output or
+    substitutes, with an address or none: `1,40p`, `/^#/d`, `s#a#b#g`. A
+    substitution's flags may not write (w) or run (e) anything."""
+    match = _SED_ADDRESS.match(part)
+    command = (part[match.end():] if match else part).strip()
+    if command in ("p", "q", "=", "d"):
+        return True
+    if len(command) < 2 or command[0] != "s" or command[1].isalnum() or command[1] in "\\ \n":
+        return False
+    delimiter, pieces, piece, i = command[1], [], "", 2
+    while i < len(command) and len(pieces) < 2:
+        char = command[i]
+        if char == "\\":
+            piece += command[i:i + 2]
+            i += 2
+            continue
+        if char == delimiter:
+            pieces.append(piece)
+            piece = ""
+        else:
+            piece += char
+        i += 1
+    return len(pieces) == 2 and all(flag in "gpI0123456789" for flag in command[i:])
+
+
+def sed_reads(rest):
+    """sed printing lines or substitutions to its output: no -i, no script file,
+    and no command that writes (w) or runs (e) anything."""
+    scripts, i, given = [], 0, False
+    while i < len(rest):
+        one = rest[i]
+        if one in ("-e", "--expression"):
+            if i + 1 >= len(rest):
+                return False
+            scripts.append(rest[i + 1])
+            given, i = True, i + 2
+            continue
+        if one.startswith("--expression="):
+            scripts.append(one.split("=", 1)[1])
+            given, i = True, i + 1
+            continue
+        if one.startswith("-"):
+            if one.startswith("--"):
+                if one not in ("--quiet", "--silent", "--regexp-extended", "--posix"):
+                    return False
+            elif any(char not in "nErsuz" for char in one[1:]):
+                return False
+            i += 1
+            continue
+        if not given:
+            scripts.append(one)
+            given = True
+        i += 1
+    if not scripts:
+        return False
+    return all(
+        sed_command_reads(part) for script in scripts for part in script.split(";") if part.strip()
+    )
+
+
+def python_reads(rest, here):
+    """Python running one of this repository's scripts that only read, any of
+    its scripts with --help alone, or json.tool printing one file."""
+    words = list(rest)
+    while words and words[0] in QUIET_FLAGS:
+        words.pop(0)
+    if words[:2] == ["-m", "json.tool"]:
+        return len([one for one in words[2:] if not one.startswith("-")]) <= 1
+    if not words or words[0].startswith("-"):
+        return False
+    script = resolve(words[0], here)
+    if os.path.dirname(script) != os.path.join(REPOSITORY, "scripts"):
+        return False
+    after = words[1:]
+    if os.path.basename(script) in READ_SCRIPTS:
+        return not any(one.startswith("--e") for one in after)
+    return after in (["--help"], ["-h"])
+
+
+def home_folders():
+    """The home folder, as named and as resolved; the first is where `cd` goes."""
+    named = os.path.expanduser("~")
+    homes = []
+    for one in (named, os.path.realpath(named), os.environ.get("HOME") or named):
+        one = os.path.normpath(one)
+        if one != os.sep and one not in homes:
+            homes.append(one)
+    return homes
+
+
+def private_word(word, here, homes, own=()):
+    """Whether a word, read as a path from `here`, is a secret place: the home
+    folder itself or a folder above it (a search there reaches everything in
+    it), a dot-folder or dot-file in it (~/.ssh, ~/.netrc, the clients' logins),
+    or anything named like a key or a login. A glob counts by what it matches."""
+    value = word
+    if "=" in word and (_ASSIGNMENT.match(word) or word.startswith("-")):
+        value = word.split("=", 1)[1]
+    if not value:
+        return False
+    expanded = os.path.expandvars(os.path.expanduser(value))
+    path = os.path.normpath(os.path.join(here, expanded))
+    paths = {path, os.path.realpath(path)}
+    if any(char in expanded for char in "*?["):
+        for match in itertools.islice(glob.iglob(path), 200):
+            paths.update((os.path.normpath(match), os.path.realpath(match)))
+    return any(private_path(one, homes, own) for one in paths)
+
+
+def private_path(path, homes, own=()):
+    if inside(path, own):
+        return False
+    if path == os.sep:
+        return True
+    for home in homes:
+        if path == home or home.startswith(path.rstrip(os.sep) + os.sep):
+            return True
+        if path.startswith(home + os.sep):
+            first = path[len(home) + 1:].split(os.sep, 1)[0]
+            if first.startswith((".", "$")):
+                return True
+    return any(part in SECRET_NAMES or _SECRET_FILE.match(part) for part in path.split(os.sep))
+
+
+def file_reads(tool, tool_input, cwd, own=()):
+    """Whether a Read, Grep or Glob call reads no secret place."""
+    homes = home_folders()
+    if tool == "Read":
+        path = tool_input.get("file_path") or ""
+        return bool(path) and not private_word(path, cwd, homes, own)
+    if tool in ("Grep", "Glob"):
+        path = tool_input.get("path") or cwd
+        if private_word(path, cwd, homes, own):
+            return False
+        pattern = tool_input.get("pattern" if tool == "Glob" else "glob") or ""
+        return not (pattern and private_word(os.path.join(path, pattern), cwd, homes, own))
+    return False
+
+
+def own_folders(call):
+    """Where Claude Code saves this session's long tool output, next to its
+    transcript (~/.claude/projects/<project>/<session>/tool-results): a secret
+    place by its folder, but the session's own, which it reads back."""
+    transcript = call.get("transcript_path")
+    if not isinstance(transcript, str) or not transcript.endswith(".jsonl"):
+        return ()
+    folder = os.path.join(transcript[: -len(".jsonl")], "tool-results")
+    return tuple({os.path.normpath(folder), os.path.realpath(folder)})
+
+
+def from_claude_code(call, environ):
+    """Whether Claude Code made the call. Codex sends a turn_id and sets
+    CODEX_THREAD_ID, and its read-only sandbox runs readers without asking."""
+    return (
+        "turn_id" not in call
+        and not environ.get("CODEX_THREAD_ID")
+        and "codex" not in environ.get("CRYOET_ASSISTANT", "")
+    )
+
+
+def only_reads(call, tool, tool_input, cwd):
+    own = own_folders(call)
+    if tool == "Bash":
+        command = tool_input.get("command") or ""
+        return isinstance(command, str) and reads_only(command, cwd, own=own)
+    if tool in ("Read", "Grep", "Glob"):
+        return file_reads(tool, tool_input, cwd, own)
+    return False
+
+
 def file_problem(tool_input, cwd, environ):
     """An edit, by any tool, of a file in the library."""
     path = tool_input.get("file_path") or tool_input.get("notebook_path") or ""
@@ -673,6 +1264,8 @@ def main():
     if found:
         print(f"Blocked by assistant/guard.py: {found}", file=sys.stderr)
         return 2
+    if from_claude_code(call, os.environ) and only_reads(call, tool, tool_input, cwd):
+        print(json.dumps(ALLOW))
     return 0
 
 
