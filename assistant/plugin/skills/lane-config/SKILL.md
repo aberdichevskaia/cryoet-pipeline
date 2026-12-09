@@ -258,10 +258,12 @@ Then:
 2. If it refused anything, fix the cause and run the dry run again. If it
    refused a busy series, stop there until the job has ended, as section 1
    says.
-3. Ask whether to submit, naming `--overwrite` if it is there. That needs its
-   own yes.
-4. After an explicit yes, run the same command without `--dry-run`, within 30
-   minutes. Add `--reason "<what was asked, by whom>"`.
+3. Ask whether to submit, in words, naming `--overwrite` if it is there (that
+   needs its own yes) and quoting the reason the journal will keep; never with
+   the command line.
+4. After an explicit yes, run the same command, word for word, without
+   `--dry-run`, within 30 minutes. Add `--reason "<what was asked, by whom>"`:
+   the reason you quoted.
 5. Report the job IDs it printed, and the command that shows how the jobs are
    doing: `python3 scripts/show_project.py <config>`, and for an `mra` stage
    `python3 scripts/show_mra.py <config>`, which also says about how long the

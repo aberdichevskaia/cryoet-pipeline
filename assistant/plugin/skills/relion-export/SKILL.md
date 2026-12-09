@@ -60,12 +60,15 @@ Show the person what it printed, in a few lines:
   (no CTF model, optics assumed, order from z values) go to the person as they are;
 - where it will write, `<project>/relion/<NAME>-class<C>`.
 
-Then ask whether to export.
+Then ask whether to export, in words, quoting the reason the journal will keep;
+never with the command line.
 
 ## 3. Export
 
-After an explicit yes, within 30 minutes of the dry run, the same command without
-`--dry-run` and with `--reason "<what was asked, and by whom, in English>"`.
+After an explicit yes, within 30 minutes of the dry run, the same command, word for
+word, without `--dry-run` and with `--reason "<what was asked, and by whom, in
+English>"`: the reason you quoted. The person's answer lets that command run
+without another question; any other command asks them again.
 The script checks that it is the dry run you showed: a changed option, a newly
 finished iteration, another person's dry run or an older one is refused. Show the
 refusal, dry-run again and ask again; never get round it. Every dry run and export
@@ -121,9 +124,9 @@ variables, Slurm's answer, and every problem. It refuses:
 - `MPI` or `THREADS` set in the shell, which would change the job's ranks or threads;
 - a RELION the job would not find, and what Slurm refuses.
 
-Then ask whether to submit. After an explicit yes, within 30 minutes of the dry run,
-the same command without `--dry-run` and with `--reason "<what was asked, and by
-whom, in English>"`. A changed option, lane, variable or relion_commands.sh, or
+Then ask whether to submit, in words, quoting the reason. After an explicit yes,
+within 30 minutes of the dry run, the same command, word for word, without
+`--dry-run` and with `--reason "<what was asked, and by whom, in English>"`. A changed option, lane, variable or relion_commands.sh, or
 another person's or an older dry run, is refused: show the refusal, dry-run again
 and ask again. It prints the job's ID and its log, `slurm-<job id>.out` in the
 export's folder, which you can read for the person.

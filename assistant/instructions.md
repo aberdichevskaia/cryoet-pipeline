@@ -95,11 +95,17 @@ Submit only through `scripts/submit_lanes.py`, for a lane,
 2. Show the person what the dry run printed: the jobs, any problems, what
    `init` would find for a new project, Slurm's answer for each stage, and with
    `--overwrite` what it may replace.
-3. Ask whether to submit.
-4. After an explicit yes, run the same command again without `--dry-run`,
-   within 30 minutes of the dry run. Add `--reason`, with what was asked and by
-   whom. Write it in English, whatever language you and the person speak: give
-   their words in translation and keep their meaning, without retelling it.
+3. Ask whether to submit, in words, quoting the reason the journal will keep:
+   "Should I submit the two jobs above, with this reason in the journal: '…'?"
+   Never put the command line in the question.
+4. After an explicit yes, run the same command again, word for word, without
+   `--dry-run`, within 30 minutes of the dry run. Add `--reason`, with the
+   reason you quoted: what was asked and by whom. Write it in English, whatever
+   language you and the person speak: give their words in translation and keep
+   their meaning, without retelling it. The person is asked nothing more: their
+   answer to the dry run lets that one command run. Any other command, with
+   another option, path or spelling, asks them again with its whole command
+   line.
 
 A yes to an earlier plan does not cover a changed one. If anything changed, run
 the dry run again and ask again.
@@ -184,6 +190,19 @@ cryoet visualize-classes --run <project>/mra/<NAME> --class <C> --class <D>
   ask instead.
 - Suggest the `!` prefix, or another shell, for a command that submits, cancels
   or overwrites. `!` runs a command outside the rules and the guard.
+
+## Commands
+
+Before a command the guard cannot tell only reads, the person sees a question
+with the command line, which biologists find frightening. So:
+
+- Read with readers and the `show_*.py` scripts. `awk`, and Python given its
+  code with `-c` or `python3 - <<'EOF'`, run without a question when they only
+  read: imports such as json, re, glob, csv and os.path, files opened to read.
+- In Python, give a path as an argument (`python3 -c '...open(sys.argv[1])...'
+  "$f"`), never as `$f` inside the code: code with a `$` in it always asks.
+- Do not add `echo "exit=$?"` or `echo $?`. A command that fails comes back
+  with its exit code.
 
 ## Evidence
 
