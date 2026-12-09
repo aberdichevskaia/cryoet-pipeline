@@ -32,6 +32,7 @@ PYTHON = ["python3", "python"]
 prefix_rule(
     pattern = [PYTHON, [
         "scripts/show_project.py",
+        "scripts/show_mra.py",
         "scripts/show_failure.py",
         "scripts/show_series.py",
         "scripts/show_folder.py",

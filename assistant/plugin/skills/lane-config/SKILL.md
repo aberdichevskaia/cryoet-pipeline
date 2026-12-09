@@ -263,7 +263,9 @@ Then:
 4. After an explicit yes, run the same command without `--dry-run`, within 30
    minutes. Add `--reason "<what was asked, by whom>"`.
 5. Report the job IDs it printed, and the command that shows how the jobs are
-   doing: `python3 scripts/show_project.py <config>`.
+   doing: `python3 scripts/show_project.py <config>`, and for an `mra` stage
+   `python3 scripts/show_mra.py <config>`, which also says about how long the
+   MRA has left once its first iteration has finished.
 
 If anything changes after the yes, the yes no longer covers it: run the dry run
 again and ask again. The config, the series, the stages, `--overwrite` and the
