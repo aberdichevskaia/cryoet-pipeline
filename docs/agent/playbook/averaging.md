@@ -43,13 +43,19 @@ are in [halves_from_runs.md](../../halves_from_runs.md).
 
 1. **The averaging QC** in `qc/<scope>/subtomogram_averaging/`, and the maps and
    FSC in `averages/<scope>/`.
-2. **The MRA report** (PDF) beside the run, with the classes, the particles per
+2. **Where an MRA run stands:** `python3 scripts/show_mra.py <project>/mra/<name>`
+   (or the lane's config). Its rounds and iterations, done, running, left out or
+   to come; each iteration's class sizes, changed class, CC and pose moves;
+   checks from V-9, V-13 and V-15; the job holding the run's lock (V-11); about
+   how long is left. It writes nothing.
+3. **The MRA report** (PDF) beside the run, with the classes, the particles per
    class, and the decoy page when decoys were run.
-3. **The job log of an MRA run.** It gives the time of each iteration, and a
-   refusal when the run's folder is in use (V-11).
-4. **The extraction QC** in `qc/<TS>/particle_extraction/`.
-5. **The run's `plan.json`**, for its rounds, iterations and refinement levels
-   (V-13), and its `stops.json` for the rounds early stop ended (V-15).
+4. **The job log of an MRA run**, for what the status does not show: a
+   refusal when the run's folder is in use (V-11), a traceback.
+5. **The extraction QC** in `qc/<TS>/particle_extraction/`.
+6. **The run's `plan.json`**, for its rounds, iterations and refinement levels
+   (V-13), and its `stops.json` for the rounds early stop ended (V-15), where
+   the status does not say enough.
 
 ## Already checked by the code
 
@@ -396,8 +402,10 @@ of the run's `plan.json`, and the report's Search rows, such as `refine 2×2`.
   rounds of one iteration each, five iterations in all; `fixed` has one round of
   five.
 
-**How to confirm:** count the run's `ite_NNNN/` folders, or the entries of
-`iterations` in `plan.json`: one per iteration. `setup.derived.rounds` gives each
+**How to confirm:** `python3 scripts/show_mra.py <project>/mra/<name>` lists
+each round's iterations and its passes over the angles, and each iteration as
+done or to come. In the files: the run's `ite_NNNN/` folders, or the entries of
+`iterations` in `plan.json`, one per iteration; `setup.derived.rounds` gives each
 round's `iterations` and `refine`.
 
 **What to try:**
@@ -552,9 +560,12 @@ its first iteration, so a round of one iteration, the default, is never cut.
   classes that look alike change their FSC little, so a round can end while the
   report's Changed class column still shows particles moving.
 
-**How to confirm:** `stops.json` and the `early_stop` entry of `plan.json`
-(criterion, threshold, patience); the `class_<k>_fsc_shells` metrics in each
-`ite_NNNN/run.json`; the job log's lines.
+**How to confirm:** `python3 scripts/show_mra.py <project>/mra/<name>` marks
+the iterations early stop left out, names the round it ended, and gives each
+class's shells per iteration beside Changed class. In the files: `stops.json`
+and the `early_stop` entry of `plan.json` (criterion, threshold, patience); the
+`class_<k>_fsc_shells` metrics in each `ite_NNNN/run.json`; the job log's
+lines.
 
 **What to try:**
 - The person thinks a round ended too soon: read the Changed class column of the

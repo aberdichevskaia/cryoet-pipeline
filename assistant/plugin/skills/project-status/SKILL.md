@@ -1,6 +1,6 @@
 ---
 name: project-status
-description: Say where a lane's project stands and why something in it failed. Use when the person asks how a project, a lane, a series or a job is doing, whether it finished, what a QC warning means, or why a step or a job failed.
+description: Say where a lane's project stands and why something in it failed. Use when the person asks how a project, a lane, a series, a job or an MRA run is doing, whether it finished, how long it has left, what a QC warning means, or why a step or a job failed.
 ---
 
 # Project status and diagnosis
@@ -34,7 +34,53 @@ Report what it shows, in a few lines: which series are done, which failed and
 at which step, which are running or waiting. Do not paste the whole table unless
 asked.
 
-## 3. Why a step failed
+## 3. Where an MRA run stands
+
+A lane's `mra` stage, or any run in `<project>/mra/`:
+
+```bash
+python3 scripts/show_mra.py <config>                # the run the lane's [mra] names
+python3 scripts/show_mra.py <project>/mra/<name>    # one run
+python3 scripts/show_mra.py <project>               # every run, a line each
+```
+
+Add `--json` when you need the fields. It reads the run's records and asks
+Slurm about the job the run's lock names; it writes nothing. Use it before
+reading `plan.json`, a `run.json`, `stops.json` or the job log yourself. It
+shows:
+
+- the state: running (the job, its node, its time left), stopped (how the job
+  ended, and whether an iteration was half done), finished, or not known when
+  Slurm cannot be asked;
+- each round: its iterations, its search (low-pass, global or cone, the first
+  step and the last pass's), and its passes over the angles;
+- each iteration: done, running, left out by early stop, or to come; its time,
+  or the estimate; each class's particles; how many changed class; the median
+  CC; how far the poses moved; the even/odd FSC shells when early stop measured
+  them;
+- the checks: classes dropped (V-9), rounds early stop ended (V-15), failed
+  attempts with their error, classes still changing in the run's last
+  iteration (V-13), a job whose time limit ends before the run;
+- about how long is left, and when it should be done.
+
+Report in a few lines: where the run is, how long is left, what the checks
+flag. Do not paste the table unless asked.
+
+- Refinement levels are passes inside each iteration, against one reference,
+  and leave no record (V-13). Never report a pass as done or to come.
+- The estimate is the run's own search rate times the orientations each
+  iteration still to come tries. Give it as "about"; "rough" means a box no
+  finished iteration searched at, and early stop may make the run shorter.
+  There is none before the first iteration has finished.
+- A run stopped by a time limit, or with an iteration half done, carries on
+  from its last finished iteration when it is submitted again: for a lane,
+  `--from-stage mra` after the dry run and a yes (`lane-config` skill).
+- The CC compares iterations within a round only. The even/odd FSC is never a
+  resolution (V-15).
+- A job still waiting in the queue holds no lock and is not in the status:
+  `squeue --me` shows it.
+
+## 4. Why a step failed
 
 ```bash
 python3 scripts/show_failure.py <config> [--series <TS>] [--step <step>]
@@ -68,7 +114,7 @@ Two more sources, where needed:
   and `squeue --me`: what Slurm knows, such as a time limit, memory, or a
   node failure.
 
-## 4. Name the cause
+## 5. Name the cause
 
 1. Look the symptom up in the file of its step in `docs/agent/playbook/`;
    `docs/agent/playbook.md` lists the files. Each also says what a healthy run
@@ -81,7 +127,7 @@ Two more sources, where needed:
 Every conclusion cites a file and line, a QC field, or `sacct`. Two readings
 that both fit are both given, with what would tell them apart.
 
-## 5. Propose what to do
+## 6. Propose what to do
 
 Propose only a recipe from `docs/agent/rerun_recipes.md`, with its parameters
 filled in, and say why that recipe fits. If none fits, say so and ask; do not

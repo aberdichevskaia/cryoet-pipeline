@@ -193,8 +193,8 @@ cryoet visualize-classes --run <project>/mra/<NAME> --class <C> --class <D>
   answer.
 - Anything you read off an image is an impression. Label it as one.
 - Use the bounded tools before whole logs: `scripts/show_project.py`, then
-  `scripts/show_failure.py`. If you need more, read only the lines around what
-  they point at.
+  `scripts/show_failure.py`; for an MRA run, `scripts/show_mra.py`. If you need
+  more, read only the lines around what they point at.
 - Read a data folder with `scripts/show_folder.py`, not with Python of your own.
   It reads the folder the way the lane will, writes nothing, and its refusals
   are the pipeline's. Tomograms, picks or particles made elsewhere are read the

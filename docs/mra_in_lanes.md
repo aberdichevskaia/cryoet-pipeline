@@ -231,6 +231,19 @@ the same plan. How the numbers were asked for goes beside them in `plan.json`
 with its source (the lane, or the rule it was derived by). The journal holds the
 lane's text, the submission's options and who submitted it, as for every stage.
 
+**Where it stands.** `python3 scripts/show_mra.py <config>` (or `<project>/mra/<name>`,
+or `<project>` for every run there, a line each) reads the run's records and asks Slurm
+about the job the run's lock names, and writes nothing. It gives each round (its
+iterations, search and passes over the angles), each iteration (done, running, left out
+by early stop or to come; its time or estimate; class sizes, changed class, median CC,
+how far the poses moved, the even/odd FSC when measured), checks per round (a class
+dropped, a round early stop ended, a failed attempt, classes still changing at the run's
+end, a time limit the run will not fit in) and about how long is left. The estimate is
+the run's own search rate per orientation, card, particle and class, times what each
+iteration still to come searches: on max one rate held across both global rounds of
+g2full (177.9 and 268.4 min of search for 21,561 and 32,583 orientations a search). Its
+header says the rest.
+
 **For the database and a GUI.** `cryoet_pipeline.mra_lane.MraSettings` is the step's
 parameter schema in pydantic, as [database_design.md](database_design.md) asks of
 every step: typed, with defaults and limits, content parameters apart from where
