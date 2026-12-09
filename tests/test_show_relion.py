@@ -231,7 +231,197 @@ def test_the_script_reads_an_export_or_a_project(tmp_path):
     assert "poses against the export" in run(str(export))
     assert json.loads(run(str(export), "--json"))["refine"][0]["finished"] is True
     assert run(str(tmp_path / "ryr1")).strip() == (
-        "run-class1: 40 particles, Refine3D finished at 36.1 A")
+        "run-class1: 40 particles, Refine3D finished at 36.1 A; before and after: not measured")
     nothing = subprocess.run([sys.executable, str(SCRIPT), str(tmp_path)],
                              capture_output=True, text=True)
     assert nothing.returncode != 0 and "no export" in nothing.stderr
+
+
+# Before and after: the two reconstructions of scripts/export_relion.py --submit
+# --before-after, measured with one mask.
+
+BOX = 48
+
+
+def _field(rng: np.random.Generator, envelope) -> np.ndarray:
+    frequency, half = np.fft.fftfreq(BOX) * BOX, np.fft.rfftfreq(BOX) * BOX
+    z, y, x = np.meshgrid(frequency, frequency, half, indexing="ij")
+    shells = np.sqrt(x * x + y * y + z * z)
+    white = np.fft.rfftn(rng.normal(size=(BOX,) * 3))
+    return np.fft.irfftn(white * envelope(shells), s=(BOX,) * 3, axes=(0, 1, 2))
+
+
+def _halves(seed: int, last: int) -> tuple[np.ndarray, np.ndarray]:
+    """Two half maps sharing a signal over independent white noise of the same power,
+    the signal-to-noise ratio in shell k being A exp(-k/2), A such that SNR/(1+SNR), the
+    FSC the halves should give, is 0.143 half a shell past `last`."""
+    rng = np.random.default_rng(seed)
+    amplitude = 0.143 / 0.857 * np.exp((last + 0.5) / 2.0)
+    signal = _field(rng, lambda k: np.sqrt(amplitude * np.exp(-k / 2.0)))
+    return signal + rng.normal(size=signal.shape), signal + rng.normal(size=signal.shape)
+
+
+def _write_map(path: Path, volume: np.ndarray) -> None:
+    import mrcfile
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with mrcfile.new(path, overwrite=True) as handle:
+        handle.set_data(np.asarray(volume, dtype=np.float32))
+        handle.voxel_size = PIXEL
+
+
+def _before_after(export: Path, *, before: int | None, after: int | None,
+                  codes=None, seed=0) -> Path:
+    """before_after/job002 as its job leaves it: the half maps of each reconstruction
+    whose halves cross 0.143 after the given shell, and the exit codes."""
+    out = export / "before_after" / "job002"
+    out.mkdir(parents=True)
+    for poses, last in (("mra", before), ("relion", after)):
+        if last is not None:
+            for number, half in enumerate(_halves(seed + last, last), start=1):
+                _write_map(out / poses / f"half{number}.mrc", half)
+    codes = codes if codes is not None else {"mra": 0, "relion": 0}
+    (out / "exit_codes.txt").write_text("".join(f"{k} {v}\n" for k, v in codes.items()))
+    return out
+
+
+def _measured(tmp_path: Path, **made) -> tuple[Path, dict]:
+    particles = _particles()
+    export = _export(tmp_path, particles)
+    _refine(export, particles)
+    _before_after(export, **made)
+    return export, show_relion.read_export(export)["refine"][0]["before_after"]
+
+
+def test_the_yardstick_finds_the_crossing_the_halves_were_made_with():
+    """Independent of the code it checks: halves made to an SNR of known decay, whose
+    FSC, SNR/(1+SNR), falls through 0.143 between two known shells."""
+    for last in (6, 10, 14, 18):
+        found = show_relion.fsc(*_halves(last, last), None, PIXEL)["0.143"]
+        assert abs(found["shells"] - last) <= 1
+        assert found["angstrom"] == pytest.approx(BOX * PIXEL / (found["shells"] + 1))
+
+
+def test_poses_that_give_a_finer_map_are_an_improvement(tmp_path):
+    export, found = _measured(tmp_path, before=10, after=18)
+    assert found["state"] == "measured" and found["mask"] is None and found["box"] == BOX
+    assert found["judgement"]["verdict"] == "better" and found["judgement"]["shells"] >= 6
+    assert found["fsc"]["relion"]["0.143"]["angstrom"] < 40.0 and found["checks"] == []
+    status = show_relion.read_export(export)
+    text = "\n".join(show_relion.render(status))
+    assert "before and after (before_after/job002)" in text and "without a mask" in text
+    assert "at the export's poses" in text and "at Refine3D's poses" in text
+    assert "= RELION improved the map" in text and "raises their curve if anything" in text
+    assert show_relion.overview_line(status).endswith("before and after: better")
+
+
+def test_poses_that_give_a_coarser_map_show_no_gain_not_how_much_worse(tmp_path):
+    _, found = _measured(tmp_path, before=18, after=10)
+    assert found["judgement"]["verdict"] == "coarser"
+    assert "brought no gain, not how much worse" in found["judgement"]["text"]
+    # At 58.6 A RELION's halves are still joined (up to 40 A): not independent either.
+    assert any("still joined (up to 40 A)" in one for one in found["checks"])
+
+
+def test_within_one_shell_is_no_clear_change(tmp_path):
+    _, found = _measured(tmp_path, before=14, after=14, seed=1)
+    assert found["judgement"]["verdict"] == "same"
+    assert abs(found["judgement"]["shells"]) < show_relion.CLEAR_SHELLS
+
+
+def test_halves_that_agree_to_nyquist_cannot_tell_and_none_that_never_agree():
+    flat = {"correlation": [0.9] * 24, "0.143": {"shells": 24, "angstrom": None}}
+    assert show_relion.judge(flat, flat, 26.9)["verdict"] == "unknown"
+    assert "the pixel limits both" in show_relion.judge(flat, flat, 26.9)["text"]
+    never = {"correlation": [0.0] * 24, "0.143": {"shells": 0, "angstrom": None}}
+    assert "neither pair" in show_relion.judge(never, never, 26.9)["text"]
+
+
+def test_the_exports_mask_is_used_when_it_fits_the_half_maps(tmp_path):
+    particles = _particles()
+    export = _export(tmp_path, particles)
+    _refine(export, particles)
+    _before_after(export, before=10, after=18)
+    _write_map(export / "reference" / "mask.mrc", np.ones((BOX,) * 3))
+    found = show_relion.read_export(export)["refine"][0]["before_after"]
+    assert found["mask"] == "reference/mask.mrc" and found["judgement"]["verdict"] == "better"
+    _write_map(export / "reference" / "mask.mrc", np.ones((BOX // 2,) * 3))
+    found = show_relion.read_export(export)["refine"][0]["before_after"]
+    assert found["mask"] is None
+    assert any("measured without it" in one for one in found["checks"])
+
+
+def test_refine3ds_own_halves_are_measured_beside_what_relion_reported(tmp_path):
+    particles = _particles()
+    export = _export(tmp_path, particles)
+    job = _refine(export, particles)
+    _before_after(export, before=10, after=18)
+    for number, half in enumerate(_halves(18, 18), start=1):
+        _write_map(job / f"run_half{number}_class001_unfil.mrc", half)
+    status = show_relion.read_export(export)
+    assert status["refine"][0]["before_after"]["refine_halves"]["shells"] == 18
+    text = "\n".join(show_relion.render(status))
+    assert "Refine3D own halves, unmasked" in text and "(RELION reported 36.1 A)" in text
+
+
+def test_a_failed_or_unfinished_job_says_where_to_look(tmp_path):
+    _, found = _measured(tmp_path, before=None, after=18, codes={"mra": 1, "relion": 0})
+    assert found["state"] == "failed"
+    assert any("exit 1): see before_after/job002/mra.log" in one for one in found["checks"])
+    _, found = _measured(tmp_path / "b", before=None, after=None, codes={})
+    assert found["state"] == "not finished"
+    assert any("nothing reconstructed yet" in one for one in found["checks"])
+
+
+def test_an_unmeasured_export_names_the_job_that_measures_it(tmp_path):
+    particles = _particles()
+    export = _export(tmp_path, particles)
+    _refine(export, particles)
+    text = "\n".join(show_relion.render(show_relion.read_export(export)))
+    assert "did RELION improve on the export? Not measured yet" in text
+    assert f"--submit {export} --config <a lane config of the project> --before-after" in text
+    _refine(export, particles, finished=False)
+    (export / "Refine3D" / "job002" / "run_data.star").unlink()
+    text = "\n".join(show_relion.render(show_relion.read_export(export)))
+    assert "Not measured yet" not in text
+
+
+def test_the_exports_check_says_whether_relion_sees_the_particles_where_we_put_them(tmp_path):
+    export, _ = _measured(tmp_path, before=10, after=18,
+                          codes={"mra": 0, "relion": 0, "export_check": 0})
+    report = export / "before_after" / "job002" / "export_check" / "particle_check.json"
+    report.parent.mkdir()
+    passed = {"tag": {"passed": True, "shift_zyx_voxel": [0.1, -0.17, 0.0], "reasons": []}}
+    report.write_text(json.dumps({"series": "039", "passed": True, "results": passed}))
+    text = "\n".join(show_relion.render(show_relion.read_export(export)))
+    assert "export check on series 039: passed" in text and "offsets up to 0.17 voxel" in text
+    failed = {"p3": {"passed": False, "shift_zyx_voxel": [2.1, 0.0, 0.0],
+                     "reasons": ["offset [2.1, 0.0, 0.0] voxel"]}}
+    report.write_text(json.dumps({"series": "039", "passed": False, "results": failed}))
+    text = "\n".join(show_relion.render(show_relion.read_export(export)))
+    assert "export check on series 039: FAILED" in text and "p3: offset [2.1" in text
+    report.unlink()
+    (export / "before_after" / "job002" / "exit_codes.txt").write_text(
+        "mra 0\nrelion 0\nexport_check 1\n")
+    found = show_relion.read_export(export)["refine"][0]["before_after"]
+    assert any("the export's check stopped (exit 1)" in one for one in found["checks"])
+
+
+def test_the_mask_keeps_the_particle_and_leaves_the_noise_around_it_out():
+    """A particle in the middle of its box, white noise over all of it: with the mask
+    round the particle the halves agree further than without."""
+    centre = np.indices((BOX,) * 3) - BOX // 2
+    inside = (np.sqrt((centre**2).sum(axis=0)) <= 10).astype(np.float32)
+    rng = np.random.default_rng(5)
+    particle = _field(rng, lambda k: np.sqrt(40.0 * np.exp(-k / 2.0))) * inside
+    a, b = (particle + 0.3 * rng.normal(size=particle.shape) for _ in range(2))
+    masked = show_relion.fsc(a, b, inside, PIXEL)["0.143"]["shells"]
+    unmasked = show_relion.fsc(a, b, None, PIXEL)["0.143"]["shells"]
+    assert masked >= unmasked + 2
+
+
+def test_half_maps_of_a_reconstruction_that_failed_are_not_measured(tmp_path):
+    _, found = _measured(tmp_path, before=10, after=18, codes={"mra": 0, "relion": 139})
+    assert found["state"] == "failed" and "judgement" not in found
+    assert any("did not reconstruct at Refine3D's poses (exit 139)" in one
+               for one in found["checks"])

@@ -1136,6 +1136,14 @@ def test_a_run_the_person_answered_after_its_dry_run_asks_nothing(tmp_path):
     rows = [*asked, _typed("да"), *_ran(submit + " --dry-run"), _typed("да")]
     assert decide(submit + " --reason 'Anna said yes, 4 A40s'", *rows) == "allow"
     assert decide(run, *rows) is None  # the script's last dry run is now the submission
+    # The job that measures whether RELION improved the map: its dry run asks nothing,
+    # its submission nothing after an answer, and the answer is for it alone.
+    before_after = submit + " --before-after"
+    assert decide(before_after + " --dry-run", *rows) == "allow"
+    rows = [*rows, *_ran(before_after + " --dry-run"), _typed("yes, measure it")]
+    assert decide(before_after + " --reason 'Anna asked whether RELION improved it'",
+                  *rows) == "allow"
+    assert decide(submit + " --reason 'Anna said yes, 4 A40s'", *rows) is None
     # Codex never gets an allow; a run with nobody to ask is refused.
     assert decide(run, *asked, _typed("да"), env={"CODEX_THREAD_ID": "t-1"}) is None
     headless = _guard(run, cwd=ROOT, transcript_path=_transcript(
