@@ -4,7 +4,7 @@
 After an MRA run someone says which class looks right; this writes that class
 for RELION's high-resolution refinement (docs/relion_export.md):
 
-    python scripts/export_relion.py --run <project>/mra/<NAME> --class 1 --dry-run
+    python scripts/export_relion.py --dry-run --run <project>/mra/<NAME> --class 1
     python scripts/export_relion.py --run <project>/mra/<NAME> --class 1
 
 The dry run prints what would be written and writes nothing: the particles, the
@@ -27,8 +27,8 @@ run-record layout (run.json written last, the folder renamed into place):
 Picks or particle stacks leave the same way without an MRA run, for someone who goes
 on in RELION after picking (docs/entry_and_exit.md, Exits):
 
-    python scripts/export_relion.py --project <project> \\
-        --particles TS_01:picks:pytom TS_02:picks:pytom --box 48 --dry-run
+    python scripts/export_relion.py --dry-run --project <project> \\
+        --particles TS_01:picks:pytom TS_02:picks:pytom --box 48
 
 Each particle is placed and posed as an MRA run of its extracted stack would start
 (relion_export.read_particle_set), and then converted as a class's particles are.
@@ -39,8 +39,8 @@ Picks with no poses, or only some, go as positions only.
 The export submits nothing, and has not run relion_commands.sh. --submit then runs
 it in a Slurm job, after its own dry run:
 
-    python scripts/export_relion.py --submit <project>/relion/<NAME>-class1 \\
-        --config configs/lanes/<lane>.toml --dry-run
+    python scripts/export_relion.py --dry-run --submit <project>/relion/<NAME>-class1 \\
+        --config configs/lanes/<lane>.toml
 
 The job takes where it runs and its memory from a stage of that lane (--stage, or of
 its GPU stages for a class the MRA's, else the last), and asks for relion_commands.sh's
@@ -1837,8 +1837,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     print(f"next, RELION in a job (README.md): {hint}")
     print(
-        f"or, with the journal's checks: python3 scripts/export_relion.py --submit {plan.out} "
-        "--config <a lane config of the project> --dry-run"
+        f"or, with the journal's checks: python3 scripts/export_relion.py --dry-run --submit "
+        f"{plan.out} --config <a lane config of the project>"
     )
     if args.relion_check:
         return 0 if relion_check(plan, args.relion_check, args.threads) else 1

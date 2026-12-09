@@ -8,8 +8,8 @@
 #
 # Which settings let pytom see the ribosomes in the lane's tomograms?
 #
-#     python3 scripts/submit_recipe.py pick-ablation configs/lanes/ribo-mdc.toml \
-#         --series TS_0463 --dry-run
+#     python3 scripts/submit_recipe.py --dry-run pick-ablation configs/lanes/ribo-mdc.toml \
+#         --series TS_0463
 #
 # submit_recipe.py runs it where the lane picks, checks it first and journals it in
 # the project; its dry run refuses today's lanes, as the job's own check does (see

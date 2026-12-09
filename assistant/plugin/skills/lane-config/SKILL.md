@@ -202,7 +202,7 @@ be. Fix every key it names.
 A lane:
 
 ```bash
-python3 scripts/submit_lanes.py <config> [--from-stage <stage>] [--overwrite] --dry-run
+python3 scripts/submit_lanes.py --dry-run <config> [--from-stage <stage>] [--overwrite]
 ```
 
 A lane with an `mra` stage:
@@ -241,7 +241,7 @@ A recipe, which is one of the experiments written in advance:
 
 ```bash
 python3 scripts/submit_recipe.py --list
-python3 scripts/submit_recipe.py <recipe> <config> [--series <TS>] [--set NAME=VALUE] [--overwrite] --dry-run
+python3 scripts/submit_recipe.py --dry-run <recipe> <config> [--series <TS>] [--set NAME=VALUE] [--overwrite]
 ```
 
 Then:

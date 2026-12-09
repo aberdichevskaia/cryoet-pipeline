@@ -149,7 +149,7 @@ fit, defocus changes steadily with tilt angle.
 
 **What to try, cheap to expensive:**
 1. Run the window test on one series (recipe C):
-   `python3 scripts/submit_recipe.py ctf-window <lane config> --series <TS> --dry-run`.
+   `python3 scripts/submit_recipe.py --dry-run ctf-window <lane config> --series <TS>`.
    - It fits the series four ways under labels of its own: ±1000, ±5000 and
      ±10000 Å, and ±5000 Å with CTFFIND5's sample tilt. It touches nothing of
      the lane's.

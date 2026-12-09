@@ -379,7 +379,9 @@ def test_an_unmeasured_export_names_the_job_that_measures_it(tmp_path):
     _refine(export, particles)
     text = "\n".join(show_relion.render(show_relion.read_export(export)))
     assert "did RELION improve on the export? Not measured yet" in text
-    assert f"--submit {export} --config <a lane config of the project> --before-after" in text
+    # --dry-run right after the script: the form Codex's rules let run outside its sandbox.
+    assert (f"scripts/export_relion.py --dry-run --submit {export} "
+            "--config <a lane config of the project> --before-after") in text
     _refine(export, particles, finished=False)
     (export / "Refine3D" / "job002" / "run_data.star").unlink()
     text = "\n".join(show_relion.render(show_relion.read_export(export)))

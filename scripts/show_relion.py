@@ -584,8 +584,8 @@ def render_before_after(found: dict[str, Any], job: dict[str, Any],
         if not job["finished"]:
             return []
         return [f"  did RELION improve on the export? Not measured yet: a short job does it, "
-                f"scripts/export_relion.py --submit {status['export']} --config <a lane "
-                "config of the project> --before-after --dry-run"]
+                f"scripts/export_relion.py --dry-run --submit {status['export']} --config "
+                "<a lane config of the project> --before-after"]
     if found["state"] != "measured":
         return [f"  before and after ({where}): {found['state']}"]
     nyquist = 2.0 * found["pixel_angstrom"]

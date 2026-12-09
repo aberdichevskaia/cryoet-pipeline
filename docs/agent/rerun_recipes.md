@@ -134,7 +134,7 @@ one series, one step, four variants under their own labels, then
 It is submitted as the recipe `ctf-window`:
 
 ```bash
-python3 scripts/submit_recipe.py ctf-window configs/lanes/ryr1-bin8.toml --series 039 --dry-run
+python3 scripts/submit_recipe.py --dry-run ctf-window configs/lanes/ryr1-bin8.toml --series 039
 ```
 
 A recipe runs where the lane runs the step it repeats: the partition, QOS and GPU

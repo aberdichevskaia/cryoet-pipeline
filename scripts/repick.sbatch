@@ -13,8 +13,8 @@
 # then writes the new picks followed by the null decoys, which were picked the same
 # way. Submit from the repo root:
 #
-#   python3 scripts/submit_recipe.py repick configs/lanes/ribo-mdc.toml \
-#       --set LABEL=bin8-solved --dry-run
+#   python3 scripts/submit_recipe.py --dry-run repick configs/lanes/ribo-mdc.toml \
+#       --set LABEL=bin8-solved
 #
 # submit_recipe.py takes the lane's series unless --series names others, runs it
 # where the lane picks, checks it first and journals it in the project. Given to

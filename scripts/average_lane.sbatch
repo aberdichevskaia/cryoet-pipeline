@@ -8,9 +8,9 @@
 # series at its threshold from scripts/qc_dynamo_picks.py, then refine them all
 # together with independent halves. Submit from the repo root, e.g.
 #
-#   python3 scripts/submit_recipe.py average configs/lanes/ribo-bin8.toml --overwrite \
-#       --set THRESHOLDS=outputs/ribo2/dynamo/pick-qc/thresholds.json --set MASK=381.6 \
-#       --dry-run
+#   python3 scripts/submit_recipe.py --dry-run average configs/lanes/ribo-bin8.toml \
+#       --overwrite --set THRESHOLDS=outputs/ribo2/dynamo/pick-qc/thresholds.json \
+#       --set MASK=381.6
 #
 # submit_recipe.py runs it on the partition the lane reconstructs on, checks it
 # first and journals it in the project. Given to sbatch by hand (--export=ALL, with

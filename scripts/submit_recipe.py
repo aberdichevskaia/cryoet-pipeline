@@ -5,7 +5,7 @@ with the checks and the journal of scripts/submit_lanes.py.
 Run from the repo root on the submit node:
 
     python3 scripts/submit_recipe.py --list
-    python3 scripts/submit_recipe.py ctf-window configs/lanes/ryr1-bin8.toml --series 039 --dry-run
+    python3 scripts/submit_recipe.py --dry-run ctf-window configs/lanes/ryr1-bin8.toml --series 039
     python3 scripts/submit_recipe.py repick configs/lanes/ribo-mdc.toml --set LABEL=bin8-solved
     python3 scripts/submit_recipe.py average configs/lanes/ribo-bin8.toml --overwrite \\
         --set THRESHOLDS=outputs/ribo2/dynamo/pick-qc/thresholds.json --set MASK=381.6

@@ -7,8 +7,8 @@
 #
 # Why do the ryr1 CTF fits fail past ~12 degrees, while the ribosome ones did not?
 #
-#     python3 scripts/submit_recipe.py ctf-window configs/lanes/ryr1-bin8.toml \
-#         --series 039 --dry-run
+#     python3 scripts/submit_recipe.py --dry-run ctf-window configs/lanes/ryr1-bin8.toml \
+#         --series 039
 #
 # submit_recipe.py runs it where the lane runs estimate-ctf, checks it first and
 # journals it in the project. Given to sbatch by hand, with PROJECT, CONFIG and
