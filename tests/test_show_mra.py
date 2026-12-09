@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 import uuid
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -199,12 +199,31 @@ def test_a_running_run_is_estimated_from_its_own_search_rate(
     assert status.remaining_minutes == pytest.approx(
         four.estimate_minutes - 1.0 + five.estimate_minutes)
     assert status.finish_at is not None and "rough" in (status.eta_basis or "")
+    # The iteration the job is on: its estimate less the minute it has run.
+    assert status.current_minutes == pytest.approx(four.estimate_minutes - 1.0)
+    assert datetime.fromisoformat(status.current_finish_at or "") == (
+        now + timedelta(minutes=status.current_minutes)).replace(second=0, microsecond=0)
     # Five seconds left of the job's limit: it will not see the run's end.
     [limit] = [check for check in status.checks if "time limit" in check.text]
     assert limit.level == "W" and "in iteration 4" in limit.text
     lines = "\n".join(show_mra.render(status))
     assert "running iteration 4 of 5 (round 4 of 5)" in lines
     assert "job 777 (ryr1-mra) RUNNING on maxg14" in lines
+    left = show_mra._duration(status.current_minutes)
+    assert f"  iteration 4: about {left} left, done near " in lines
+    assert f"  whole MRA: about {show_mra._duration(status.remaining_minutes)} left" in lines
+    assert "early stop" not in lines
+    assert f"left: about {left} of iteration 4, about " in show_mra.overview_line(status)
+    # With early stop on, the whole MRA's estimate says it does not foresee it.
+    stopping = replace(status, early_stop={"criterion": "fsc", "patience": 1})
+    assert "early stop, which is on, may leave some out" in "\n".join(
+        show_mra.render(stopping))
+    assert show_mra.overview_line(stopping).count("(early stop not counted)") == 1
+    # Past its estimate, the iteration has nothing left to count.
+    late = show_mra.read_status(run, now=now + timedelta(minutes=four.estimate_minutes))
+    assert late.current_minutes == 0.0
+    assert late.remaining_minutes == pytest.approx(five.estimate_minutes)
+    assert "  iteration 4: past its estimate of about " in "\n".join(show_mra.render(late))
 
 
 def test_a_job_that_ended_mid_iteration_leaves_the_run_stopped(
@@ -217,6 +236,15 @@ def test_a_job_that_ended_mid_iteration_leaves_the_run_stopped(
     status = show_mra.read_status(run)
     assert status.state == "stopped" and status.current == 3
     assert status.iterations[2].state == "attempt left" and status.finish_at is None
+    # The half-done attempt is not kept: iteration 3 counts from its start, with no time
+    # to end near until a job is on it.
+    three = status.iterations[2]
+    assert status.current_minutes == pytest.approx(three.estimate_minutes)
+    assert status.current_finish_at is None
+    lines = "\n".join(show_mra.render(status))
+    assert (f"  iteration 3: about {show_mra._duration(three.estimate_minutes)}, from its "
+            "start, once a job is on it") in lines
+    assert "  whole MRA: about " in lines and "of computing, once a job is on it" in lines
     [stopped] = [check for check in status.checks if check.level == "W"]
     assert "job 777 ended TIMEOUT while iteration 3 was half done" in stopped.text
     assert "carries on with iteration 3" in stopped.text

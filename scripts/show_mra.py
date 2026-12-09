@@ -49,8 +49,12 @@ its search tries (every pass of its grid, counted as the search counts them), th
 particles and the classes still alive, plus the median time this run spent outside the
 search. A rate comes from iterations searched at the same box; for a box no finished
 iteration searched at, the nearest box's rate is scaled by the voxels, and the estimate
-says so. It assumes the cards of the last finished iteration. Early stop may leave
-iterations out: the estimate counts them all. There is no estimate before the first
+says so. It assumes the cards of the last finished iteration. Two estimates are given:
+the iteration a job is on, its estimate less the time it has run, or the one a job
+will go on with, from its start, since a half-done attempt is not kept; and the whole
+MRA, every iteration to come. Early stop may leave iterations out, which the whole
+MRA's estimate does not foresee: with early stop on, it says so. While a job is on the
+run, each comes with the time it ends near. There is no estimate before the first
 iteration has finished. A job still waiting in the queue holds no lock and is not seen
 here: `squeue --me`.
 """
@@ -172,7 +176,14 @@ class Status:
     rounds: list[Round]
     iterations: list[Iteration]
     remaining_minutes: float | None
+    """About how long the whole MRA has left: every iteration to come, early stop or not."""
     finish_at: str | None
+    """When the whole MRA ends at that, while a job is on it."""
+    current_minutes: float | None
+    """About how long the iteration a job is on, or will go on with, has left; a half-done
+    attempt a stopped job left counts from its start."""
+    current_finish_at: str | None
+    """When that iteration ends, while a job is on it."""
     eta_basis: str | None
     job: dict[str, Any] | None
     checks: list[Check]
@@ -537,6 +548,10 @@ def read_status(run: Path, *, slurm: bool = True, now: datetime | None = None,
         iterations[number].channels = alive
     remaining, basis = _estimate([iterations[n] for n in path.done], records,
                                  [iterations[n] for n in to_come], count)
+    current_left = None
+    if current and current in to_come and (item := iterations[current]).estimate_minutes:
+        spent = item.minutes if item.state == "running" and item.minutes is not None else 0.0
+        current_left = max(item.estimate_minutes - spent, 0.0)
 
     if path.finished:
         state = "finished"
@@ -557,10 +572,14 @@ def read_status(run: Path, *, slurm: bool = True, now: datetime | None = None,
         planned=planned, done=list(path.done), left_out=list(path.left_out), to_come=to_come,
         rounds=_rounds(spans, plan, iterations, box, pixel, path),
         iterations=list(iterations.values()), remaining_minutes=remaining, finish_at=None,
-        eta_basis=basis, job=job, checks=[], report=_report(run, records),
+        current_minutes=current_left, current_finish_at=None, eta_basis=basis, job=job,
+        checks=[], report=_report(run, records),
     )
     if remaining is not None and to_come and state == "running":
         status.finish_at = (now + timedelta(minutes=remaining)).isoformat(timespec="minutes")
+    if current_left is not None and state == "running":
+        status.current_finish_at = (now + timedelta(minutes=current_left)).isoformat(
+            timespec="minutes")
     status.checks = _run_checks(status, iterations, failures, setup is not None)
     return status
 
@@ -792,18 +811,10 @@ def render(status: Status) -> list[str]:
         progress += f", {len(status.left_out)} left out by early stop"
     if status.to_come:
         progress += f", to come {len(status.to_come)}"
-        if status.remaining_minutes is not None and status.finish_at is not None:
-            progress += (f"; about {_duration(status.remaining_minutes)} left, done near "
-                         f"{_clock(status.finish_at)}")
-        elif status.remaining_minutes is not None:
-            progress += (f"; about {_duration(status.remaining_minutes)} of computing, once a "
-                         "job is on it")
-        else:
-            progress += "; no estimate before an iteration has finished"
     lines.append(progress)
+    lines += _time_left(status)
     if status.eta_basis:
-        lines.append(f"  estimate: {status.eta_basis}"
-                     + ("; early stop may leave some out" if status.early_stop else ""))
+        lines.append(f"  estimate: {status.eta_basis}")
 
     lines += ["", "rounds"]
     rows = [["round", "iterations", "search", "passes", "finest"]]
@@ -833,6 +844,40 @@ def render(status: Status) -> list[str]:
         or ["  nothing to flag"]
     if status.report:
         lines += ["", f"report  {status.report}"]
+    return lines
+
+
+def _time_left(status: Status) -> list[str]:
+    """About how long the iteration a job is on, or will go on with, has left, and the
+    whole MRA; while a job is on them, when each ends."""
+    if not status.to_come:
+        return []
+    if status.remaining_minutes is None:
+        return ["  time left: no estimate before an iteration has finished"]
+    running = status.state == "running"
+    lines = []
+    number = status.current
+    item = status.iterations[number - 1] if number else None
+    if item is not None and item.estimate_minutes and status.current_minutes is not None:
+        text = f"  iteration {number}: "
+        if running and item.minutes is not None and item.minutes >= item.estimate_minutes:
+            text += (f"past its estimate of about {_duration(item.estimate_minutes)}, running "
+                     f"for {_duration(item.minutes)}")
+        elif running:
+            text += (f"about {_duration(status.current_minutes)} left, done near "
+                     f"{_clock(status.current_finish_at)}")
+        else:
+            text += (f"about {_duration(status.current_minutes)}"
+                     + (", from its start" if item.state == "attempt left" else "")
+                     + ", once a job is on it")
+        lines.append(text)
+    text = f"  whole MRA: about {_duration(status.remaining_minutes)}"
+    text += (f" left, done near {_clock(status.finish_at)}" if running and status.finish_at
+             else " of computing, once a job is on it")
+    if status.early_stop:
+        text += ("; it counts every iteration to come, and early stop, which is on, may "
+                 "leave some out")
+    lines.append(text)
     return lines
 
 
@@ -882,7 +927,12 @@ def overview_line(status: Status) -> str:
     if last is not None and last.changed is not None and last.classes:
         text += f"; changed {100 * last.changed / sum(last.classes.values()):.1f}% in the last"
     if status.to_come and status.remaining_minutes is not None:
-        text += f"; about {_duration(status.remaining_minutes)} left"
+        parts = [f"about {_duration(status.remaining_minutes)} of the whole MRA"]
+        if status.current and status.current_minutes is not None:
+            parts.insert(0, f"about {_duration(status.current_minutes)} of iteration "
+                            f"{status.current}")
+        text += ("; left: " + ", ".join(parts)
+                 + (" (early stop not counted)" if status.early_stop else ""))
     warnings = sum(check.level == "W" for one in status.rounds for check in one.checks)
     warnings += sum(check.level == "W" for check in status.checks)
     if warnings:
