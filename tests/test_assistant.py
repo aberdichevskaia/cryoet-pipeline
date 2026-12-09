@@ -387,6 +387,7 @@ def _guard(
     cwd: Path | None = None,
     env: dict[str, str] | None = None,
     tool_input: dict[str, str] | None = None,
+    transcript_path: str | None = None,
 ) -> subprocess.CompletedProcess:
     call: dict = {
         "tool_name": tool,
@@ -394,6 +395,8 @@ def _guard(
     }
     if cwd is not None:
         call["cwd"] = str(cwd)
+    if transcript_path is not None:
+        call["transcript_path"] = transcript_path
     environ = {
         name: value for name, value in os.environ.items() if not name.startswith("CRYOET_LIBRARY")
     }
@@ -432,6 +435,11 @@ def _guard(
         "command sbatch x",
         "command -p sbatch x",
         "command -v ls && sbatch x",
+        # A # inside a word, a substitution in double quotes and a second line:
+        # each hid the sbatch from the guard until 8 December 2026.
+        "ls a#b; sbatch x",
+        'echo "$(sbatch x)"',
+        "ls\nsbatch x",
         # RELION itself, which would compute on the login node.
         "relion_refine --i particles.star --o Refine3D/run",
         "mpirun -n 3 relion_refine_mpi --ios Extract/job001/optimisation_set.star",
@@ -466,6 +474,9 @@ def test_the_guard_blocks_jobs_batch_scripts_and_journal_writes(command):
         "cat outputs/ryr1/relion/run2-class1/relion_commands.sh",
         "python3 scripts/export_relion.py --run outputs/ryr1/mra/run2 --class 1 --dry-run",
         'python3 scripts/export_relion.py --run outputs/ryr1/mra/run2 --class 1 --reason "Anna"',
+        # A here-document's lines are its command's input, not commands.
+        "cat > notes.txt <<'EOF'\nsbatch x\nEOF",
+        'grep "#" outputs/ryr1/journal.jsonl',
     ],
 )
 def test_the_guard_lets_the_rest_through(command):
@@ -819,6 +830,177 @@ def test_inside_the_library_every_command_only_reads(library):
     env = library_env(library)
     assert _guard("rm text/imod/newstack.md", cwd=library["snapshot"], env=env).returncode == 2
     assert _guard("grep -rn newstack text", cwd=library["snapshot"], env=env).returncode == 0
+
+
+# --- What only reads, let through without asking ------------------------------------
+
+
+def test_a_session_shows_only_the_prompt_a_summary_and_the_answer():
+    settings = json.loads((ASSISTANT / "settings.json").read_text())
+    assert settings["viewMode"] == "focus"
+    # No tips about Claude's own features, and one plain word while it works.
+    assert settings["spinnerTipsEnabled"] is False
+    assert settings["spinnerVerbs"] == {"mode": "replace", "verbs": ["Working"]}
+    hooks = settings["hooks"]["PreToolUse"]
+    (entry,) = [one for one in hooks if one["matcher"] == "Read|Grep|Glob"]
+    (command,) = [hook["command"] for hook in entry["hooks"]]
+    assert command == 'python3 "$CLAUDE_PROJECT_DIR/assistant/guard.py"'
+
+
+def _decision(command: str = "", tool: str = "Bash", *, home: Path, **options) -> str | None:
+    """The guard's answer for a call that Claude Code makes: "allow", or None for
+    a call it leaves to the rules, which ask."""
+    env = {"HOME": str(home), "CODEX_THREAD_ID": "", "CRYOET_ASSISTANT": ""}
+    env.update(options.pop("env", {}))
+    result = _guard(command, tool, cwd=options.pop("cwd", ROOT), env=env, **options)
+    assert result.returncode == 0, result.stderr
+    if not result.stdout.strip():
+        return None
+    return json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # Chains that asked in the evaluation runs, each a question to a biologist.
+        'for s in 039 096 097; do echo "== $s"; ls outputs/ryr1/qc/$s/; done',
+        "cd outputs/ryr1/alignments/097/fine; grep -n -i -A35 'view  *rotation' x.log | head -80",
+        "ls outputs/ryr1/; cat outputs/ryr1/ctf-wide-window.toml; ls outputs/ryr1 | head",
+        'L=$(ls outputs/hiv/logs/a.log 2>/dev/null || find . -name a.log | head -1); grep gpu "$L"',
+        'echo "CTFFIND5=${CTFFIND5:-<unset>}"; command -v ctffind5 ctffind; ls -d /fast/x/ctf*',
+        "diff <(grep ctf configs/lanes/ryr1-bin8.toml) <(grep ctf configs/lanes/ryr1-bin4.toml)",
+        "sed -n 150,260p src/cryoet_pipeline/backends/ctf.py; grep -rn schema_version src | head",
+        "grep -h '^SubFramePath' data/hela/*.mdoc | sed 's#.*/##' | sort | uniq -c",
+        "squeue --me 2>&1 | head; sacct -j 3789923,3789938 -o JobID,State,ExitCode 2>&1 | head -20",
+        "python3 scripts/show_project.py configs/lanes/ryr1-bin4.toml --series 097 --json | head",
+        "python scripts/submit_lanes.py --help 2>&1 | head -40",
+        "python3 -I -m json.tool outputs/ribo-mdc/manifests/TS_0306.json | head -70",
+        "printenv CTFFIND5; type -a ctffind ctffind5",
+        "shasum -a 256 configs/lanes/ribo-mdc.toml outputs/ribo-mdc/*.toml",
+        "find outputs/ryr1 -name '*.tlt' | head",
+        "bash -c 'ls outputs && wc -l outputs/ryr1/journal.jsonl'",
+        "cryoet visualize-classes --help",
+        "grep -c x f > /dev/null 2>&1",
+        "ls ~/Developer/project/outputs",
+        "if [ -f outputs/x.toml ]; then cat outputs/x.toml; else echo none; fi",
+    ],
+)
+def test_the_guard_lets_a_line_that_only_reads_run_without_asking(command, tmp_path):
+    assert _decision(command, home=tmp_path) == "allow", command
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # Writes, waits and runs.
+        "ls > files.txt",
+        "cat a >> b",
+        "cat a >& out",
+        "grep x f | tee out",
+        "mkdir -p outputs/ribo-mdc/configs",
+        "rm outputs/x.toml",
+        "sed -i 's/a/b/' configs/lanes/ryr1-bin8.toml",
+        "sed 's/a/b/w out' f",
+        "sed -e 's/x/y/e' f",
+        "sed -f script.sed f",
+        "find outputs -name '*.tmp' -delete",
+        "find . -exec cat {} +",
+        "sort -o sorted.txt f",
+        "uniq a b",
+        "tail -f outputs/ryr1/logs/x.log",
+        "until ! squeue --me | grep -q 1; do sleep 60; done",
+        "watch squeue --me",
+        "python3 -c 'import json; print(1)'",
+        "python3 - <<'EOF'\nprint(1)\nEOF",
+        "python3 scripts/submit_lanes.py c.toml --dry-run | tail",
+        "python3 scripts/export_relion.py --help --submit",
+        "python3 -m json.tool a.json b.json",
+        "python3 .scratch.py data/x.tif",
+        "awk '{print > \"out\"}' f",
+        "bash steps.sh",
+        "bash -c 'rm x'",
+        "./cat f",
+        "ls | xargs rm",
+        "git diff configs/lanes/ribo-mdc.toml",
+        "curl -s https://download.pytorch.org/whl/cu129/torch/",
+        "scancel 123",
+        "scontrol hold 123",
+        'eval "ls"',
+        "cd $R; ls",
+        # What a shell runs that a reader of words would miss.
+        'echo "$(rm -rf x)"',
+        "echo `touch x`",
+        "ls a#b; rm x",
+        "ls\nrm x",
+        "$(echo rm) x",
+        "x=$((1+2)); echo $x",
+        "case a in a) rm x;; esac",
+        # Secrets: logins, keys, tokens, and searches that reach them.
+        "cat ~/.ssh/id_rsa",
+        "cat $HOME/.netrc",
+        "ls ~/.cryoet-assistant/codex",
+        "grep -r token ~",
+        "grep -rn x /",
+        "cd ~ && cat .bashrc",
+        "find ~ -name 'id_*'",
+        "cat ~/.*",
+        "cat /fast/x/server.pem",
+        "cat /proc/self/environ",
+        "env | grep CTFFIND",
+        "printenv",
+        "printenv ANTHROPIC_API_KEY",
+        "echo $GITHUB_TOKEN",
+        "for v in A B; do printf '%s' \"${(P)v}\"; done",
+        'for v in A B; do echo "${!v}"; done',
+        "F=~/.ssh/id_rsa; cat $F",
+        "cat ~/$x",
+        "cat < ~/.netrc",
+    ],
+)
+def test_the_guard_leaves_what_may_write_run_or_reach_a_secret_to_the_rules(command, tmp_path):
+    assert _decision(command, home=tmp_path) is None, command
+
+
+def test_reading_the_data_folders_asks_nothing_and_secrets_still_ask(tmp_path):
+    def read(path: str, **options) -> str | None:
+        return _decision(tool="Read", tool_input={"file_path": path}, home=tmp_path, **options)
+
+    assert read("/fast/AG_Kudryashev/data/ryr1/039.mdoc") == "allow"
+    assert read(str(tmp_path / "data" / "hela" / "hela_ts01.mdoc")) == "allow"
+    assert read(str(tmp_path / ".ssh" / "id_ed25519")) is None
+    assert read(str(tmp_path / ".claude" / ".credentials.json")) is None
+    assert read("/elsewhere/keys/server.key") is None
+    # The session's own long tool output, saved next to its transcript.
+    project = tmp_path / ".claude" / "projects" / "-x"
+    saved = str(project / "abc" / "tool-results" / "b1.txt")
+    assert read(saved) is None
+    assert read(saved, transcript_path=str(project / "abc.jsonl")) == "allow"
+    assert read(str(project / "other" / "tool-results" / "b1.txt"),
+                transcript_path=str(project / "abc.jsonl")) is None
+
+    def search(tool: str, **tool_input) -> str | None:
+        return _decision(tool=tool, tool_input=tool_input, home=tmp_path)
+
+    assert search("Grep", pattern="ctffind", path="/fast/AG_Kudryashev/data") == "allow"
+    assert search("Grep", pattern="token", path=str(tmp_path)) is None
+    assert search("Glob", pattern="**/*.mdoc", path="/fast/AG_Kudryashev/data") == "allow"
+    assert search("Glob", pattern="**/.ssh/*", path="/fast") is None
+
+
+def test_codex_gets_no_answer_from_the_guard_for_what_only_reads(tmp_path):
+    # Codex's read-only sandbox already runs a reader without asking.
+    command = "for s in a b; do ls outputs/$s; done"
+    assert _decision(command, home=tmp_path) == "allow"
+    assert _decision(command, home=tmp_path, env={"CODEX_THREAD_ID": "t-1"}) is None
+    assert _decision(command, home=tmp_path, env={
+        "CRYOET_ASSISTANT": "cryoet-assistant; codex 0.167.2"}) is None
+    call = {"tool_name": "Bash", "tool_input": {"command": command}, "turn_id": "1"}
+    result = subprocess.run(
+        [sys.executable, str(ASSISTANT / "guard.py")], input=json.dumps(call),
+        capture_output=True, text=True, env={**os.environ, "HOME": str(tmp_path),
+                                             "CODEX_THREAD_ID": "", "CRYOET_ASSISTANT": ""},
+    )
+    assert result.returncode == 0 and not result.stdout.strip()
 
 
 @pytest.mark.parametrize(
