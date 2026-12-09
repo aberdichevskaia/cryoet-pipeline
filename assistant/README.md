@@ -109,7 +109,7 @@ launcher does not override administrator requirements.
 | [plugin/skills/emdb-template](plugin/skills/emdb-template/SKILL.md) | one to three EMDB entries proposed as the picking template with `show_emdb.py`, each checked against the lane, for the person to choose |
 | [plugin/skills/empiar-download](plugin/skills/empiar-download/SKILL.md) | an EMPIAR entry read with `show_empiar.py`, its download layout written and checked against each series' mdoc, and the download command handed to the person |
 | [plugin/skills/lane-config](plugin/skills/lane-config/SKILL.md) | writing a lane config with the source of every value: the data read with `show_folder.py`, or with `show_imports.py` for tomograms, picks or particles made elsewhere, then checking it, dry run, yes, and submit |
-| [plugin/skills/relion-export](plugin/skills/relion-export/SKILL.md) | a class of an MRA run exported for RELION 5 with `export_relion.py`: dry run, shown with its notes, yes, export with `--reason`; then RELION's job on the export with `--submit`, dry run, yes, `--reason` |
+| [plugin/skills/relion-export](plugin/skills/relion-export/SKILL.md) | a class of an MRA run exported for RELION 5 with `export_relion.py`: dry run, shown with its notes, yes, export with `--reason`; then RELION's job on the export with `--submit`, dry run, yes, `--reason`; then `show_relion.py` for what RELION made of it: particles kept, Refine3D's resolution, how far it moved the MRA's poses |
 | [plugin/skills/install](plugin/skills/install/SKILL.md) | an installation checked with `show_setup.py`: what can run on this machine or cluster, room and quotas, versions, tools installed but not named (`--find`, and a proposed `pipeline_setup.sh`), the GPU, its driver and CUDA, and whether the clone needs a `git pull`; the rest installed step by step, building MotionCor3 included: the person runs each command, the assistant checks after it |
 | [settings.json](settings.json) | the client's permission rules, and the guard on shell commands |
 | [guard.py](guard.py) | that guard: it blocks `sbatch`, `srun` and `salloc`, batch scripts run directly, writes to a journal, RELION's programs and `mpirun`, `run_series.py --execute`, and a shell that would run what comes on its input, wherever they sit in a command line; and Codex's patches of files that settings.json's Edit rules deny. In Claude Code it lets through without a question what only reads, the scripts' dry runs, and a run you answered in the chat after its dry run |
@@ -233,7 +233,11 @@ or another client can read as well.
      (`python3 - <<'EOF'`) counts when that code imports only modules that
      compute and read (json, re, glob, csv, os and sys with their reading
      names only), opens files only to read, and calls nothing that runs code;
-     the guard parses the code to tell. Code with a `$` in it, other imports
+     the guard parses the code to tell. The words after `python3 -` may be
+     paths in quotes and through variables (`d=outputs/x; python3 -
+     "$d/run_data.star"`), each checked as a path: a variable the line sets
+     to a word counts as that word, one it cannot know as empty, and a `..`
+     after it as a secret place. Code with a `$` in it, other imports
      (numpy, pathlib, the pipeline's own), `env`, writes and waits still ask.
      Replayed over the 403 calls that asked in the evaluation runs to
      9 December 2026, 330 now run without a question (249 before awk and

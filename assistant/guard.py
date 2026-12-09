@@ -894,7 +894,7 @@ READ_COMMANDS = READERS | {
 READ_SCRIPTS = {
     "show_project.py", "show_failure.py", "show_series.py", "show_folder.py",
     "show_tilts.py", "show_imports.py", "show_empiar.py", "show_emdb.py", "show_setup.py",
-    "show_mra.py", "search_library.py", "run_series.py",
+    "show_mra.py", "show_relion.py", "search_library.py", "run_series.py",
 }
 PYTHON_NAME = re.compile(r"^python(\d+(\.\d+)?)?$")
 # Words before a command that run it and change nothing themselves.
@@ -963,9 +963,13 @@ def reads_only(command, cwd, depth=0, own=(), stdin_code=None, answered=None):
     except ValueError:
         return False
     homes = home_folders()
+    # Variables this line sets to a plain word on their own (`d=outputs/x;`),
+    # put into the words after them; a variable set as a command's prefix
+    # (`d=x cat $d`) holds its old value in that command, so it is not kept.
+    assigned = {}
 
     def private(word, where):
-        return private_word(word, where, homes, own)
+        return private_word(shell_values(word, assigned), where, homes, own)
 
     here, starts, i = cwd, True, 0
     while i < len(words):
@@ -1005,8 +1009,15 @@ def reads_only(command, cwd, depth=0, own=(), stdin_code=None, answered=None):
             starts = False
             continue
         if _ASSIGNMENT.match(word):
-            if private(word.split("=", 1)[1], here):
+            name, value = word.split("=", 1)
+            if private(value, here):
                 return False
+            if i + 1 == len(words) or words[i + 1] in SEPARATORS:
+                value = shell_values(value, assigned)
+                if any(char in value for char in "$`") or SUBSTITUTED in value:
+                    assigned.pop(name, None)
+                else:
+                    assigned[name] = value
             i += 1
             continue
         if word in QUIET_WRAPPERS:
@@ -1209,19 +1220,26 @@ def python_reads(rest, here, own=(), answered=None):
 # The word python_heredoc() puts where a Python reads its code from a
 # here-document, so that reads_only() checks that code where the Python runs.
 STDIN_PYTHON = "__python_reads_its_here_document__"
-# Its words after `-` are sys.argv, plain words only: `python3 -I - a.json <<'EOF'`.
+# Its words after `-` are sys.argv: `python3 -I - a.json "$d/b.star" <<'EOF'`. A
+# word holds plain characters, variables by their names and quoted parts that run
+# nothing: '...' as it is, "..." with variables only; reads_only() checks each.
+_ARGV_VARIABLE = r"\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\})"
+_ARGV_WORD = (
+    r"(?:[^\s;&|<>()'\"`$\\]|" + _ARGV_VARIABLE + r"|'[^']*'|\"(?:[^\"`$\\]|"
+    + _ARGV_VARIABLE + r")*\")+"
+)
 _PYTHON_STDIN = re.compile(
     r"(?:^|(?<=[\s;&|(]))python(?:\d+(?:\.\d+)?)?(?:[ \t]+-[IuBEsSOqbP]+)*"
-    r"(?:[ \t]+-(?P<argv>(?:[ \t]+[^\s;&|<>()'\"`$\\]+)*))?[ \t]*$"
+    r"(?:[ \t]+-(?P<argv>(?:[ \t]+" + _ARGV_WORD + r")*))?[ \t]*$"
 )
 
 
 def python_heredoc(command, spans):
     """A command line whose one here-document is the code of `python3 -` (or
     `python3` alone): the line with that Python replaced by STDIN_PYTHON, its
-    words after `-` kept, and its lines left out; and the code. None for any other here-document, and for one
-    whose delimiter is not quoted and whose lines have $, ` or \\, which the
-    shell would change."""
+    words after `-` kept, and its lines left out; and the code. None for any
+    other here-document, and for one whose delimiter is not quoted and whose
+    lines have $, ` or \\, which the shell would change."""
     if len(spans) != 1:
         return None
     match, start, end = spans[0]
@@ -1515,10 +1533,32 @@ def private_word(word, here, homes, own=()):
     expanded = os.path.expandvars(os.path.expanduser(value))
     path = os.path.normpath(os.path.join(here, expanded))
     paths = {path, os.path.realpath(path)}
+    unknown = _SHELL_VARIABLE.search(expanded)
+    if unknown:
+        # A variable neither the line nor the environment sets: where a `..`
+        # after it leads cannot be told, and empty it makes the path absolute.
+        if ".." in expanded[unknown.start():].split(os.sep):
+            return True
+        empty = os.path.normpath(os.path.join(here, _SHELL_VARIABLE.sub("", expanded)))
+        paths.update((empty, os.path.realpath(empty)))
     if any(char in expanded for char in "*?["):
         for match in itertools.islice(glob.iglob(path), 200):
             paths.update((os.path.normpath(match), os.path.realpath(match)))
     return any(private_path(one, homes, own) for one in paths)
+
+
+_SHELL_VARIABLE = re.compile(r"\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\})")
+
+
+def shell_values(word, assigned):
+    """A word with the variables in `assigned` replaced by their values."""
+    if not assigned or "$" not in word:
+        return word
+
+    def value(match):
+        return assigned.get(match.group(1) or match.group(2), match.group(0))
+
+    return _SHELL_VARIABLE.sub(value, word)
 
 
 def private_path(path, homes, own=()):

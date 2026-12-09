@@ -909,6 +909,12 @@ def _decision(command: str = "", tool: str = "Bash", *, home: Path, **options) -
         "awk '{s += $3} END {print s / NR}' outputs/ryr1/x.txt",
         "awk '/a|b/ && $2 > 3 {print $1, \"a > b\"}' x",
         "grep x <<< 'a b'",
+        # Asked on max after e7f38d5, 9 December 2026: the paths in quotes, through a variable.
+        "d=outputs/ryr1/relion/x-class1; python3 - \"$d/particles.star\" "
+        "\"$d/Refine3D/job002/run_data.star\" <<'EOF'\nimport sys, math\n"
+        "for path in sys.argv[1:]:\n"
+        "    print(path.split('/')[-1], sum(1 for _ in open(path)))\nEOF",
+        "python3 - \"${D}/a.star\" 'b c.star' <<'EOF'\nimport sys\nprint(sys.argv)\nEOF",
     ],
 )
 def test_the_guard_lets_a_line_that_only_reads_run_without_asking(command, tmp_path):
@@ -970,6 +976,11 @@ def test_the_guard_lets_a_line_that_only_reads_run_without_asking(command, tmp_p
         "python3 - <<'EOF' > out.txt\nprint(1)\nEOF",
         "python3 - ~/.netrc <<'EOF'\nimport sys\nprint(open(sys.argv[1]).read())\nEOF",
         "python3 - $(rm x) <<'EOF'\nprint(1)\nEOF",
+        "python3 - \"$(rm x)\" <<'EOF'\nprint(1)\nEOF",
+        "python3 - \"`rm x`\" <<'EOF'\nprint(1)\nEOF",
+        "python3 - \"${d:-x}\" <<'EOF'\nprint(1)\nEOF",
+        "python3 - \"$HOME/.netrc\" <<'EOF'\nimport sys\nprint(open(sys.argv[1]).read())\nEOF",
+        "d=~/.ssh; python3 - \"$d/id_rsa\" <<'EOF'\nprint(1)\nEOF",
         "python3 - <<'EOF'\nimport os; os.system('ls')\nEOF",
         "cat x.py | python3 -",
         "cat <<'EOF' > notes.txt\nx\nEOF",
@@ -1018,6 +1029,28 @@ def test_the_guard_lets_a_line_that_only_reads_run_without_asking(command, tmp_p
 )
 def test_the_guard_leaves_what_may_write_run_or_reach_a_secret_to_the_rules(command, tmp_path):
     assert _decision(command, home=tmp_path) is None, command
+
+
+def test_a_variable_in_a_path_is_read_as_the_shell_would_read_it(tmp_path):
+    """A variable the line sets to a word stands for that word; one it cannot know
+    may be empty, and where a `..` after it leads cannot be told."""
+    here = tmp_path / "Developer" / "project"
+    here.mkdir(parents=True)
+
+    def decision(command: str) -> str | None:
+        return _decision(command, home=tmp_path, cwd=str(here))
+
+    assert decision('d=outputs/x; cat "$d/a.star"') == "allow"
+    assert decision('d=..; e=..; cat "$d/$e/.bash_history"') is None
+    assert decision('d=..; cat "$d/../.bash_history"') is None
+    assert decision(
+        "d=..; python3 - \"$d/../.bash_history\" <<'EOF'\nimport sys\n"
+        "print(open(sys.argv[1]).read())\nEOF"
+    ) is None
+    assert decision('d=$(pwd); cat "$d/../../.bash_history"') is None
+    # Set as the command's prefix, $d still holds its old value, here none.
+    assert decision(f'd=x cat "$d{tmp_path}/.bash_history"') is None
+    assert decision(f'cat "$unknown{tmp_path}/.bash_history"') is None
 
 
 def test_reading_the_data_folders_asks_nothing_and_secrets_still_ask(tmp_path):
