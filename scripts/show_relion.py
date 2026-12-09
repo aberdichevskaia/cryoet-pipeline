@@ -39,8 +39,28 @@ The resolution is the one RELION gives as its final resolution without a mask: t
 halves' FSC, read from each iteration's model (rlnCurrentResolution). It measures
 nothing where the halves are still joined (rlnJoinHalvesUntilThisResolution, 40 A in
 the export's commands) or where it reaches Nyquist, two pixels; the checks say when.
-Whether RELION did better than the MRA is a comparison with the MRA's own FSC
-(show_mra.py, the classification report), at the same pixel and mask.
+
+Whether RELION improved on what it was given cannot be read from that number: the MRA
+has none to set beside it, its halves having been aligned to one shared reference, nor
+does a pose RELION moved say whether it moved it the right way. The before-and-after
+job measures it (scripts/export_relion.py --submit EXPORT --config LANE --before-after):
+RELION reconstructs the same particles twice, the same way, at the poses Refine3D
+started from (the export's, the MRA's) and at those it ended with, into
+before_after/<job>/mra/ and relion/. This script reads the two pairs of half maps and
+takes their FSC with the export's mask (reference/mask.mrc; without one, unmasked):
+
+* better: Refine3D's poses reach 0.143 two shells or more finer. The export's halves
+  share one reference, which raises their curve if anything, so the gain is not that;
+* no clear change: within one shell, which a crossing can move by itself;
+* coarser: two shells or more coarser. That shows no gain, not that RELION's poses are
+  worse: how much of it is the shared reference this cannot tell.
+
+Where RELION's halves are still joined (40 A), its curve is not independent either; a
+check says so. Beside it, the FSC of Refine3D's own half maps (run_half*_unfil) and
+what RELION reported, which should agree; and the export's own check from the same
+job (scripts/relion_particle_check.py on one series): whether RELION sees test
+particles where the pipeline puts them, which tells a pose RELION corrected because
+the export misplaced it from one it moved in noise.
 """
 
 from __future__ import annotations
@@ -54,6 +74,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+import mrcfile  # type: ignore[import-untyped]
 import numpy as np
 
 from cryoet_pipeline.particles import read_star_blocks
@@ -70,6 +91,14 @@ SUBTOMOGRAM = ("rlnTomoSubtomogramRot", "rlnTomoSubtomogramTilt", "rlnTomoSubtom
 _ITERATION = re.compile(r"^run_it(\d+)_data\.star$")
 READ_AS_WRITTEN = (0.01, 0.01)
 """Degrees and A: iteration 0 differs from the export by more than STAR's rounding."""
+BEFORE_AFTER = "before_after"
+"""scripts/export_relion.py's BEFORE_AFTER: before_after/<Refine3D job>/ in an export."""
+POSES = {"mra": "at the export's poses", "relion": "at Refine3D's poses"}
+"""The two reconstructions, by folder: before (Refine3D's iteration 0) and after."""
+CLEAR_SHELLS = 2
+"""Shells between the two 0.143 crossings for a change to count. One shell is taken as
+what a crossing can move by itself (a shell's FSC wanders by about sqrt(2/N) of its N
+voxels, fewer inside a mask); the margin is chosen, not measured on RELION's maps."""
 
 
 # Reading ---------------------------------------------------------------------------
@@ -195,6 +224,173 @@ def slope(position: np.ndarray, move: np.ndarray) -> dict[str, float] | None:
     return {"percent": 100.0 * covariance / float(spread_x) ** 2, "r": r}
 
 
+def read_map(path: Path) -> tuple[np.ndarray, float | None]:
+    with mrcfile.open(path, permissive=True) as handle:
+        size = float(handle.voxel_size.x)
+        return np.asarray(handle.data, dtype=np.float32), (size if size > 0 else None)
+
+
+def fsc(a: np.ndarray, b: np.ndarray, mask: np.ndarray | None,
+        pixel: float) -> dict[str, Any]:
+    """The FSC of two half maps (the pipeline's, cryoet_pipeline.fsc), with the mask
+    when there is one: the curve, and for 0.5 and 0.143 the shells it holds before its
+    final descent and the resolution where it falls through, None at Nyquist."""
+
+    import torch
+
+    from cryoet_pipeline.fsc import compute_fsc_curve
+
+    if mask is not None:
+        a, b = a * mask, b * mask
+    curve = compute_fsc_curve(torch.from_numpy(np.array(a, dtype=np.float32)),
+                              torch.from_numpy(np.array(b, dtype=np.float32)),
+                              pixel_spacing_angstrom=pixel, threshold=0.143)
+    result: dict[str, Any] = {"resolution_angstrom": curve.resolution_angstrom,
+                              "correlation": curve.correlation}
+    for threshold in (0.5, 0.143):
+        shells = max((index + 1 for index, value in enumerate(curve.correlation)
+                      if value >= threshold), default=0)
+        result[str(threshold)] = {
+            "shells": shells,
+            "angstrom": (curve.resolution_angstrom[shells]
+                         if 0 < shells < len(curve.correlation) else None),
+        }
+    return result
+
+
+def crossing_text(one: dict[str, Any], threshold: str, nyquist: float) -> str:
+    found = one[threshold]
+    if found["shells"] == 0:
+        return "never"
+    if found["angstrom"] is None:
+        return f"Nyquist ({nyquist:.1f} A) or finer"
+    return f"{found['angstrom']:.1f} A"
+
+
+def judge(before: dict[str, Any], after: dict[str, Any], nyquist: float) -> dict[str, Any]:
+    """Whether Refine3D's poses give a finer map than the export's, by the 0.143
+    crossings of the same reconstruction: better, same, coarser, or not to be told."""
+
+    shells = len(before["correlation"])
+    first, last = before["0.143"]["shells"], after["0.143"]["shells"]
+    told = (f"at Refine3D's poses {crossing_text(after, '0.143', nyquist)}, at the "
+            f"export's {crossing_text(before, '0.143', nyquist)}")
+    if first == 0 and last == 0:
+        return {"verdict": "unknown", "shells": 0, "text": (
+            "Not to be told: neither pair of halves reaches FSC 0.143 at any shell.")}
+    if first == shells and last == shells:
+        return {"verdict": "unknown", "shells": 0, "text": (
+            f"Not to be told at this pixel: both pairs of halves hold FSC 0.143 to Nyquist "
+            f"({nyquist:.1f} A), so the pixel limits both. Refine at a smaller pixel to see "
+            "a difference.")}
+    difference = last - first
+    count = f"{abs(difference)} shell{'s' if abs(difference) != 1 else ''}"
+    if difference >= CLEAR_SHELLS:
+        return {"verdict": "better", "shells": difference, "text": (
+            f"RELION improved the map: the same reconstruction reaches FSC 0.143 {told} "
+            f"({count} finer). The export's halves were aligned to one shared reference "
+            "in the MRA, which raises their curve if anything, so the gain is not that.")}
+    if difference <= -CLEAR_SHELLS:
+        return {"verdict": "coarser", "shells": difference, "text": (
+            f"No gain from RELION: the same reconstruction reaches FSC 0.143 {told} "
+            f"({count} coarser). The export's halves were aligned to one shared reference "
+            "in the MRA, which can raise their curve by itself, so this shows that RELION "
+            "brought no gain, not how much worse its poses are.")}
+    return {"verdict": "same", "shells": difference, "text": (
+        f"No clear change: the same reconstruction reaches FSC 0.143 {told}, "
+        f"{'the same shell' if difference == 0 else 'within one shell'}, which a "
+        "crossing can move by itself. RELION moved the poses, but the map got no sharper "
+        "this measure can see.")}
+
+
+def read_before_after(export: Path, folder: Path, job: dict[str, Any]) -> dict[str, Any]:
+    """The before-and-after job of a Refine3D job (scripts/export_relion.py --submit
+    --before-after), measured: what it reconstructed, the two FSCs, the verdict, the
+    FSC of Refine3D's own halves and the export's check."""
+
+    out = export / BEFORE_AFTER / folder.name
+    found: dict[str, Any] = {"folder": str(out.relative_to(export)), "checks": []}
+    if not out.is_dir():
+        found["state"] = "not made"
+        return found
+    codes = {}
+    if (out / "exit_codes.txt").is_file():
+        for line in (out / "exit_codes.txt").read_text().splitlines():
+            parts = line.split()
+            if len(parts) == 2:
+                codes[parts[0]] = int(parts[1]) if parts[1].lstrip("-").isdigit() else None
+    found["exit_codes"] = codes
+    halves: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+    pixel = job.get("pixel_angstrom")
+    for poses in POSES:
+        files = [out / poses / f"half{half}.mrc" for half in (1, 2)]
+        if all(file.is_file() for file in files) and codes.get(poses) == 0:
+            (a, size), (b, _) = read_map(files[0]), read_map(files[1])
+            halves[poses] = (a, b)
+            pixel = pixel or size
+        elif poses in codes:
+            found["checks"].append(
+                f"RELION did not reconstruct {POSES[poses]} (exit {codes[poses]}): see "
+                f"{found['folder']}/{poses}.log")
+    if len(halves) < len(POSES):
+        found["state"] = "not finished" if not codes or len(codes) < len(POSES) else "failed"
+        if not codes:
+            found["checks"].append(
+                "nothing reconstructed yet: the job has not run, or stopped before RELION "
+                f"(its log is slurm-<job>.out in {export})")
+        return found
+    if pixel is None:
+        found["state"] = "failed"
+        found["checks"].append("no pixel size in the half maps or in Refine3D's model")
+        return found
+    box = halves["mra"][0].shape
+    mask = None
+    mask_file = export / "reference" / "mask.mrc"
+    if mask_file.is_file():
+        mask = read_map(mask_file)[0]
+        if mask.shape != box:
+            found["checks"].append(
+                f"reference/mask.mrc is {mask.shape}, the half maps {box}: measured without it")
+            mask = None
+    found["mask"] = "reference/mask.mrc" if mask is not None else None
+    found["pixel_angstrom"] = pixel
+    found["box"] = int(box[0])
+    found["state"] = "measured"
+    nyquist = 2.0 * pixel
+    found["fsc"] = {poses: fsc(*halves[poses], mask, pixel) for poses in POSES}
+    found["judgement"] = judge(found["fsc"]["mra"], found["fsc"]["relion"], nyquist)
+    join = job.get("halves_joined_to_angstrom")
+    after = found["fsc"]["relion"]["0.143"]["angstrom"]
+    if join and after is not None and after >= join:
+        found["checks"].append(
+            f"at Refine3D's poses the map reaches only {after:.1f} A, where RELION's halves "
+            f"are still joined (up to {join:g} A): its curve is not independent there either")
+    own = [folder / f"run_half{half}_class001_unfil.mrc" for half in (1, 2)]
+    if all(file.is_file() for file in own):
+        a, b = read_map(own[0])[0], read_map(own[1])[0]
+        if a.shape == b.shape:
+            found["refine_halves"] = fsc(a, b, None, pixel)["0.143"]
+    report = out / "export_check" / "particle_check.json"
+    if report.is_file():
+        checked = json.loads(report.read_text())
+        results = checked.get("results", {})
+        offsets = [max(abs(v) for v in one.get("shift_zyx_voxel", [0.0]))
+                   for one in results.values()]
+        found["export_check"] = {
+            "series": checked.get("series"),
+            "passed": bool(checked.get("passed")),
+            "comparisons": len(results),
+            "largest_offset_voxel": max(offsets) if offsets else None,
+            "failed": {tag: one.get("reasons", []) for tag, one in results.items()
+                       if not one.get("passed")},
+        }
+    elif "export_check" in codes:
+        found["checks"].append(
+            f"the export's check stopped (exit {codes['export_check']}) before its report: "
+            f"see {found['folder']}/export_check.log")
+    return found
+
+
 def refine_job(folder: Path, export: dict[str, dict[str, Any]]) -> dict[str, Any]:
     """One Refine3D job: its iterations, resolution, convergence and the poses."""
 
@@ -275,6 +471,7 @@ def refine_job(folder: Path, export: dict[str, dict[str, Any]]) -> dict[str, Any
                 "pixel limits it, not the particles")
     if not finished:
         job["checks"].append("not finished: run_data.star and run_model.star are not there yet")
+    job["before_after"] = read_before_after(folder.parent.parent, folder, job)
     return job
 
 
@@ -367,8 +564,61 @@ def render(status: dict[str, Any]) -> list[str]:
                 lines.append("    move against position: " + ", ".join(
                     f"{axis} {fit['percent']:+.2f} % (r {fit['r']:.2f})" if fit else f"{axis} -"
                     for axis, fit in zip("xyz", fits, strict=True)))
-        for check in job["checks"]:
+        if job.get("before_after"):
+            lines += render_before_after(job["before_after"], job, status)
+        for check in job["checks"] + job.get("before_after", {}).get("checks", []):
             lines.append(f"  ! {check}")
+    return lines
+
+
+VERDICT = {"better": "better", "same": "no clear change", "coarser": "no gain",
+           "unknown": "not to be told"}
+
+
+def render_before_after(found: dict[str, Any], job: dict[str, Any],
+                        status: dict[str, Any]) -> list[str]:
+    """Whether RELION improved on the export: the before-and-after job's measures."""
+
+    where = found["folder"]
+    if found["state"] == "not made":
+        if not job["finished"]:
+            return []
+        return [f"  did RELION improve on the export? Not measured yet: a short job does it, "
+                f"scripts/export_relion.py --submit {status['export']} --config <a lane "
+                "config of the project> --before-after --dry-run"]
+    if found["state"] != "measured":
+        return [f"  before and after ({where}): {found['state']}"]
+    nyquist = 2.0 * found["pixel_angstrom"]
+    masked = f"with {found['mask']}" if found["mask"] else "without a mask"
+    lines = [f"  before and after ({where}): RELION reconstructed the particles twice, the "
+             f"same way; FSC {masked}",
+             f"    {'':<36}{'0.5':<22}0.143"]
+    for poses, label in POSES.items():
+        one = found["fsc"][poses]
+        lines.append(f"    {label:<36}{crossing_text(one, '0.5', nyquist):<22}"
+                     f"{crossing_text(one, '0.143', nyquist)}")
+    own = found.get("refine_halves")
+    if own is not None:
+        reported = job.get("final_resolution_angstrom")
+        said = crossing_text({"0.143": own}, "0.143", nyquist)
+        lines.append(f"    {'Refine3D own halves, unmasked':<36}{'':<22}{said}"
+                     + (f" (RELION reported {reported:.1f} A)" if reported else ""))
+    lines.append(f"  = {found['judgement']['text']}")
+    check = found.get("export_check")
+    if check is not None:
+        if check["passed"]:
+            largest = check["largest_offset_voxel"]
+            lines.append(
+                f"  export check on series {check['series']}: passed, RELION sees the test "
+                f"particles where the pipeline puts them ({check['comparisons']} comparisons"
+                + (f", offsets up to {largest:.2f} voxel" if largest is not None else "") + ")")
+        else:
+            failed = "; ".join(f"{tag}: {', '.join(reasons)}"
+                               for tag, reasons in check["failed"].items())
+            lines.append(
+                f"  export check on series {check['series']}: FAILED, RELION does not see "
+                f"the test particles where the pipeline puts them ({failed}): a fault of the "
+                "export, which RELION's moves may be making up for")
     return lines
 
 
@@ -378,8 +628,13 @@ def overview_line(status: dict[str, Any]) -> str:
         return f"{name}: {status['particles']} particles, no Refine3D yet"
     job = status["refine"][-1]
     if job.get("final_resolution_angstrom") is not None:
+        found = job.get("before_after") or {}
+        after = (f"; before and after: {VERDICT[found['judgement']['verdict']]}"
+                 if found.get("state") == "measured"
+                 else "; before and after: not measured" if found.get("state") == "not made"
+                 else f"; before and after: {found['state']}" if found.get("state") else "")
         return (f"{name}: {status['particles']} particles, Refine3D finished at "
-                f"{job['final_resolution_angstrom']:.1f} A")
+                f"{job['final_resolution_angstrom']:.1f} A{after}")
     return f"{name}: {status['particles']} particles, Refine3D at iteration {job['iterations']}"
 
 

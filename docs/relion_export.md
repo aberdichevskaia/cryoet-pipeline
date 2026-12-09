@@ -164,6 +164,43 @@ or at Nyquist. It was written after the assistant, asked on max whether RELION h
 improved on the MRA, wrote the same comparison twice in Python of its own; its tests
 use made-up STAR files, and it has not yet read a real Refine3D.
 
+### Did RELION improve on the export? (9 December 2026)
+
+Asked on max whether RELION had improved on RyR1's class (export
+`bin8-ssn-i5-fsc-class1`), the assistant could only say that nothing showed it had:
+RELION's 38.8 A has no number of the MRA to stand beside, since the MRA's halves
+were aligned to one shared reference and their FSC is not independent; and RELION
+had moved almost every particle 2 to 3 pixels, in no common direction, which fits
+noise at a 40 A limit and an export that misplaces particles alike. Telling the two
+apart needed RELION, which the assistant left to Anna.
+
+`scripts/export_relion.py --submit <export> --config <lane> --before-after` submits a
+short job (one task of 8 CPUs, no GPU, two hours at most, where the lane's stage
+without a GPU runs) that measures it. RELION reconstructs the particles of the
+export's last Refine3D twice from the tilt images with
+`relion_tomo_reconstruct_particle`, the same way: at the poses Refine3D started from,
+`run_it000_optimisation_set.star` (the export's, the MRA's), and at those it ended
+with, `run_optimisation_set.star`, each with the box, binning and symmetry Refine3D
+used (`--b` twice the optics' `rlnImageSize`, `--crop` it, `--bin`
+`rlnTomoSubtomogramBinning`, `--sym` from `run_sampling.star`), into
+`before_after/<job>/mra/` and `relion/`. The particles, halves and CTF are the same;
+only the poses differ. Then `scripts/relion_particle_check.py` runs on the series
+with most particles, with its tomogram and the export's stack binning, into
+`before_after/<job>/export_check/`. The job's script, `before_after.sh`, is written
+only when the submission passes its gate, as the journal's `relion-before-after`.
+
+`scripts/show_relion.py` then takes the FSC of each pair of half maps
+(`cryoet_pipeline.fsc`) with the export's `reference/mask.mrc` and judges by the
+0.143 crossings: two shells or more finer at Refine3D's poses is a gain, which the
+shared reference cannot have made, since it raises the export's curve if anything;
+within one shell is no clear change; two shells or more coarser is no gain, and how
+much of it is the shared reference cannot be told. The margin of two shells is
+chosen, not measured. Beside it: the FSC of Refine3D's own half maps and what RELION
+reported, and whether the export's check passed. Its tests make half maps to a
+known signal-to-noise decay, whose crossing the measure finds within a shell (6, 10,
+14 and 18 shells of a 48 box), and run the job's script with stand-ins for RELION.
+Not yet run on max.
+
 ### The assistant (10 November 2026)
 
 The terminal assistant exports on request with the skill `relion-export`

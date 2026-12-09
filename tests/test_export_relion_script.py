@@ -361,7 +361,7 @@ def submitting(tmp_path, monkeypatch):
         lambda: {"user": "anna", "host": "maxg12", "assistant": state.assistant, "client": {}},
     )
     monkeypatch.setattr(lanes, "queued_jobs", lambda: state.queue)
-    monkeypatch.setattr(script, "relion_slurm", lambda options: state.slurm)
+    monkeypatch.setattr(script, "relion_slurm", lambda options, wrap="": state.slurm)
 
     def sbatch(command):
         state.sbatch.append(command)
@@ -594,3 +594,268 @@ def test_lanes_and_recipes_let_an_exports_relion_job_by(tmp_path) -> None:
         found = lanes.busy({}, lane, jobs)
         assert len(found) == len(expected)
         assert all(text in line for text, line in zip(expected, found, strict=True))
+
+
+# --submit --before-after: did RELION improve on what it was given? Its job reconstructs
+# the last Refine3D's particles at the poses it started from and at those it ended with.
+
+OPTICS = ("rlnOpticsGroup", "rlnImageSize", "rlnTomoSubtomogramBinning", "rlnImagePixelSize")
+PARTICLE_LABELS = (
+    "rlnTomoName", "rlnTomoParticleName", "rlnCenteredCoordinateXAngst",
+    "rlnCenteredCoordinateYAngst", "rlnCenteredCoordinateZAngst", "rlnAngleRot",
+    "rlnAngleTilt", "rlnAnglePsi", "rlnOriginXAngst", "rlnOriginYAngst", "rlnOriginZAngst",
+    "rlnRandomSubset", "rlnOpticsGroup",
+)
+
+
+def _refined(folder, *, finished=True, box=48, binning="4.000000", symmetry="C1"):
+    """Refine3D/job002 of an export, with what a finished one writes that the
+    reconstructions read, and the export's own particles.star."""
+
+    from cryoet_pipeline.relion_export import RelionParticle, star_text, write_particles
+
+    particles = [
+        RelionParticle(tomogram=series, number=number,
+                       centred_angstrom=(100.0 * number, -50.0, 20.0),
+                       angles_deg=(10.0, 20.0, 30.0), half_set=1 + number % 2)
+        for series, count in (("039", 3), ("096", 5)) for number in range(1, count + 1)
+    ]
+    write_particles(folder / "particles.star", particles)
+    rows = [(p.tomogram, f"{p.tomogram}/{p.number}", *p.centred_angstrom, *p.angles_deg,
+             0.0, 0.0, 0.0, p.half_set, 1) for p in particles]
+    star = star_text([("optics", OPTICS, [(1, box, binning, 13.44)]),
+                      ("particles", PARTICLE_LABELS, rows)])
+    job = folder / "Refine3D" / "job002"
+    job.mkdir(parents=True)
+    names = ["run_it000_data.star", "run_it000_optimisation_set.star", "run_sampling.star"]
+    if finished:
+        names += ["run_data.star", "run_model.star", "run_optimisation_set.star"]
+    for name in names:
+        (job / name).write_text(star)
+    (job / "run_sampling.star").write_text(
+        f"\ndata_sampling_general\n\n_rlnSymmetryGroup {symmetry}\n\n")
+    if finished:
+        (job / "run_model.star").write_text(
+            "\ndata_model_general\n\n_rlnCurrentResolution 38.8\n_rlnPixelSize 13.44\n\n")
+    return job
+
+
+def test_the_plan_reads_box_binning_and_symmetry_from_relions_own_files(
+    tmp_path, monkeypatch
+):
+    script = _script()
+    folder, _ = _export(tmp_path)
+    _refined(folder, symmetry="C4")
+    monkeypatch.setattr(script, "exported_tomograms",
+                        lambda folder, project: {"039": "039:t", "096": "096:tomogram:fine:bin8"})
+    plan, problems = script.before_after_plan(folder, "proj")
+    assert problems == [] and plan.refine.name == "job002"
+    assert (plan.box, plan.binning, plan.symmetry, plan.particles) == (48, 4, "C4", 8)
+    # The series with most particles, and the stack binning the export used for it.
+    assert plan.check["series"] == "096" and plan.check["tomogram"] == "096:tomogram:fine:bin8"
+    assert plan.out == folder / "before_after" / "job002"
+    text = script.before_after_text(plan)
+    assert ("relion_tomo_reconstruct_particle --i Refine3D/job002/run_it000_optimisation_set.star"
+            " \\\n    --o \"$OUT/mra/\" --b 96 --crop 48 --bin 4 --sym C4") in text
+    assert ("relion_tomo_reconstruct_particle --i Refine3D/job002/run_optimisation_set.star"
+            " \\\n    --o \"$OUT/relion/\" --b 96 --crop 48 --bin 4 --sym C4") in text
+    assert "relion_particle_check.py --project" in text and "--series 096" in text
+    assert "--tomogram-id 096:tomogram:fine:bin8 --box 48" in text
+
+
+@pytest.mark.parametrize(
+    "change, said",
+    [
+        (lambda job: (job / "run_data.star").unlink(), "Refine3D/job002 has not finished"),
+        (lambda job: (job / "run_it000_optimisation_set.star").unlink(),
+         "has no run_it000_optimisation_set.star"),
+        (lambda job: (job / "run_data.star").write_text(
+            (job / "run_data.star").read_text().replace(" 4.000000 ", " 2.500000 ")),
+         "not an even box and a whole binning"),
+    ],
+)
+def test_the_plan_refuses_what_it_cannot_reconstruct(tmp_path, change, said):
+    script = _script()
+    folder, _ = _export(tmp_path)
+    change(_refined(folder))
+    plan, problems = script.before_after_plan(folder, "proj")
+    assert plan is None and said in problems[0]
+
+
+def test_without_the_tomograms_the_exports_check_is_left_out_and_said(tmp_path):
+    script = _script()
+    folder, _ = _export(tmp_path)  # its run "r" is no MRA run
+    _refined(folder)
+    plan, problems = script.before_after_plan(folder, "proj")
+    assert problems == [] and plan.check is None
+    assert plan.check_note.startswith("the export's own check is left out")
+    text = script.before_after_text(plan)
+    assert "relion_particle_check" not in text and "# the export's own check is left out" in text
+
+
+def _half_maps(folder, last, seed):
+    import mrcfile
+    import numpy as np
+
+    rng = np.random.default_rng(seed)
+    box = 48
+    frequency, half = np.fft.fftfreq(box) * box, np.fft.rfftfreq(box) * box
+    z, y, x = np.meshgrid(frequency, frequency, half, indexing="ij")
+    shells = np.sqrt(x * x + y * y + z * z)
+    amplitude = 0.143 / 0.857 * np.exp((last + 0.5) / 2.0)
+    white = np.fft.rfftn(rng.normal(size=(box,) * 3))
+    signal = np.fft.irfftn(white * np.sqrt(amplitude * np.exp(-shells / 2.0)),
+                           s=(box,) * 3, axes=(0, 1, 2))
+    folder.mkdir(parents=True)
+    for number in (1, 2):
+        with mrcfile.new(folder / f"half{number}.mrc") as handle:
+            handle.set_data((signal + rng.normal(size=signal.shape)).astype(np.float32))
+            handle.voxel_size = 13.44
+
+
+def test_the_jobs_script_reconstructs_both_and_show_relion_reads_it(tmp_path, monkeypatch):
+    """The written script, run by bash with stand-ins for RELION: the two reconstructions
+    with the same options, the export's check after them, and what show_relion makes of
+    the half maps they leave."""
+
+    import subprocess
+
+    script = _script()
+    folder, _ = _export(tmp_path)
+    _refined(folder)
+    monkeypatch.setattr(script, "exported_tomograms",
+                        lambda folder, project: {"039": "039:t", "096": "096:t"})
+    plan, _ = script.before_after_plan(folder, "proj")
+    plan.out.mkdir(parents=True)
+    job_script = plan.out / "before_after.sh"
+    job_script.write_text(script.before_after_text(plan))
+    made = tmp_path / "made"
+    _half_maps(made / "mra", 10, 1)
+    _half_maps(made / "relion", 18, 2)
+    log = _stubs(tmp_path / "bin")
+    stub = tmp_path / "bin" / "relion_tomo_reconstruct_particle"
+    stub.write_text(f"""#!/bin/sh
+echo "relion_tomo_reconstruct_particle $*" >> "{log}"
+while [ $# -gt 0 ]; do
+    case "$1" in --o) out="$2"; shift;; --i) set="$2"; shift;; esac; shift
+done
+case "$set" in *run_it000*) from="{made}/mra";; *) from="{made}/relion";; esac
+mkdir -p "$out" && cp "$from/half1.mrc" "$from/half2.mrc" "$out"
+""")
+    stub.chmod(0o755)
+    env = {"PATH": f"{tmp_path / 'bin'}:/usr/bin:/bin", "HOME": str(tmp_path),
+           "SLURM_CPUS_PER_TASK": "6"}
+    result = subprocess.run(["bash", str(job_script)], capture_output=True, text=True,
+                            env=env, cwd=tmp_path)
+    assert result.returncode == 0, result.stderr
+    calls = log.read_text().splitlines()
+    assert calls == [
+        "relion_tomo_reconstruct_particle --i Refine3D/job002/run_it000_optimisation_set.star "
+        "--o before_after/job002/mra/ --b 96 --crop 48 --bin 4 --sym C1 --j 6",
+        "relion_tomo_reconstruct_particle --i Refine3D/job002/run_optimisation_set.star "
+        "--o before_after/job002/relion/ --b 96 --crop 48 --bin 4 --sym C1 --j 6",
+    ]
+    codes = (plan.out / "exit_codes.txt").read_text().split("\n")
+    assert codes[:2] == ["mra 0", "relion 0"]
+    # The check ran, on a project that is none, and failed; the job went on regardless.
+    assert codes[2].startswith("export_check ") and codes[2] != "export_check 0"
+    assert "--series 096" in (plan.out / "before_after.sh").read_text()
+
+    import show_relion
+
+    found = show_relion.read_export(folder)["refine"][0]["before_after"]
+    assert found["state"] == "measured" and found["judgement"]["verdict"] == "better"
+    assert any("the export's check stopped" in one for one in found["checks"])
+
+
+def _refine3d(state):
+    _refined(state.folder)
+
+
+def test_the_before_after_dry_run_takes_a_cpu_stage_and_writes_nothing(
+    submitting, monkeypatch, capsys
+):
+    script = submitting.script
+    monkeypatch.setattr(script, "exported_tomograms", lambda folder, project: {"096": "096:t"})
+    assert submitting.run("--before-after", "--dry-run") == 0
+    assert "has no Refine3D job" in capsys.readouterr().err
+    _refine3d(submitting)
+    monkeypatch.setenv("MPI", "4")  # relion_commands.sh's; the reconstructions take none
+    assert submitting.run("--before-after", "--dry-run") == 0
+    out = capsys.readouterr()
+    assert "would refuse" not in out.err
+    command = next(line for line in out.out.splitlines() if "sbatch --parsable" in line)
+    assert (
+        "--nodes=1 --ntasks=1 --cpus-per-task=8 --time=02:00:00 --partition=normal "
+        "--mem=32G --job-name=relion-ba-run2-class1 "
+        f"--chdir={submitting.folder.resolve()} --export=ALL "
+        "--wrap 'bash before_after/job002/before_after.sh'"
+    ) in command
+    assert "before and after: RELION reconstructs the 8 particles of Refine3D/job002" in out.out
+    assert "checks the export's geometry on series 096 (096:t)" in out.out
+    row = submitting.journal()[-1]
+    assert row["recipe"] == "relion-before-after" and row["plan"]["refine"] == "job002"
+    assert row["plan"]["script_sha256"] and "commands_sha256" not in row["plan"]
+    assert not (submitting.folder / "before_after").exists() and submitting.sbatch == []
+
+
+def test_a_gpu_stage_lends_where_it_runs_but_no_gpu(submitting, monkeypatch, capsys):
+    _refine3d(submitting)
+    assert submitting.run("--before-after", "--stage", "gpu", "--dry-run") == 0
+    command = next(line for line in capsys.readouterr().out.splitlines()
+                   if "sbatch --parsable" in line)
+    assert "--partition=gpu" in command and "--mem=64G" in command and "gres" not in command
+
+
+def test_the_assistant_submits_the_before_after_it_showed(submitting, capsys):
+    _refine3d(submitting)
+    submitting.assistant = True
+    reason = "Anna asked whether RELION improved class 1"
+    assert submitting.run("--before-after", "--reason", reason) == 2
+    assert "no dry run of it is on record" in capsys.readouterr().err
+    # The class's own submission's dry run is not this one's.
+    assert submitting.run("--dry-run") == 0
+    assert submitting.run("--before-after", "--reason", reason) == 2
+    assert submitting.run("--before-after", "--dry-run") == 0
+    assert submitting.run("--before-after", "--reason", reason) == 0
+    out = capsys.readouterr().out
+    assert "submitted: job 4101023" in out
+    assert f"once it has ended: python3 scripts/show_relion.py {submitting.folder.resolve()}" in out
+    [command] = submitting.sbatch
+    assert command[-2:] == ["--wrap", "bash before_after/job002/before_after.sh"]
+    written = submitting.folder / "before_after" / "job002" / "before_after.sh"
+    assert written.is_file() and "relion_tomo_reconstruct_particle" in written.read_text()
+    closing = submitting.journal()[-1]
+    assert closing["event"] == "submitted" and closing["recipe"] == "relion-before-after"
+    assert closing["jobs"] == {"relion-before-after": "4101023"}
+    # Made once: a second one is refused, by the journal and by the folder.
+    assert submitting.run("--before-after", "--dry-run") == 0
+    assert "is there already" in capsys.readouterr().err
+
+
+def test_a_refused_sbatch_leaves_no_before_after_folder(submitting, monkeypatch, capsys):
+    _refine3d(submitting)
+    script = submitting.script
+
+    def refuses(command):
+        raise script.submit_lanes.SubmitError("sbatch refused it: QOSMaxSubmitJobPerUserLimit", [])
+
+    monkeypatch.setattr(script, "relion_sbatch", refuses)
+    assert submitting.run("--before-after") == 2
+    assert "QOSMaxSubmitJobPerUserLimit" in capsys.readouterr().err
+    assert not (submitting.folder / "before_after" / "job002").exists()
+    assert submitting.journal()[-1]["event"] == "submit-failed"
+
+
+def test_a_before_after_job_in_the_queue_holds_the_next(submitting, capsys):
+    _refine3d(submitting)
+    submitting.queue = [{"id": "79", "name": "relion-ba-run2-class1", "state": "PENDING",
+                         "workdir": str(submitting.folder)}]
+    assert submitting.run("--before-after", "--dry-run") == 0
+    assert "job 79 (relion-ba-run2-class1, pending) runs this export's" in capsys.readouterr().err
+    assert "relion-before-after" in submitting.script.submit_lanes.APART
+
+
+def test_before_after_goes_with_submit() -> None:
+    with pytest.raises(SystemExit):
+        _script().main(["--run", "r", "--class", "1", "--before-after"])

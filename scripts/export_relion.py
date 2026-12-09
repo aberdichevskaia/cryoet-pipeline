@@ -57,6 +57,14 @@ scripts/submit_lanes.py's journal, and an export or submission from an agentic c
 run and class, or of the same export's job, unchanged, at most 30 minutes old, as a
 lane's submission must.
 
+Once Refine3D has finished, --submit <export> --config <lane> --before-after asks
+whether RELION improved on what it was given, in a job of its own: RELION
+reconstructs the particles of the export's last Refine3D twice, the same way, at the
+poses it started from (the export's) and at those it ended with, into
+before_after/<job>/, and scripts/relion_particle_check.py checks the export's geometry
+on one of its series; scripts/show_relion.py measures the two pairs of half maps with
+one mask and says. The same gate holds for it, as the journal's relion-before-after.
+
 --relion-check <relion_tomo_reconstruct_particle> then has RELION reconstruct the
 exported class from the tilt images at the exported poses (no CTF, at the MRA's
 pixel) and compares it with the exported reference: the same check as
@@ -175,9 +183,27 @@ def particles_name(ids: tuple[str, ...]) -> str:
     return "-".join(names) if len(names) <= 2 else f"{names[0]}-and-{len(names) - 1}-more"
 
 
+def class_tomograms(chosen: RunClass, registry: ArtifactRegistry) -> dict[str, str]:
+    """Each series' tomogram: the one its particle stacks were cut from."""
+
+    tomogram_of_stack: dict[str, str] = {}
+    for stack_id in {member.stack_id for member in chosen.members}:
+        stack = registry.get(stack_id)
+        parents = [registry.get(parent) for parent in stack.parent_ids]
+        tomograms = [parent.id for parent in parents if parent.kind is ArtifactKind.TOMOGRAM]
+        if len(tomograms) != 1:
+            raise ValueError(f"particle stack {stack_id} has {len(tomograms)} tomograms as parents")
+        tomogram_of_stack[stack_id] = tomograms[0]
+    tomogram_of_series: dict[str, str] = {}
+    for member in chosen.members:
+        tomogram = tomogram_of_stack[member.stack_id]
+        if tomogram_of_series.setdefault(member.series, tomogram) != tomogram:
+            raise ValueError(f"{member.series}'s particles come from two tomograms")
+    return tomogram_of_series
+
+
 def make_plan(args: argparse.Namespace) -> ExportPlan:
     chosen: RunClass | ParticleSet
-    tomogram_of_series: dict[str, str] = {}
     if args.particles:
         project = Path(args.project).resolve()
         chosen = read_particle_set(project, tuple(args.particles), box=args.box)
@@ -185,21 +211,9 @@ def make_plan(args: argparse.Namespace) -> ExportPlan:
     else:
         chosen = read_run_class(args.run, args.channel, iteration=args.iteration, agree=args.agree)
         project = (args.project or chosen.project).resolve()
-        registry = ArtifactRegistry.load(project / "artifacts.json")
-        tomogram_of_stack: dict[str, str] = {}
-        for stack_id in {member.stack_id for member in chosen.members}:
-            stack = registry.get(stack_id)
-            parents = [registry.get(parent) for parent in stack.parent_ids]
-            tomograms = [parent.id for parent in parents if parent.kind is ArtifactKind.TOMOGRAM]
-            if len(tomograms) != 1:
-                raise ValueError(
-                    f"particle stack {stack_id} has {len(tomograms)} tomograms as parents"
-                )
-            tomogram_of_stack[stack_id] = tomograms[0]
-        for member in chosen.members:
-            tomogram = tomogram_of_stack[member.stack_id]
-            if tomogram_of_series.setdefault(member.series, tomogram) != tomogram:
-                raise ValueError(f"{member.series}'s particles come from two tomograms")
+        tomogram_of_series = class_tomograms(
+            chosen, ArtifactRegistry.load(project / "artifacts.json")
+        )
 
     centres = {member.tag: particle_centre(member, chosen.box) for member in chosen.members}
     series_of = {member.tag: member.series for member in chosen.members}
@@ -1073,6 +1087,185 @@ RELION_JOB = {
     "class": (3, 8, "1-00:00:00"),
     "particles": (1, 8, "12:00:00"),
 }
+# Before and after (--submit --before-after): did RELION improve on what it was given?
+# Its own resolution cannot say: the MRA measured none it could be held to, its halves
+# having been aligned to one shared reference. So RELION reconstructs the same particles
+# twice, the same way, at the poses Refine3D started from and at those it ended with,
+# and scripts/show_relion.py measures the two pairs of half maps with one mask.
+
+BEFORE_AFTER = "before_after"
+"""Where --submit --before-after writes, in the export's folder: a folder per Refine3D
+job, which scripts/show_relion.py reads."""
+RELION_BEFORE_AFTER = "relion-before-after"
+"""What the project's journal calls such a submission (scripts/submit_lanes.py's APART)."""
+BEFORE_AFTER_JOB = (1, 8, "02:00:00")
+"""Tasks, CPUs per task and time limit: two relion_tomo_reconstruct_particle runs and
+the export's check, without MPI or a GPU. Measured nowhere yet: the limit is generous."""
+POSES_BEFORE, POSES_AFTER = "mra", "relion"
+"""The reconstructions' folders: at Refine3D's iteration 0 (the export's poses, the
+MRA's) and at its end."""
+REFINE_FILES = (
+    "run_data.star", "run_model.star", "run_sampling.star", "run_optimisation_set.star",
+    "run_it000_data.star", "run_it000_optimisation_set.star",
+)
+"""What a finished Refine3D wrote that the reconstructions start from: RELION 5 writes
+an optimisation set beside each data.star (MlOptimiser::write)."""
+
+
+@dataclass(frozen=True)
+class BeforeAfterPlan:
+    folder: Path
+    refine: Path
+    box: int
+    """RELION's box at its pixel: the optics' rlnImageSize, Extract's --crop."""
+    binning: int
+    """The optics' rlnTomoSubtomogramBinning: the tilt images' pixel to RELION's."""
+    symmetry: str
+    particles: int
+    check: dict[str, Any] | None
+    """The export's check (scripts/relion_particle_check.py): its series, tomogram,
+    stack binning and project, or None, with check_note saying why."""
+    check_note: str | None = None
+
+    @property
+    def out(self) -> Path:
+        return self.folder / BEFORE_AFTER / self.refine.name
+
+
+def exported_tomograms(folder: Path, project: Path) -> dict[str, str]:
+    """Each series' tomogram in an export, found again as the export found it."""
+
+    record = completed(folder)
+    if record is None:
+        raise ValueError(f"{folder} holds no finished export")
+    params = record.content_params
+    if "particles" in params:
+        chosen = read_particle_set(project, tuple(params["particles"]), box=params.get("box"))
+        return dict(chosen.tomograms)
+    run_class = read_run_class(
+        Path(params["run"]), int(params["class"]), iteration=params.get("iteration")
+    )
+    return class_tomograms(run_class, ArtifactRegistry.load(project / "artifacts.json"))
+
+
+def before_after_plan(folder: Path, project: str) -> tuple[BeforeAfterPlan | None, list[str]]:
+    """The export's last Refine3D job and what its reconstructions need, or the problems
+    that stop them."""
+
+    from cryoet_pipeline.particles import read_star_blocks
+
+    jobs = sorted(path for path in (folder / "Refine3D").glob("job*") if path.is_dir())
+    if not jobs:
+        return None, [f"{folder} has no Refine3D job: RELION has not refined this export"]
+    refine = jobs[-1]
+    name = f"Refine3D/{refine.name}"
+    missing = [file for file in REFINE_FILES if not (refine / file).is_file()]
+    if {"run_data.star", "run_model.star"} & set(missing):
+        return None, [f"{name} has not finished: no run_data.star and run_model.star yet"]
+    if missing:
+        return None, [f"{name} has no {', '.join(missing)}, which the reconstructions read"]
+    problems = []
+    if (folder / BEFORE_AFTER / refine.name).exists():
+        problems.append(
+            f"{folder / BEFORE_AFTER / refine.name} is there already: scripts/show_relion.py "
+            f"{folder} reads it; to make it again, move it away yourself"
+        )
+    blocks = read_star_blocks(refine / "run_data.star")
+    columns, rows = blocks.get("optics", ([], []))
+    values = {}
+    for label in ("rlnImageSize", "rlnTomoSubtomogramBinning"):
+        if label not in columns:
+            return None, [f"{name}/run_data.star has no {label} in its optics: not data RELION "
+                          "5's Extract made"]
+        values[label] = {float(row[columns.index(label)]) for row in rows}
+        if len(values[label]) != 1:
+            return None, [f"{name}/run_data.star's optics groups differ in {label}"]
+    box = next(iter(values["rlnImageSize"]))
+    binning = next(iter(values["rlnTomoSubtomogramBinning"]))
+    if box != int(box) or binning != int(binning) or int(box) % 2:
+        return None, [f"{name}: box {box:g} and binning {binning:g}, not an even box and a "
+                      "whole binning as the export's are"]
+    import show_relion
+
+    symmetry = show_relion.star_values(refine / "run_sampling.star", "sampling_general").get(
+        "rlnSymmetryGroup", "C1"
+    )
+    _, particle_rows = blocks.get("particles", ([], []))
+    check, note = None, None
+    try:
+        exported = read_star_blocks(folder / "particles.star")["particles"]
+        series = Counter(row[exported[0].index("rlnTomoName")] for row in exported[1])
+        chosen = series.most_common(1)[0][0]
+        root_project = submit_lanes.ROOT / project
+        record = completed(folder)
+        stack_binning = (record.content_params.get("stack_binning") or {}).get(chosen)
+        check = {
+            "series": chosen,
+            "tomogram": exported_tomograms(folder, root_project)[chosen],
+            "stack_binning": stack_binning,
+            "project": str(root_project),
+        }
+    except (KeyError, ValueError, OSError, IndexError) as error:
+        note = f"the export's own check is left out: {error}"
+    return BeforeAfterPlan(
+        folder=folder, refine=refine, box=int(box), binning=int(binning), symmetry=symmetry,
+        particles=len(particle_rows), check=check, check_note=note,
+    ), problems
+
+
+def before_after_text(plan: BeforeAfterPlan) -> str:
+    refine = f"Refine3D/{plan.refine.name}"
+    out = f"{BEFORE_AFTER}/{plan.refine.name}"
+    sizes = f"--b {2 * plan.box} --crop {plan.box} --bin {plan.binning} --sym {plan.symmetry}"
+    text = f"""#!/usr/bin/env bash
+# Did RELION improve on what it was given? Written by scripts/export_relion.py --submit
+# --before-after, run by its Slurm job from the export's folder, and read by
+# scripts/show_relion.py.
+#
+# RELION reconstructs the {plan.particles} particles of {refine} twice from the tilt images,
+# the same way: at the poses Refine3D started from (its iteration 0: the export's, the
+# MRA's) into {POSES_BEFORE}/, and at those it ended with into {POSES_AFTER}/. The particles,
+# their halves, the box, the binning, the symmetry and the CTF are the same; only the
+# poses differ, so the two pairs of half maps measure the poses with one yardstick.
+# Box and binning as Extract made them ({2 * plan.box} cropped to {plan.box}, bin {plan.binning}).
+set -uo pipefail
+cd "$(dirname "$0")/../.."
+OUT={out}
+THREADS=${{SLURM_CPUS_PER_TASK:-8}}
+
+{relion_environment("relion_tomo_reconstruct_particle")}
+
+: > "$OUT/exit_codes.txt"
+relion_tomo_reconstruct_particle --i {refine}/run_it000_optimisation_set.star \\
+    --o "$OUT/{POSES_BEFORE}/" {sizes} --j "$THREADS" > "$OUT/{POSES_BEFORE}.log" 2>&1
+echo "{POSES_BEFORE} $?" >> "$OUT/exit_codes.txt"
+relion_tomo_reconstruct_particle --i {refine}/run_optimisation_set.star \\
+    --o "$OUT/{POSES_AFTER}/" {sizes} --j "$THREADS" > "$OUT/{POSES_AFTER}.log" 2>&1
+echo "{POSES_AFTER} $?" >> "$OUT/exit_codes.txt"
+"""
+    if plan.check is None:
+        return text + f"\n# {plan.check_note}\n"
+    check = plan.check
+    words = [
+        sys.executable, str(submit_lanes.ROOT / "scripts" / "relion_particle_check.py"),
+        "--project", check["project"], "--series", check["series"],
+        "--tomogram-id", check["tomogram"],
+    ]
+    if check["stack_binning"]:
+        words += ["--stack-binning", str(check["stack_binning"])]
+    words += ["--box", str(plan.box)]
+    return text + f"""
+# The export's geometry, on series {check['series']}, the one with most particles
+# (scripts/relion_particle_check.py): RELION must see 8 test particles where the
+# pipeline puts them, each within half a voxel, through the same conversion and the
+# same stack binning as this export.
+{shlex.join(words)} \\
+    --out "$OUT/export_check" --relion "$(command -v relion_tomo_reconstruct_particle)" \\
+    --threads "$THREADS" > "$OUT/export_check.log" 2>&1
+echo "export_check $?" >> "$OUT/exit_codes.txt"
+"""
+
+
 RELION_VARIABLES = ("RELION5_MODULE", "RELION5_HOME", "RELION5_MPI_TMPDIR", "USE_GPU")
 """What relion_commands.sh reads from the job's environment, which sbatch hands on
 from the shell that submits it: shown in the dry run, and held to it."""
@@ -1166,13 +1359,15 @@ def relion_jobs(project: str, folder: Path, jobs: list[dict[str, str]]) -> list[
     ours = {
         str(job)
         for row in submit_lanes.read_journal(project)
-        if row.get("event") == "submitted" and row.get("recipe") == RELION_ACTION
+        if row.get("event") == "submitted"
+        and row.get("recipe") in (RELION_ACTION, RELION_BEFORE_AFTER)
         and row.get("config") == str(folder)
         for job in (row.get("jobs") or {}).values()
     }
+    names = {f"relion-{folder.name}", f"relion-ba-{folder.name}"}
     found = []
     for job in jobs:
-        here = job["name"] == f"relion-{folder.name}" and job.get("workdir") is not None
+        here = job["name"] in names and job.get("workdir") is not None
         if here:
             try:
                 here = Path(job["workdir"]).samefile(folder)
@@ -1187,11 +1382,13 @@ def relion_jobs(project: str, folder: Path, jobs: list[dict[str, str]]) -> list[
     return found
 
 
-def relion_slurm(options: list[str]) -> tuple[str | None, str | None] | None:
+def relion_slurm(
+    options: list[str], wrap: str = "./relion_commands.sh"
+) -> tuple[str | None, str | None] | None:
     """What Slurm says of the job, asked with sbatch --test-only, which submits
     nothing: (problem, None) or (None, what it said); None where there is no sbatch."""
 
-    command = ["sbatch", "--test-only", *options, "--wrap", "./relion_commands.sh"]
+    command = ["sbatch", "--test-only", *options, "--wrap", wrap]
     try:
         result = subprocess.run(
             command, cwd=submit_lanes.ROOT, capture_output=True, text=True,
@@ -1228,8 +1425,10 @@ def relion_sbatch(command: list[str]) -> str:
 
 def submit_relion(args: argparse.Namespace, argv: list[str] | None) -> int:
     """--submit: an export's relion_commands.sh in a Slurm job, on the stage options of
-    a lane of its project. The dry run prints the sbatch command and every problem;
-    the submission is refused while there is one."""
+    a lane of its project; with --before-after, the two reconstructions of its last
+    Refine3D's particles and the export's check (before_after_text) instead. The dry run
+    prints the sbatch command and every problem; the submission is refused while there
+    is one."""
 
     folder = args.submit.resolve()
     try:
@@ -1239,32 +1438,55 @@ def submit_relion(args: argparse.Namespace, argv: list[str] | None) -> int:
         return 2
     text, cfg = run_series.read_config(args.config)
     lane = submit_lanes.plan(cfg, args.config)
-    tasks, threads, default_time = RELION_JOB[kind]
     problems: list[str] = []
-
     commands = folder / "relion_commands.sh"
-    if not commands.is_file():
-        problems.append(f"{folder} has no relion_commands.sh")
-    elif not os.access(commands, os.X_OK):
-        problems.append(f"{commands} is not executable; the job runs it as ./relion_commands.sh")
-    ran = [f"{name}/" for name in RELION_FOLDERS if (folder / name).exists()]
-    if ran:
-        problems.append(
-            f"RELION has run in {folder} before ({', '.join(ran)} there), and "
-            "relion_commands.sh would write over it: export again to a new --out, or move "
-            "them away yourself"
-        )
-    stage, why = relion_stage(lane, args.stage, gpu=kind == "class")
-    if why:
-        problems.append(why)
-    elif stage is not None and kind == "class" and not asks_gpu(stage.sbatch):
-        problems.append(
-            f"stage {stage.name!r} of {args.config} asks for no GPU, and Refine3D needs one: "
-            "name a GPU stage with --stage"
-        )
-    kept = [option for option in (stage.sbatch if stage else ()) if _RELION_KEPT.match(option)]
-    left = [option for option in (stage.sbatch if stage else ()) if not _RELION_KEPT.match(option)]
-    fixed = [key for key in RELION_FIXED if key in os.environ]
+    before_after: BeforeAfterPlan | None = None
+    script = ""
+    if args.before_after:
+        recipe, job_name = RELION_BEFORE_AFTER, f"relion-ba-{folder.name}"
+        tasks, threads, default_time = BEFORE_AFTER_JOB
+        before_after, found = before_after_plan(folder, project)
+        problems += found
+        if before_after is not None:
+            script = before_after_text(before_after)
+            wrap = f"bash {BEFORE_AFTER}/{before_after.refine.name}/before_after.sh"
+        else:
+            wrap = f"bash {BEFORE_AFTER}/<job>/before_after.sh"
+        # Its reconstructions use CPUs only: a GPU stage lends where it runs, not a GPU.
+        stage, why = relion_stage(lane, args.stage, gpu=False)
+        if why:
+            problems.append(why)
+    else:
+        recipe, job_name, wrap = RELION_ACTION, f"relion-{folder.name}", "./relion_commands.sh"
+        tasks, threads, default_time = RELION_JOB[kind]
+        if not commands.is_file():
+            problems.append(f"{folder} has no relion_commands.sh")
+        elif not os.access(commands, os.X_OK):
+            problems.append(
+                f"{commands} is not executable; the job runs it as ./relion_commands.sh"
+            )
+        ran = [f"{name}/" for name in RELION_FOLDERS if (folder / name).exists()]
+        if ran:
+            problems.append(
+                f"RELION has run in {folder} before ({', '.join(ran)} there), and "
+                "relion_commands.sh would write over it: export again to a new --out, or "
+                "move them away yourself"
+            )
+        stage, why = relion_stage(lane, args.stage, gpu=kind == "class")
+        if why:
+            problems.append(why)
+        elif stage is not None and kind == "class" and not asks_gpu(stage.sbatch):
+            problems.append(
+                f"stage {stage.name!r} of {args.config} asks for no GPU, and Refine3D needs "
+                "one: name a GPU stage with --stage"
+            )
+    options_of_stage = stage.sbatch if stage else ()
+    kept = [
+        option for option in options_of_stage
+        if _RELION_KEPT.match(option) and not (args.before_after and _GPU_OPTION.match(option))
+    ]
+    left = [option for option in options_of_stage if option not in kept]
+    fixed = [key for key in RELION_FIXED if key in os.environ] if not args.before_after else []
     if fixed:
         problems.append(
             f"{', '.join('$' + key for key in fixed)} set in this shell would reach the job "
@@ -1287,25 +1509,31 @@ def submit_relion(args: argparse.Namespace, argv: list[str] | None) -> int:
     options = [
         "--nodes=1", f"--ntasks={tasks}", f"--cpus-per-task={threads}",
         f"--time={args.time or default_time}", *kept,
-        f"--job-name=relion-{folder.name}", f"--chdir={folder}", "--export=ALL",
+        f"--job-name={job_name}", f"--chdir={folder}", "--export=ALL",
     ]
     said = None
     if stage is not None:
-        slurm = relion_slurm(options)
+        slurm = relion_slurm(options, wrap)
         if slurm is not None:
             refused, said = slurm
             if refused:
                 problems.append(refused)
-    command = ["sbatch", "--parsable", *options, "--wrap", "./relion_commands.sh"]
-    record = {
-        "recipe": RELION_ACTION,
+    command = ["sbatch", "--parsable", *options, "--wrap", wrap]
+    record: dict[str, Any] = {
+        "recipe": recipe,
         "config": str(folder),
         "series": None,
         "project": project,
         "kind": kind,
-        "commands_sha256": (
+    }
+    if args.before_after:
+        record["refine"] = before_after.refine.name if before_after else None
+        record["script_sha256"] = hashlib.sha256(script.encode()).hexdigest() if script else None
+    else:
+        record["commands_sha256"] = (
             hashlib.sha256(commands.read_bytes()).hexdigest() if commands.is_file() else None
-        ),
+        )
+    record |= {
         "lane": submit_lanes._repo_relative(args.config),
         "lane_sha256": hashlib.sha256(text.encode()).hexdigest(),
         "stage": stage.name if stage else None,
@@ -1313,12 +1541,32 @@ def submit_relion(args: argparse.Namespace, argv: list[str] | None) -> int:
         "env": {key: os.environ.get(key, "") for key in RELION_VARIABLES},
     }
 
-    what = (
-        "Extract, then a gold-standard Refine3D from the MRA's poses"
-        if kind == "class" else "Extract, and the average at the picks' poses where they have them"
-    )
     print(f"# RELION in a job: {folder}")
-    print(f"  relion_commands.sh of a {kind} export: {what}")
+    if args.before_after:
+        if before_after is not None:
+            print(
+                f"  before and after: RELION reconstructs the {before_after.particles} particles "
+                f"of Refine3D/{before_after.refine.name} twice, the same way, at the poses it "
+                "started from (the export's) and at those it ended with, into "
+                f"{BEFORE_AFTER}/{before_after.refine.name}/"
+            )
+            print(
+                f"  box {before_after.box} at bin {before_after.binning}, symmetry "
+                f"{before_after.symmetry}; then scripts/show_relion.py {folder} compares them"
+            )
+            check = before_after.check
+            print(
+                f"  and checks the export's geometry on series {check['series']} "
+                f"({check['tomogram']}): scripts/relion_particle_check.py"
+                if check else f"  {before_after.check_note}"
+            )
+    else:
+        what = (
+            "Extract, then a gold-standard Refine3D from the MRA's poses"
+            if kind == "class"
+            else "Extract, and the average at the picks' poses where they have them"
+        )
+        print(f"  relion_commands.sh of a {kind} export: {what}")
     if stage is not None:
         print(f"  where: stage {stage.name!r} of {args.config}: {' '.join(kept) or 'nothing set'}")
         if left:
@@ -1349,7 +1597,7 @@ def submit_relion(args: argparse.Namespace, argv: list[str] | None) -> int:
     entry: dict[str, Any] = {
         **who,
         "at": submit_lanes._now(),
-        "recipe": RELION_ACTION,
+        "recipe": recipe,
         "config": record["config"],
         "argv": [sys.argv[0], *(sys.argv[1:] if argv is None else argv)],
         "plan": record,
@@ -1376,17 +1624,26 @@ def submit_relion(args: argparse.Namespace, argv: list[str] | None) -> int:
         print("dry run: nothing submitted")
         return 0
 
-    closing = {"config": record["config"], "recipe": RELION_ACTION, "id": entry["id"],
+    closing = {"config": record["config"], "recipe": recipe, "id": entry["id"],
                "user": who["user"]}
+    if before_after is not None:
+        # Written now, after the gate, for the job to run: the folder holds only it until
+        # the job starts, and goes again if sbatch refuses.
+        before_after.out.mkdir(parents=True)
+        (before_after.out / "before_after.sh").write_text(script)
     try:
         job = relion_sbatch(command)
     except submit_lanes.SubmitError as error:
+        if before_after is not None:
+            shutil.rmtree(before_after.out)
         _close_relion(project, closing, "submit-failed", jobs={}, error=str(error))
         print(f"refused: {error}", file=sys.stderr)
         return 2
-    _close_relion(project, closing, "submitted", jobs={RELION_ACTION: job})
+    _close_relion(project, closing, "submitted", jobs={recipe: job})
     print(f"submitted: job {job}")
     print(f"log: {folder / f'slurm-{job}.out'}   watch: squeue -u $USER")
+    if before_after is not None:
+        print(f"once it has ended: python3 scripts/show_relion.py {folder}")
     return 0
 
 
@@ -1474,9 +1731,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--time",
         help="with --submit: the job's time limit (default: 1-00:00:00 for a class, "
-        "12:00:00 for picks or particles)",
+        "12:00:00 for picks or particles, 02:00:00 with --before-after)",
+    )
+    parser.add_argument(
+        "--before-after",
+        action="store_true",
+        help="with --submit: instead of relion_commands.sh, a job in which RELION "
+        "reconstructs the particles of the export's last Refine3D at the poses it started "
+        "from and at those it ended with, and checks the export's geometry; "
+        "scripts/show_relion.py then says whether RELION improved the map",
     )
     args = parser.parse_args(argv)
+    if args.before_after and args.submit is None:
+        parser.error("--before-after goes with --submit <export>")
     if args.submit is not None:
         given = [
             option for option, value in (

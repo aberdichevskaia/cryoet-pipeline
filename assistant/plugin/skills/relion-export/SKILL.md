@@ -1,6 +1,6 @@
 ---
 name: relion-export
-description: Export a class of an MRA run to a folder RELION 5 runs as it is, for high-resolution refinement, and submit RELION's job on it. Use when the person says a class of an MRA run looks right and wants it in RELION, asks to send particles or a class to RELION, asks to run RELION on an export, or asks how to go on from MRA to RELION.
+description: Export a class of an MRA run to a folder RELION 5 runs as it is, for high-resolution refinement, submit RELION's job on it, and measure whether RELION improved on it. Use when the person says a class of an MRA run looks right and wants it in RELION, asks to send particles or a class to RELION, asks to run RELION on an export, asks what RELION made of an export or whether it improved on the MRA, or asks how to go on from MRA to RELION.
 ---
 
 # A class of an MRA run, for RELION 5
@@ -148,15 +148,61 @@ the move against position, where a slope of some percent with r near 1 is a pixe
 size that differs between the export and RELION. Its `!` lines are the checks: a
 resolution where the halves are still joined or at Nyquist measures nothing. Say
 that at the MRA's pixel the run checks the export; it does not measure what the
-particle can reach. Whether RELION did better than the MRA is a comparison with the
-MRA's own FSC at the same pixel and mask, not the poses' moves.
+particle can reach. Whether RELION improved on the export is section 5, never the
+poses' moves.
 
-## 5. What it does not do
+## 5. Did RELION improve on the export?
+
+RELION's resolution cannot answer it: the MRA has none to set beside it (its halves
+were aligned to one shared reference), and how far RELION moved the poses says
+nothing of whether it moved them the right way. Never answer it from those, nor with
+Python of your own. A short job measures it once Refine3D has finished:
+
+```bash
+python3 scripts/export_relion.py --submit <project>/relion/<NAME>-class<C> \
+    --config <a lane config of the project> --before-after --dry-run
+```
+
+In it RELION reconstructs Refine3D's particles twice from the tilt images, the same
+way: at the poses Refine3D started from (the export's, the MRA's) and at those it
+ended with, into `before_after/<Refine3D job>/` in the export. Then
+`scripts/relion_particle_check.py` checks the export's geometry on the series with
+most particles: RELION must see test particles where the pipeline puts them. The
+job is one task of 8 CPUs without a GPU, two hours at most, where the lane's stage
+without a GPU runs (`--stage` takes another stage's partition and memory, never its
+GPU).
+
+Show the dry run as in section 4 and ask in words, quoting the reason; after an
+explicit yes, the same command without `--dry-run` and with `--reason`. It refuses a
+Refine3D that has not finished, a `before_after/` folder already there for that job
+(show_relion.py reads it; to make it again the person moves it away), and a job of
+this export queued or running. Do not wait for it: say when to ask again. Once it
+has ended, `scripts/show_relion.py <export>` measures it under the Refine3D job:
+
+- the FSC of each pair of half maps at 0.5 and 0.143, with the export's mask
+  (`reference/mask.mrc`), and beside them the FSC of Refine3D's own halves and what
+  RELION reported, which should agree;
+- the verdict, its `=` line. Give it as it stands: *better*, Refine3D's poses reach
+  0.143 two shells or more finer, a real gain, since the export's halves share one
+  reference, which raises their curve if anything; *no clear change*, within one
+  shell; *no gain*, two shells or more coarser: RELION brought no gain, and how much
+  of the difference is the shared reference cannot be told, so never say that
+  RELION made the map worse; *not to be told*, both at Nyquist or neither reaching
+  0.143;
+- the export's check: passed, or FAILED with the test particles' offsets. A failure
+  is a fault of the export, which RELION's moves may be making up for: say so, with
+  the numbers, as a suspected bug of ours.
+
+Its `!` lines are checks: a map at Refine3D's poses coarser than where RELION's
+halves are still joined (40 A) has no independent curve either, and a
+reconstruction that failed names its log.
+
+## 6. What it does not do
 
 - It does not look for gold beads: a class that holds beads takes them to RELION.
 - It writes over nothing: a folder already there is refused; another export goes
   to another `--out`.
 - Its geometry and particle conversion were checked with RELION's own programs on
-  EMPIAR-10164 (docs/relion_export.md). On a new dataset, where RELION 5 runs,
-  `scripts/relion_geometry_check.py` and `scripts/relion_particle_check.py` check
-  them again; they are the person's to run.
+  EMPIAR-10164 (docs/relion_export.md). On a new dataset the before-and-after job
+  (section 5) runs `scripts/relion_particle_check.py` on one of its series;
+  `scripts/relion_geometry_check.py` stays the person's to run.

@@ -75,6 +75,9 @@ show MRA classes in 3D                   cryoet visualize-classes: the command,
                                          explicit yes
 run an export's RELION in a job          scripts/export_relion.py --submit: the
                                          dry run shown, then an explicit yes
+measure whether RELION improved on       export_relion.py --submit --before-after:
+an export                                the dry run shown, then an explicit yes;
+                                         then scripts/show_relion.py
 run RELION, relion_commands.sh, mpirun   never in this shell; in a job, through
                                          export_relion.py --submit only
 install or build software, sudo,         never; the person runs the commands
@@ -214,8 +217,9 @@ with the command line, which biologists find frightening. So:
 - Use the bounded tools before whole logs: `scripts/show_project.py`, then
   `scripts/show_failure.py`; for an MRA run, `scripts/show_mra.py`; for what RELION
   made of an export (particles kept, Refine3D's resolution, how far it moved the
-  MRA's poses), `scripts/show_relion.py`. If you need more, read only the lines
-  around what they point at.
+  MRA's poses, and whether it improved the map once the before-and-after job has
+  run: the `relion-export` skill, section 5), `scripts/show_relion.py`. If you need
+  more, read only the lines around what they point at.
 - Read a data folder with `scripts/show_folder.py`, not with Python of your own.
   It reads the folder the way the lane will, writes nothing, and its refusals
   are the pipeline's. Tomograms, picks or particles made elsewhere are read the
