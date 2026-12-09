@@ -147,6 +147,23 @@ the first iteration, next to the 40 A up to which the halves are joined
 (`--low_resol_join_halves 40`). It is not judged here: the run checks the export and
 RELION on max.
 
+### Reading what RELION made of it (9 December 2026)
+
+`python3 scripts/show_relion.py <project>/relion/<NAME>-class<C>` reads an export
+after RELION has run in it, or while it runs, and writes nothing: the particles
+Extract kept, whether each Refine3D finished and converged, the resolution it
+reports iteration by iteration (`rlnCurrentResolution`, without a mask), and how far
+it moved each pose from the export's. A pose in the tomogram is taken as RELION 5's
+ParticleSet takes it: the rotation A_subtomogram A_particle, the position
+`rlnCenteredCoordinate*Angst` minus A_subtomogram times `rlnOrigin*Angst`.
+Iteration 0 must give zero turns and shifts, or RELION did not read the export as
+written; the last iteration gives the turns and shifts, by tomogram, and the move
+against position, in which a pixel size that differs between the export and RELION
+shows as a slope. Its checks name a resolution where the halves are still joined
+or at Nyquist. It was written after the assistant, asked on max whether RELION had
+improved on the MRA, wrote the same comparison twice in Python of its own; its tests
+use made-up STAR files, and it has not yet read a real Refine3D.
+
 ### The assistant (10 November 2026)
 
 The terminal assistant exports on request with the skill `relion-export`

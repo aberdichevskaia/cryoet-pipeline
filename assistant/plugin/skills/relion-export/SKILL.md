@@ -134,9 +134,22 @@ export's folder, which you can read for the person.
 The job reads and writes only the export's folder, so it neither waits for the
 project's jobs nor holds them up. Measured: a ribosome class at bin8 took 34 minutes
 on two A40s at MDC (job 4101023), and the course's RyR1 class 9 minutes on one A5000
-on cryoem.se. When it has ended, say whether Refine3D converged (its last lines name
-`run_class001.mrc`) and its resolution, and that at the MRA's pixel the run checks
-the export; it does not measure what the particle can reach.
+on cryoem.se. When it has ended, or while it runs, read it with
+
+```bash
+python3 scripts/show_relion.py <project>/relion/<NAME>-class<C>
+```
+
+and not with Python of your own. It says how many particles Extract kept, whether
+Refine3D finished and converged, the resolution it reports iteration by iteration,
+and how far it moved the poses from the export's: iteration 0 must be zero (else the
+export was misread), then the turn and shift of the last iteration, by tomogram, and
+the move against position, where a slope of some percent with r near 1 is a pixel
+size that differs between the export and RELION. Its `!` lines are the checks: a
+resolution where the halves are still joined or at Nyquist measures nothing. Say
+that at the MRA's pixel the run checks the export; it does not measure what the
+particle can reach. Whether RELION did better than the MRA is a comparison with the
+MRA's own FSC at the same pixel and mask, not the poses' moves.
 
 ## 5. What it does not do
 
