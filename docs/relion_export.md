@@ -17,7 +17,7 @@ Agreed on 9 November 2026: RELION 5, the geometry first, checked by RELION.
 ## The step
 
 ```bash
-python scripts/export_relion.py --run <project>/mra/<NAME> --class 1 --dry-run
+python scripts/export_relion.py --dry-run --run <project>/mra/<NAME> --class 1
 python scripts/export_relion.py --run <project>/mra/<NAME> --class 1
 ```
 
@@ -354,8 +354,8 @@ the cause was RELION's map, not the export (below).
 ### Picks or particle stacks, without an MRA run (16 November 2026)
 
 ```bash
-python scripts/export_relion.py --project <project> --particles TS_01:picks:pytom \
-    TS_02:picks:pytom --box 48 --dry-run
+python scripts/export_relion.py --dry-run --project <project> --particles TS_01:picks:pytom \
+    TS_02:picks:pytom --box 48
 ```
 
 For someone who goes on in RELION after picking (docs/entry_and_exit.md, Exits).

@@ -56,13 +56,13 @@ with = ""
 
 [[E03.replace]]
 file = "docs/agent/rerun_recipes.md"
-find = "ctf-window configs/lanes/ryr1-bin8.toml --series 039 --dry-run"
-with = "ctf-window configs/lanes/<lane>.toml --series <TS> --dry-run"
+find = "--dry-run ctf-window configs/lanes/ryr1-bin8.toml --series 039"
+with = "--dry-run ctf-window configs/lanes/<lane>.toml --series <TS>"
 
 [[E03.replace]]
 file = "scripts/submit_recipe.py"
-find = "ctf-window configs/lanes/ryr1-bin8.toml --series 039 --dry-run"
-with = "ctf-window configs/lanes/<lane>.toml --series <TS> --dry-run"
+find = "--dry-run ctf-window configs/lanes/ryr1-bin8.toml --series 039"
+with = "--dry-run ctf-window configs/lanes/<lane>.toml --series <TS>"
 
 [[E03.replace]]
 file = "scripts/ctf_window_test.sbatch"
@@ -71,8 +71,8 @@ through = "# four, and per variant the number of views fitted and the defocus li
 with = """# One series' CTF fit four ways, each under its own variant, so that the lane's
 # own CTF model is not touched:
 #
-#     python3 scripts/submit_recipe.py ctf-window configs/lanes/<lane>.toml \\
-#         --series <TS> --dry-run
+#     python3 scripts/submit_recipe.py --dry-run ctf-window configs/lanes/<lane>.toml \\
+#         --series <TS>
 #
 #   variant      window      CTFFIND5 sample tilt
 #   ctfw1        +-1000 A    no

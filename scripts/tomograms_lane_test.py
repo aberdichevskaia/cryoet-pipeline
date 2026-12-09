@@ -3,7 +3,7 @@
 
     python3 scripts/tomograms_lane_test.py prepare --lane configs/lanes/ryr1-bin8.toml --series 039
     python3 scripts/show_imports.py tomograms <out>/data
-    python3 scripts/submit_lanes.py <out>/lane.toml --dry-run
+    python3 scripts/submit_lanes.py --dry-run <out>/lane.toml
     python3 scripts/submit_lanes.py <out>/lane.toml
     python3 scripts/tomograms_lane_test.py check --test <out>
 
@@ -485,7 +485,7 @@ def main(argv: list[str] | None = None) -> int:
               f"{record['reader']['why']}")
         print("next, from the repository root:")
         for line in (f"python3 scripts/show_imports.py tomograms {shown}/data",
-                     f"python3 scripts/submit_lanes.py {shown}/{LANE} --dry-run",
+                     f"python3 scripts/submit_lanes.py --dry-run {shown}/{LANE}",
                      f"python3 scripts/submit_lanes.py {shown}/{LANE}",
                      f"python3 scripts/tomograms_lane_test.py check --test {shown}"):
             print(f"  {line}")

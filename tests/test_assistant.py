@@ -1736,6 +1736,79 @@ def test_codex_is_told_the_dry_run_form_its_rules_allow():
         assert f"python3 scripts/{script} --dry-run" in text
 
 
+# A command line that runs a submitting script, up to a quote, a backtick or the
+# end of its line; a backslash at a line's end carries it on.
+_SUBMITTING = re.compile(
+    r"(?:\b(python3?)\s+)?scripts/(submit_lanes\.py|submit_recipe\.py|export_relion\.py)"
+    r"((?:[^\n`\"']|\\\n)*)"
+)
+# What the dry-run examples are looked for in: all the assistant, a person or a
+# script reads. Not the rules themselves, whose * stands for the words between, nor
+# the tests, which give the guard both forms.
+_EXAMPLE_ROOTS = ("README.md", "assistant", "configs", "docs", "scripts", "src")
+_NOT_EXAMPLES = {ASSISTANT / "settings.json", CODEX_DIR / "assistant.rules"}
+
+
+def _texts_with_examples():
+    """(path, text) for each file an example may stand in. A Python file also gives
+    each of its strings whole, an f-string's fields as X, so that a line a script
+    prints from two literals is read as one."""
+    import ast
+
+    for root in _EXAMPLE_ROOTS:
+        top = ROOT / root
+        paths = [top] if top.is_file() else sorted(top.rglob("*"))
+        for path in paths:
+            if (not path.is_file() or path in _NOT_EXAMPLES
+                    or path.suffix not in {".md", ".toml", ".py", ".sbatch", ".sh", ""}):
+                continue
+            try:
+                text = path.read_text()
+            except UnicodeDecodeError:
+                continue
+            yield path, text
+            if path.suffix != ".py":
+                continue
+            for node in ast.walk(ast.parse(text)):
+                if isinstance(node, ast.JoinedStr):
+                    yield path, "".join(
+                        part.value if isinstance(part, ast.Constant) else "X"
+                        for part in node.values
+                    )
+
+
+def _dry_run_examples():
+    """Every command line that runs submit_lanes.py, submit_recipe.py or
+    export_relion.py with --dry-run, as (path, the command line on one line)."""
+    found = []
+    for path, text in _texts_with_examples():
+        # A continuation inside a comment carries on after the next line's #.
+        text = re.sub(r"\\\\?\n[ \t]*(?:#[ \t]*)?", " ", text)
+        for match in _SUBMITTING.finditer(text):
+            python, script, rest = match.groups()
+            if "--dry-run" in rest.split():
+                found.append((path, f"{python or 'python3'} scripts/{script}{rest}".strip()))
+    return found
+
+
+def test_every_dry_run_example_puts_the_flag_right_after_the_script():
+    # Codex's rules let a dry run out of its read-only sandbox only in this form,
+    # where it can read the queue and write the project's journal. At the
+    # Stockholm workshop an example with --dry-run last, copied by Codex, ran in
+    # the sandbox and failed there, before Python started.
+    sys.path.insert(0, str(ASSISTANT))
+    try:
+        import guard
+    finally:
+        sys.path.remove(str(ASSISTANT))
+    examples = _dry_run_examples()
+    scripts = {command.split()[1] for _, command in examples}
+    assert scripts == {f"scripts/{name}" for name in guard.SUBMITTERS}, scripts
+    late = [f"{path.relative_to(ROOT)}: {command}" for path, command in examples
+            if command.split()[2] != "--dry-run"]
+    assert not late, "\n".join(late)
+
+
 # --- Codex itself: its rules and its hooks ------------------------------------------
 
 REAL_CODEX = shutil.which("codex")
@@ -1780,6 +1853,17 @@ def test_the_codex_rules_keep_the_bash_rules_of_settings_json():
             else:
                 # run_series.py with --execute anywhere: the guard blocks it.
                 assert _guard(command).returncode == 2, (rule, command)
+
+
+@needs_codex
+def test_codex_runs_every_dry_run_example_outside_its_sandbox():
+    # The examples against the rules Codex itself reads: a placeholder, <config>
+    # or an f-string's field, is one word, which is all the rules look at.
+    commands = {re.sub(r"<[^<>]*>", "x", command) for _, command in _dry_run_examples()}
+    assert len(commands) > 20
+    refused = [command for command in sorted(commands)
+               if _codex_decision(command) != "allow"]
+    assert not refused, "\n".join(refused)
 
 
 @needs_codex

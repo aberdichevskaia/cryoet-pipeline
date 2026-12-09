@@ -7,7 +7,7 @@
 # the particles of bin8-ssn and the other runs in outputs/ryr1/mra, not the
 # tutorial's or the course's, whose picks were counted by the rule. This file is
 # ryr1-bin8.toml with an mra stage and [mra] added; submit only the MRA:
-#   python3 scripts/submit_lanes.py configs/lanes/ryr1-mra-tests/ryr1-bin8-mra-g17-r3.toml --from-stage mra --dry-run
+#   python3 scripts/submit_lanes.py --dry-run configs/lanes/ryr1-mra-tests/ryr1-bin8-mra-g17-r3.toml --from-stage mra
 # The dry run shows every round. Seeds as the lab's rule (subset, subset, noise),
 # one iteration per round, no early stop.
 

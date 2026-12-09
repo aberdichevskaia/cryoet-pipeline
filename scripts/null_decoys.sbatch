@@ -12,8 +12,8 @@
 # then, with EXPORT, scripts/export_dynamo.py: every real particle of the lane, and
 # after them these decoys. Submit from the repo root:
 #
-#   python3 scripts/submit_recipe.py null-decoys configs/lanes/ribo-mdc.toml \
-#       --set EXPORT=outputs/ribo-mdc/dynamo/export_null --dry-run
+#   python3 scripts/submit_recipe.py --dry-run null-decoys configs/lanes/ribo-mdc.toml \
+#       --set EXPORT=outputs/ribo-mdc/dynamo/export_null
 #
 # submit_recipe.py takes the lane's series unless --series names others, runs it
 # where the lane picks, checks it first and journals it in the project. Given to

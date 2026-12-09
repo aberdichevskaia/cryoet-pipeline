@@ -9,8 +9,8 @@
 # those of ryr1-bin8-mra-g17-r3.toml. This file is ryr1-bin8.toml with an mra stage
 # and [mra] added; submit only the MRA, the two lanes one after the other, each
 # after its dry run:
-#   python3 scripts/submit_lanes.py configs/lanes/ryr1-mra-tests/ryr1-bin8-mra-es-off.toml --from-stage mra --dry-run
-#   python3 scripts/submit_lanes.py configs/lanes/ryr1-mra-tests/ryr1-bin8-mra-es-fsc.toml --from-stage mra --dry-run
+#   python3 scripts/submit_lanes.py --dry-run configs/lanes/ryr1-mra-tests/ryr1-bin8-mra-es-off.toml --from-stage mra
+#   python3 scripts/submit_lanes.py --dry-run configs/lanes/ryr1-mra-tests/ryr1-bin8-mra-es-fsc.toml --from-stage mra
 # The dry run's "early stop" line says off here and the rule in the other.
 #
 # Once both have finished, in a job on a CPU node, from the repository's root:

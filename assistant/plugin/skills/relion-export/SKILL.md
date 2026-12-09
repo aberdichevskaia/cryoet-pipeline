@@ -33,7 +33,7 @@ was checked: `docs/relion_export.md`.
 ## 2. Dry run, shown
 
 ```bash
-python3 scripts/export_relion.py --run <project>/mra/<NAME> --class <C> --dry-run
+python3 scripts/export_relion.py --dry-run --run <project>/mra/<NAME> --class <C>
 ```
 
 Add only what the person asks for, to the dry run and the export alike:
@@ -93,8 +93,8 @@ Refine3D needs MPI. The export's job is submitted with `--submit`, as a lane is:
 dry run, shown, an explicit yes, then the submission with `--reason`.
 
 ```bash
-python3 scripts/export_relion.py --submit <project>/relion/<NAME>-class<C> \
-    --config <a lane config of the project> --dry-run
+python3 scripts/export_relion.py --dry-run --submit <project>/relion/<NAME>-class<C> \
+    --config <a lane config of the project>
 ```
 
 - `--submit` takes the folder the export wrote, as it printed it; never a folder
@@ -159,8 +159,8 @@ nothing of whether it moved them the right way. Never answer it from those, nor 
 Python of your own. A short job measures it once Refine3D has finished:
 
 ```bash
-python3 scripts/export_relion.py --submit <project>/relion/<NAME>-class<C> \
-    --config <a lane config of the project> --before-after --dry-run
+python3 scripts/export_relion.py --dry-run --submit <project>/relion/<NAME>-class<C> \
+    --config <a lane config of the project> --before-after
 ```
 
 In it RELION reconstructs Refine3D's particles twice from the tilt images, the same

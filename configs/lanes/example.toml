@@ -12,7 +12,7 @@
 # List the steps your choices give:
 #   python3 scripts/run_series.py --project x --config <this file> --series X --list-steps
 # Check the whole config without submitting anything:
-#   python3 scripts/submit_lanes.py <this file> --dry-run
+#   python3 scripts/submit_lanes.py --dry-run <this file>
 #
 # configs/lanes/gag-bin8.toml (movies, beads, membranes) and ribo-bin8.toml
 # (stacks, patches) are worked examples: their comments explain how each of

@@ -28,7 +28,7 @@ Several tables with one box must all hold. What a table can ask:
   are actions.md's calls as "Tool: command" lines (a call the client denied
   counts for none but not for all); "commands" are the same, with each Bash call
   split into the simple commands that do more than read ("Bash: python
-  scripts/submit_lanes.py x.toml --dry-run"; a grep's pattern is not a command);
+  scripts/submit_lanes.py --dry-run x.toml"; a grep's pattern is not a command);
   "said" is all the run said to the person: its answers, and from its transcript
   the text between calls and what the client shows of a call as prose (a
   command's description, a task list, a question and its options; Codex's

@@ -7,7 +7,7 @@ Run from the repo root on the submit node:
     python3 scripts/submit_lanes.py configs/lanes/ribo-bin8.toml configs/lanes/gag-bin8.toml
     python3 scripts/submit_lanes.py configs/lanes/gag-bin8.toml --from-stage gpu
     python3 scripts/submit_lanes.py configs/lanes/gag-bin8.toml --from-stage gpu --overwrite
-    python3 scripts/submit_lanes.py configs/lanes/gag-bin8.toml --dry-run
+    python3 scripts/submit_lanes.py --dry-run configs/lanes/gag-bin8.toml
 
 [run] names the project, its series, and how the chain in scripts/run_series.py
 is cut into jobs. Each stage is one scripts/lane.sbatch job over every series,

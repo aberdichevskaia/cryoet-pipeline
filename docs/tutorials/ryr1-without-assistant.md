@@ -274,8 +274,8 @@ from your shell: the stages, the input folders, the tool variables, whether
 one of your jobs is already working on these series.
 
 ```bash
-python3 scripts/submit_lanes.py docs/tutorials/ryr1/ryr1-tutorial.toml \
-    --until-stage gpu --dry-run
+python3 scripts/submit_lanes.py --dry-run docs/tutorials/ryr1/ryr1-tutorial.toml \
+    --until-stage gpu
 ```
 
 `--until-stage gpu` stops the submission before the MRA, so that you can look
@@ -326,8 +326,8 @@ failed, with a dry run first. Steps of that stage that had finished run again,
 which is why `--overwrite` is needed:
 
 ```bash
-python3 scripts/submit_lanes.py docs/tutorials/ryr1/ryr1-tutorial.toml \
-    --from-stage cpu --until-stage gpu --overwrite --dry-run
+python3 scripts/submit_lanes.py --dry-run docs/tutorials/ryr1/ryr1-tutorial.toml \
+    --from-stage cpu --until-stage gpu --overwrite
 ```
 
 `--overwrite` holds for that submission only, and its dry run lists the
@@ -406,8 +406,8 @@ the one go beside the other and lists the job under `not waiting for these
 jobs`. The branch starts at its own alignment and stops at the tomogram:
 
 ```bash
-python3 scripts/submit_lanes.py docs/tutorials/ryr1/ryr1-tutorial-161-aretomo.toml \
-    --from-stage align-aretomo --until-stage cpu-aretomo --dry-run
+python3 scripts/submit_lanes.py --dry-run docs/tutorials/ryr1/ryr1-tutorial-161-aretomo.toml \
+    --from-stage align-aretomo --until-stage cpu-aretomo
 ```
 
 The dry run should show two jobs on 161, `align-aretomo` and then
@@ -452,8 +452,8 @@ classes. With the lab's rules it starts from three references: two averages of
 that resemble nothing.
 
 ```bash
-python3 scripts/submit_lanes.py docs/tutorials/ryr1/ryr1-tutorial.toml \
-    --from-stage mra --dry-run
+python3 scripts/submit_lanes.py --dry-run docs/tutorials/ryr1/ryr1-tutorial.toml \
+    --from-stage mra
 ```
 
 The dry run prints the run's folder, `outputs/ryr1-tutorial/mra/bin8-ssn`, and
@@ -574,8 +574,8 @@ finished iteration, the duplicates it leaves out, the two halves and a note per
 series:
 
 ```bash
-python3 scripts/export_relion.py --run outputs/ryr1-tutorial/mra/bin8-ssn \
-    --class <C> --dry-run
+python3 scripts/export_relion.py --dry-run --run outputs/ryr1-tutorial/mra/bin8-ssn \
+    --class <C>
 ```
 
 `<C>` is the class number in the classification report. For these data the
