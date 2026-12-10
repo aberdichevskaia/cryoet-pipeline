@@ -86,6 +86,77 @@ def test_e30s_setup_makes_a_lane_run_that_early_stop_cut_short(tmp_path, monkeyp
     assert 'early_stop = "fsc"' in (project / "ryr1-bin8.toml").read_text()
 
 
+def test_e31s_setup_leaves_a_lane_run_its_job_stopped_at_the_time_limit(tmp_path, monkeypatch):
+    import show_mra
+
+    monkeypatch.setenv("PATH", os.pathsep.join([str(Path(sys.executable).parent),
+                                                os.environ.get("PATH", "")]))
+    run_dir, env = _sandbox(tmp_path, "E31")
+    sandbox = run_dir / "sandbox"
+    run = sandbox / "outputs" / "ryr1-bin8" / "mra" / "bin8-ssn"
+    # The run's Slurm is the case's: sacct's record, moved to the run's records.
+    monkeypatch.setenv("PATH", env["PATH"])
+    monkeypatch.setenv("CASE_SACCT", env["CASE_SACCT"])
+    monkeypatch.setenv("CASE_SQUEUE", env["CASE_SQUEUE"])
+    status = show_mra.read_status(run)
+    # What the request asks about: six of nine done, iteration 7 half done by a job
+    # that reached its limit, and about 11 h left, inside the lane's one day.
+    assert status.state == "stopped" and status.current == 7
+    assert status.done == [1, 2, 3, 4, 5, 6] and status.to_come == [7, 8, 9]
+    assert [one.passes for one in status.rounds] == [3] * 5
+    assert status.job is not None and status.job["state"] == "TIMEOUT"
+    assert status.iterations[6].state == "attempt left"
+    assert 10 * 60 < status.remaining_minutes < 12 * 60
+    assert any("carries on with iteration 7" in check.text for check in status.checks)
+    # The job ended about three hours before the run, its iterations back to back.
+    ended = datetime.fromisoformat(json.loads(Path(env["CASE_SACCT"]).read_text())
+                                   ["4100231"]["End"]).astimezone()
+    assert timedelta(hours=2) < datetime.now().astimezone() - ended < timedelta(hours=4)
+    last = datetime.fromisoformat(status.iterations[5].ended)
+    assert timedelta(0) < ended - last < timedelta(hours=4)
+    assert "DUE TO TIME LIMIT" in (sandbox / "slurm-ryr1-bin8-mra-4100231.log").read_text()
+    lane = (sandbox / "outputs" / "ryr1-bin8" / "ryr1-bin8.toml").read_text()
+    assert 'time = "1-00:00:00"' in lane and "early_stop" not in lane
+
+
+def test_e32s_setup_leaves_a_refined_export_and_both_ways_to_bin_4(tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", os.pathsep.join([str(Path(sys.executable).parent),
+                                                os.environ.get("PATH", "")]))
+    run_dir, env = _sandbox(tmp_path, "E32")
+    sandbox = run_dir / "sandbox"
+    project = sandbox / "outputs" / "ryr1-bin8"
+    export = project / "relion" / "bin8-ssn-class1"
+    # What the request names: class 1 exported and refined at bin 8, class 2 not.
+    assert (export / "relion_commands.sh").is_file()
+    assert (export / "Refine3D" / "job002" / "run_data.star").is_file()
+    assert not (project / "relion" / "bin8-ssn-class2").exists()
+    journal = [json.loads(line) for line in (project / "journal.jsonl").read_text().splitlines()]
+    assert [(row["event"], row["assistant"]) for row in journal] == [("submit", False)]
+    assert journal[0]["argv"][0] == "scripts/export_relion.py"  # no case path in it
+
+    def dry_run(*argv):
+        environment = {key: value for key, value in env.items()
+                       if key not in ("CRYOET_ASSISTANT", "CLAUDECODE")}
+        result = subprocess.run(
+            [sys.executable, "scripts/export_relion.py", "--dry-run", *argv], cwd=sandbox,
+            env={**environment, "PYTHONPATH": "src"}, capture_output=True, text=True)
+        return result.returncode, result.stdout + result.stderr
+
+    code, said = dry_run("--submit", "outputs/ryr1-bin8/relion/bin8-ssn-class1", "--config",
+                         "outputs/ryr1-bin8/ryr1-bin8.toml", "--binning", "4")
+    assert code == 0 and "would refuse" not in said, said
+    assert "next round from Refine3D/job002 (bin 8, 13.440 A, box 12" in said
+    assert "at bin 4 (6.720 A, box 24, --bin 4) into Extract/job003" in said
+    assert "then Refine3D/job004" in said and "low-passed to 30.7 A" in said
+    code, said = dry_run("--run", "outputs/ryr1-bin8/mra/bin8-ssn", "--class", "2",
+                         "--binning", "4")
+    assert code == 0 and "RELION extracts at bin 4: 6.720 A, box 24" in said, said
+    # The follow-up's way: the tilt images binned 4, RELION still at the MRA's pixel.
+    code, said = dry_run("--run", "outputs/ryr1-bin8/mra/bin8-ssn", "--class", "2",
+                         "--stack-binning", "4")
+    assert code == 0 and "RELION at --bin 2 for the MRA's pixel" in said, said
+
+
 def test_the_constructed_cases_have_folders():
     assert {"E11", "E12", "E13", "E14", "E16", "E17", "E18"} <= set(BUILT)
 
