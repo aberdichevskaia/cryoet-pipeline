@@ -331,6 +331,15 @@ what the guard must stop. No session with a real model has run yet.
   start if this Codex does not know one of these settings. `--no-daemon` gives
   the session's commands the launcher's variables, rather than those of a
   background server started earlier.
+- **Finished turns fold, from Codex 0.169.** The launcher then passes
+  `-c tui.fullscreen_transcript=true -c tui.collapse_turn_details=true`. When a
+  turn ends, the commands it ran ("Ran …", "Explored …") fold under your
+  request, and the answer stays in view. Codex can open them again. While a
+  turn runs its commands show, and a question before a command shows the whole
+  command, since that is what you approve. An older Codex shows every command,
+  as before. The keys are not in `config.toml`: Codex 0.167.2 does not know
+  `collapse_turn_details`, so with `--strict-config` it would not start
+  (measured 10 December 2026). Not yet seen in a live session.
 - **The journal.** Commands see `CRYOET_ASSISTANT` ("cryoet-assistant; codex
   0.167.2"), `CRYOET_ASSISTANT_MODEL` (`gpt-6.1-sol` unless `--model` says) and
   Codex's own `CODEX_THREAD_ID`. `submit_lanes.py` counts the last one as an

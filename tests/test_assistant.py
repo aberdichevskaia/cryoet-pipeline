@@ -1282,7 +1282,7 @@ CODEX_DIR = ASSISTANT / "codex"
 # CODEX_STUB_SIGNED_IN=0), and otherwise notes its arguments, the directory it
 # runs in and the variables the launcher sets.
 CODEX = """#!/bin/bash
-if [[ "$1" == "--version" ]]; then echo "codex-cli 9.9.9"; exit 0; fi
+if [[ "$1" == "--version" ]]; then echo "codex-cli ${CODEX_STUB_VERSION-9.9.9}"; exit 0; fi
 if [[ "$1" == "login" && "$2" == "status" ]]; then
     if [[ "${CODEX_STUB_SIGNED_IN:-1}" == 1 ]]; then echo "Logged in using ChatGPT"; exit 0; fi
     echo "${CODEX_STUB_STATUS_ERROR:-Not logged in}"; exit 1
@@ -1320,6 +1320,7 @@ def codex(tmp_path, monkeypatch, claude):
         "CODEX_STUB_LOGIN_EXIT",
         "CODEX_STUB_WRITE_AUTH",
         "CODEX_STUB_STATUS_ERROR",
+        "CODEX_STUB_VERSION",
         "SSH_CONNECTION",
         "SSH_CLIENT",
         "SSH_TTY",
@@ -1381,6 +1382,54 @@ def test_the_launcher_starts_codex_with_the_assistants_setup(codex, tmp_path):
     assert not (tmp_path / "calls").exists()
 
 
+FOLDED = {"tui": {"fullscreen_transcript": True, "collapse_turn_details": True}}
+
+
+def _tui_settings(args: list[str]) -> dict:
+    """The [tui] settings among the launcher's -c values, read as Codex reads them:
+    as TOML."""
+    import tomllib
+
+    settings: dict = {}
+    for name, value in zip(args, args[1:]):
+        if name == "-c" and value.startswith("tui."):
+            for key, setting in tomllib.loads(value)["tui"].items():
+                settings.setdefault("tui", {})[key] = setting
+    return settings
+
+
+@pytest.mark.parametrize(
+    "version, folded",
+    [
+        ("9.9.9", True),
+        ("0.169.0", True),
+        # ChatGPT.app's own Codex on the Mac, 10 December 2026.
+        ("0.173.0-alpha.4.1", True),
+        ("1.0.0", True),
+        ("0.168.9", False),
+        # The Mac's and max's Codex on 9 December 2026: under --strict-config it
+        # does not start with collapse_turn_details, a key it does not know.
+        ("0.167.2", False),
+        ("0.99.0", False),
+        ("", False),
+        ("unknown", False),
+    ],
+)
+def test_codex_folds_each_turns_commands_only_where_it_can(codex, monkeypatch, version, folded):
+    monkeypatch.setenv("CODEX_STUB_VERSION", version)
+    assert _launch("--codex", "where do we stand?", cwd=ROOT).returncode == 0
+    _, args = _noted(codex["calls"])
+    assert _tui_settings(args) == (FOLDED if folded else {})
+    assert args[-1] == "where do we stand?"
+
+
+def test_a_headless_codex_run_is_given_no_screen_settings(codex):
+    assert _launch("--codex", "-p", "where do we stand?", cwd=ROOT).returncode == 0
+    _, args = _noted(codex["calls"])
+    assert args[0] == "exec"
+    assert _tui_settings(args) == {}
+
+
 def test_the_launcher_writes_the_assistants_codex_home(codex):
     import tomllib
 
@@ -1431,6 +1480,9 @@ def test_the_codex_settings_hold_the_gates():
     assert config["allow_login_shell"] is False
     assert config["web_search"] == "disabled"
     assert config["cli_auth_credentials_store"] == "file"
+    # The launcher gives [tui] by Codex's version: Codex 0.167.2 does not start
+    # under --strict-config with collapse_turn_details in config.toml.
+    assert "tui" not in config
     assert config["features"] == {
         "hooks": True,
         "apps": False,
