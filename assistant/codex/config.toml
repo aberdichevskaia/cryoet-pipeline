@@ -34,6 +34,11 @@ model_reasoning_effort = "high"
 allow_login_shell = false
 # A person cannot update a shared installation from a session.
 check_for_update_on_startup = false
+# No [tui] here. Folding each turn's commands under its request
+# (tui.collapse_turn_details, with tui.fullscreen_transcript) came in Codex
+# 0.169, and Codex 0.167.2 does not start under the launcher's --strict-config
+# with a key it does not know (measured 10 December 2026). The launcher passes
+# both for 0.169 and later.
 
 [features]
 # assistant/guard.py runs through hooks.json, and only with hooks on.

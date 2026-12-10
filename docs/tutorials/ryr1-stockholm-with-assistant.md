@@ -194,7 +194,9 @@ Otherwise install it with OpenAI's installer:
 curl -fsSL https://chatgpt.com/codex/install.sh | sh
 ```
 
-Open a new terminal if `codex --version` does not find it afterwards. Then
+Open a new terminal if `codex --version` does not find it afterwards. From
+Codex 0.169, once the assistant answers, the commands it ran fold under your
+question. An older Codex shows every command. Then
 sign in once, through the launcher, from your clone:
 
 ```bash

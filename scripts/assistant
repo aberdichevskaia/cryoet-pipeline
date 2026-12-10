@@ -92,6 +92,14 @@
 #                           not that of a background server started earlier
 #   --strict-config         a setting this Codex does not know stops the start,
 #                           rather than being ignored
+#   -c tui.fullscreen_transcript=true -c tui.collapse_turn_details=true
+#                           Codex 0.169 and later only: when a turn ends, the
+#                           commands it ran ("Ran …", "Explored …") fold under
+#                           the request, and the answer stays in view; the
+#                           person can open them again. Not in config.toml:
+#                           Codex 0.167.2 does not know collapse_turn_details,
+#                           and with --strict-config it does not start (measured
+#                           10 December 2026)
 #   -c developer_instructions
 #                           the instructions, with assistant/codex/instructions.md
 #                           after them
@@ -191,6 +199,14 @@ toml_string() {
     text=${text//$'\r'/\\r}
     text=${text//$'\t'/\\t}
     printf '"%s"' "$text"
+}
+
+# Whether a Codex version, as `codex --version` ends (0.167.2, 0.173.0-alpha.4.1),
+# is MAJOR.MINOR or later. One it cannot read is not.
+codex_at_least() {
+    [[ "$3" =~ ^([0-9]+)\.([0-9]+) ]] || return 1
+    local major=$((10#${BASH_REMATCH[1]})) minor=$((10#${BASH_REMATCH[2]}))
+    ((major > $1 || (major == $1 && minor >= $2)))
 }
 
 # --- what each client takes from the command line ----------------------------
@@ -527,6 +543,12 @@ else
         -s read-only
         -a on-request
     )
+    # When a turn ends, the commands it ran fold under the person's request and
+    # the answer stays in view. Codex 0.169 and later only: 0.167.2 does not know
+    # collapse_turn_details and, under --strict-config, would not start.
+    if codex_at_least 0 169 "${version##* }"; then
+        options+=(-c tui.fullscreen_transcript=true -c tui.collapse_turn_details=true)
+    fi
     after=()
 fi
 if [[ -n "$effort" ]]; then
