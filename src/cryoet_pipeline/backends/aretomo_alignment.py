@@ -37,6 +37,34 @@ AreTomo2, main, version 1.1.3), not measured:
 
 Rounds, the undo rule and the offset grid were read on 10 November 2026, after
 Position_1's log showed 6 passes in 3 rounds of 2; the rest earlier.
+
+AreTomo3 is driven too, when the executable is AreTomo3 (read from its source,
+czimaginginstitute/AreTomo3 main, 2.3.3, and checked against 2.2.2, on 10
+December 2026; not yet run). AreTomo3 is a whole pipeline from movies to
+tomograms; here it only aligns, as AreTomo2 does:
+
+- a stack named after -InPrefix (one file, -Serial 0) skips its motion
+  correction (CProcessThread::mProcessTsPackage); its tilt angles are read from
+  `<stem>.rawtlt` beside it (CTsPackage::mLoadTiltFile), its pixel size from
+  the stack's header; -Cmd 1 starts at the alignment;
+- with no -kV it estimates no CTF (CFindCtfMain::bCheckInput: kV defaults to 0),
+  so it corrects nothing and never turns the tilt axis by 180 deg for a defocus
+  handedness of -1 (CAreTomoMain::mFindCtf), which only its CTF fit measures;
+- its tilt offset comes only from that CTF fit (mCorrAngOffset; the
+  correlation search AreTomo2 used, CTiltOffsetMain, is no longer called), so
+  -TiltCor is 0 here and the nominal angles stay;
+- left without -AlignZ it measures the specimen's thickness and aligns a slab
+  that thick, at least 200 px (mCalcThickness), and writes it in the `.aln` as
+  `# Thickness`;
+- its `.aln` goes to -OutDir, named after the stack, with the same global table
+  as AreTomo2's but sections counted from 1 (CAlignParam::Create, and
+  CSaveXF::mSaveForRelion subtracts 1); its RELION transform is AreTomo2's;
+- it projection-matches in a fixed sequence, two passes at a time, the second
+  undone when its largest shift is larger than the first's (mProjAlign), three
+  times with an axis search between (mRefineAlign), then all again after
+  measuring the thickness anew: no 2 px rule, so `converged` is None;
+- it reconstructs whatever it is told; a 100-slice volume at bin 8 is thrown
+  away with the rest of its folder.
 """
 
 from __future__ import annotations
@@ -80,10 +108,14 @@ from cryoet_pipeline.tool_versions import EXTERNAL, aretomo_version_of
 
 # AreTomo2's own default (CInput.cpp, m_iAlignZ), in pixels of the stack it reads.
 ARETOMO_DEFAULT_ALIGN_Z_PX = 600
+# AreTomo3 aligns a slab at least this thick when it measures it (mCalcThickness).
+ARETOMO3_MIN_ALIGN_Z_PX = 200
 # AreTomo2's own stopping rule for projection matching (CProcessThread.cpp).
 ARETOMO_CONVERGED_PX = 2.0
 # The aligned stack AreTomo2 writes is thrown away; binning it keeps it small.
 _DISCARDED_OUTPUT_BINNING = 8
+# AreTomo3's file names are built in 256-byte buffers (CTsPackage, CSaveAlignFile).
+_ARETOMO3_PATH_BYTES = 255
 
 _ALN_ROW = re.compile(
     r"^\s*(?P<sec>\d+)\s+(?P<rot>\S+)\s+(?P<gmag>\S+)\s+(?P<tx>\S+)\s+(?P<ty>\S+)"
@@ -92,6 +124,7 @@ _ALN_ROW = re.compile(
 _ALN_DARK = re.compile(r"^#\s*DarkFrame\s*=\s*(?P<frame>-?\d+)\s+(?P<sec>\d+)\s+(?P<tilt>\S+)")
 _ALN_RAW_SIZE = re.compile(r"^#\s*RawSize\s*=\s*(\d+)\s+(\d+)\s+(\d+)")
 _ALN_PATCHES = re.compile(r"^#\s*NumPatches\s*=\s*(\d+)")
+_ALN_THICKNESS = re.compile(r"^#\s*Thickness\s*=\s*(-?\d+)")
 _THREE_FLOATS = re.compile(r"^\s*(\S+)\s+(\S+)\s+(\S+)\s*$")
 _ROTATION_SCORE = re.compile(r"Rotation align score:\s*(?P<score>[-+.\deE]+)")
 _NEW_TILT_AXIS = re.compile(r"New tilt axis:\s*(?P<axis>[-+.\deE]+)")
@@ -110,12 +143,17 @@ class AlnRow:
 
 @dataclass(frozen=True)
 class AlnFile:
-    """An AreTomo `.aln`: the stack size it read, the views it dropped, the rest."""
+    """An AreTomo `.aln`: the stack size it read, the views it dropped, the rest.
+
+    Sections are as written: from 0 by AreTomo2, from 1 by AreTomo3.
+    """
 
     raw_size: tuple[int, int, int]
     dark_sections: dict[int, float]
     rows: list[AlnRow]
     num_patches: int
+    thickness_px: int | None = None
+    """AreTomo3's `# Thickness`, the slab it measured; AreTomo2 writes none."""
 
 
 def parse_aln(text: str) -> AlnFile:
@@ -128,6 +166,7 @@ def parse_aln(text: str) -> AlnFile:
 
     raw_size: tuple[int, int, int] | None = None
     num_patches = 0
+    thickness: int | None = None
     dark: dict[int, float] = {}
     rows: list[AlnRow] = []
     in_global = False
@@ -140,6 +179,8 @@ def parse_aln(text: str) -> AlnFile:
                 raw_size = (int(match[1]), int(match[2]), int(match[3]))
             elif (match := _ALN_PATCHES.match(stripped)) is not None:
                 num_patches = int(match[1])
+            elif (match := _ALN_THICKNESS.match(stripped)) is not None:
+                thickness = int(match[1])
             elif (match := _ALN_DARK.match(stripped)) is not None:
                 dark[int(match["sec"])] = _finite(match["tilt"], "dark-frame tilt")
             elif stripped.lstrip("# ").startswith("SEC"):
@@ -170,7 +211,13 @@ def parse_aln(text: str) -> AlnFile:
         raise ValueError("AreTomo alignment file names a section twice")
     if set(sections) & set(dark):
         raise ValueError("AreTomo alignment file aligns a section it also called dark")
-    return AlnFile(raw_size=raw_size, dark_sections=dark, rows=rows, num_patches=num_patches)
+    return AlnFile(
+        raw_size=raw_size,
+        dark_sections=dark,
+        rows=rows,
+        num_patches=num_patches,
+        thickness_px=thickness,
+    )
 
 
 @dataclass(frozen=True)
@@ -310,7 +357,7 @@ def _aretomo_paths(
 
 
 class AretomoAlignmentBackend:
-    """Solve a global fine alignment with AreTomo2, from the tilt stack itself."""
+    """Solve a global fine alignment with AreTomo2 or AreTomo3, from the tilt stack itself."""
 
     name = "aretomo"
 
@@ -330,26 +377,33 @@ class AretomoAlignmentBackend:
         coarse = _validate_coarse(coarse_alignment, manifest)
         executable = _aretomo_executable(context)
         version = aretomo_version_of(str(executable))
-        if version is not None and version.startswith("AreTomo3"):
-            raise ValueError(
-                f"{executable} is {version}; this backend drives AreTomo2 (or AreTomo "
-                "1.x), whose command line AreTomo3 does not share"
-            )
+        aretomo3 = version is not None and version.startswith("AreTomo3")
         residual_warning_nm = _float(context, "residual_warning_nm", 0.8, minimum=0.0)
         residual_failure_nm = _float(context, "residual_failure_nm", 1.5, minimum=0.0)
         if residual_failure_nm < residual_warning_nm:
             raise ValueError("residual_failure_nm must be at least residual_warning_nm")
-        tilt_cor = _bool(context, "aretomo_tilt_cor", True)
+        if aretomo3:
+            if context.parameters.get("aretomo_tilt_cor") is True:
+                raise ValueError(
+                    f"{executable} is {version}, which measures the tilt offset only "
+                    "from its own CTF fit, and this backend leaves the CTF to CTFFIND; "
+                    "leave aretomo_tilt_cor unset or false with AreTomo3"
+                )
+            tilt_cor = False
+        else:
+            tilt_cor = _bool(context, "aretomo_tilt_cor", True)
         dark_tol = _float(context, "aretomo_dark_tol", 0.7, minimum=0.0, maximum=1.0)
         gpu = _int(context, "aretomo_gpu", 0, minimum=0)
         align_z_nm = context.parameters.get("aretomo_align_z_nm")
+        given_align_z_px: int | None
         if align_z_nm is None:
-            align_z_px = ARETOMO_DEFAULT_ALIGN_Z_PX
+            # Each program's own default: 600 px for AreTomo2, measured by AreTomo3.
+            given_align_z_px = None if aretomo3 else ARETOMO_DEFAULT_ALIGN_Z_PX
         else:
             value = _float(context, "aretomo_align_z_nm", 0.0, minimum=0.0)
             if value <= 0.0:
                 raise ValueError("aretomo_align_z_nm must be positive")
-            align_z_px = max(1, round(value * 10.0 / pixel))
+            given_align_z_px = max(1, round(value * 10.0 / pixel))
         overwrite = _bool(context, "overwrite", False)
         paths = _aretomo_paths(context.output_dir, manifest, label=variant_label(context))
         if not overwrite:
@@ -384,9 +438,18 @@ class AretomoAlignmentBackend:
             root = Path(temporary)
             input_stack = root / f"{manifest.tilt_series_id}_aretomo_input.mrc"
             angle_file = root / f"{manifest.tilt_series_id}_aretomo_input.rawtlt"
-            output_stack = root / f"{manifest.tilt_series_id}_aretomo_aligned.mrc"
-            # Where AreTomo2 puts the .aln: the output's folder, the input's name.
-            aln_written = root / f"{manifest.tilt_series_id}_aretomo_input.aln"
+            if aretomo3:
+                command, aln_written = _aretomo3_command(
+                    executable, root, input_stack, initial_axis=initial_axis,
+                    align_z_px=given_align_z_px, dark_tol=dark_tol, gpu=gpu,
+                )
+            else:
+                assert given_align_z_px is not None
+                command, aln_written = _aretomo2_command(
+                    executable, root, input_stack, angle_file, initial_axis=initial_axis,
+                    align_z_px=given_align_z_px, tilt_cor=tilt_cor, dark_tol=dark_tol,
+                    gpu=gpu,
+                )
             write_binned_mrc_stack(
                 tilt_stack.path,
                 input_stack,
@@ -395,21 +458,6 @@ class AretomoAlignmentBackend:
                 section_indices=order,
             )
             write_tilt_angles_file(angle_file, nominal)
-            command = [
-                str(executable),
-                "-InMrc", str(input_stack),
-                "-OutMrc", str(output_stack),
-                "-AngFile", str(angle_file),
-                # The second value 1 lets AreTomo2 refine the axis, within 6 deg
-                # of this one when it is given (CProcessThread.cpp, mAlign).
-                "-TiltAxis", f"{initial_axis:.3f}", "1",
-                "-AlignZ", str(align_z_px),
-                "-VolZ", "0",
-                "-OutBin", str(_DISCARDED_OUTPUT_BINNING),
-                "-TiltCor", "1" if tilt_cor else "0",
-                "-DarkTol", f"{dark_tol:g}",
-                "-Gpu", str(gpu),
-            ]
             result = self._command_runner(command, cwd=root, env=dict(os.environ))
             write_command_log(paths.log, (command, result))
             if result.returncode != 0:
@@ -417,9 +465,9 @@ class AretomoAlignmentBackend:
                     f"AreTomo exited with code {result.returncode}; see {paths.log}"
                 )
             if not aln_written.is_file():
-                # Its name comes from string surgery on the two paths
-                # (CSaveAlnFile::DoIt); take the only .aln there if it differs.
-                found = sorted(root.glob("*.aln"))
+                # Its name comes from string surgery on the paths (AreTomo2's
+                # CSaveAlnFile::DoIt); take the only .aln there if it differs.
+                found = sorted(aln_written.parent.glob("*.aln"))
                 if len(found) != 1:
                     raise RuntimeError(
                         f"AreTomo wrote no alignment file ({aln_written.name}); "
@@ -434,20 +482,32 @@ class AretomoAlignmentBackend:
             raise ValueError(
                 f"AreTomo read {aln.raw_size[2]} views, but {len(order)} were given"
             )
+        # AreTomo2 counts sections from 0, AreTomo3 from 1.
+        first = 1 if aretomo3 else 0
         named = [row.section for row in aln.rows] + list(aln.dark_sections)
-        if sorted(named) != list(range(len(order))):
+        if sorted(named) != list(range(first, first + len(order))):
             raise ValueError(
                 "AreTomo's alignment file does not account for every view given to it "
-                f"once: sections {sorted(named)} for {len(order)} views"
+                f"once: sections {sorted(named)} for {len(order)} views, counted from "
+                f"{first}"
             )
-        dark_z = sorted(z_by_section[section] for section in aln.dark_sections)
+        dark_z = sorted(z_by_section[section - first] for section in aln.dark_sections)
+        if given_align_z_px is not None:
+            align_z_px = given_align_z_px
+        elif aln.thickness_px is not None:
+            align_z_px = max(aln.thickness_px, ARETOMO3_MIN_ALIGN_Z_PX)
+        else:
+            raise ValueError(
+                f"{version} was left to measure the specimen's thickness, but its "
+                f"alignment file records none; set aretomo_align_z_nm (see {paths.log})"
+            )
         rows = sorted(aln.rows, key=lambda row: row.tilt_deg)
         transforms = []
         for row in rows:
             values = imod_transform(row, binning=1)
             transforms.append(
                 AlignmentTransform(
-                    z_value=z_by_section[row.section],
+                    z_value=z_by_section[row.section - first],
                     tilt_angle_deg=row.tilt_deg,
                     a11=values[0],
                     a12=values[1],
@@ -458,7 +518,7 @@ class AretomoAlignmentBackend:
                 )
             )
         axes = [row.rotation_deg for row in rows]
-        offsets = [row.tilt_deg - nominal[row.section] for row in rows]
+        offsets = [row.tilt_deg - nominal[row.section - first] for row in rows]
         excluded = sorted(set(excluded_before) | set(dark_z))
         alignment = TiltAlignment(
             tilt_series_id=manifest.tilt_series_id,
@@ -480,9 +540,11 @@ class AretomoAlignmentBackend:
             dark_z=dark_z,
             pixel=pixel,
             align_z_px=align_z_px,
+            measured_thickness_px=aln.thickness_px if aretomo3 else None,
             initial_axis=initial_axis,
             axes=axes,
             tilt_cor=tilt_cor,
+            aretomo3=aretomo3,
             offsets=offsets,
             passes=parse_projection_matching(stdout),
             rotation_scores=parse_rotation_scores(stdout),
@@ -530,6 +592,7 @@ class AretomoAlignmentBackend:
                 # AreTomo2 solves no X-axis tilt, and its projection matching is
                 # centred on the volume it reconstructs, so nothing is left to
                 # shift; the authors' tilt.com says XAXISTILT 0 and SHIFT 0 0.
+                # AreTomo3's beta offset comes only from its CTF fit, left off.
                 "recommended_x_axis_tilt_deg": 0.0,
                 "axis_z_shift_applied_in_alignment": True,
                 "positioning_source": "aretomo",
@@ -588,6 +651,94 @@ def aretomo_align_and_register(
     return artifacts
 
 
+def _aretomo2_command(
+    executable: Path,
+    root: Path,
+    input_stack: Path,
+    angle_file: Path,
+    *,
+    initial_axis: float,
+    align_z_px: int,
+    tilt_cor: bool,
+    dark_tol: float,
+    gpu: int,
+) -> tuple[list[str], Path]:
+    """AreTomo2's command, and where it writes the `.aln`: the output's folder,
+    the input's name (CSaveAlnFile::DoIt)."""
+
+    output_stack = root / input_stack.name.replace("_input", "_aligned")
+    command = [
+        str(executable),
+        "-InMrc", str(input_stack),
+        "-OutMrc", str(output_stack),
+        "-AngFile", str(angle_file),
+        # The second value 1 lets AreTomo2 refine the axis, within 6 deg of
+        # this one when it is given (CProcessThread.cpp, mAlign).
+        "-TiltAxis", f"{initial_axis:.3f}", "1",
+        "-AlignZ", str(align_z_px),
+        "-VolZ", "0",
+        "-OutBin", str(_DISCARDED_OUTPUT_BINNING),
+        "-TiltCor", "1" if tilt_cor else "0",
+        "-DarkTol", f"{dark_tol:g}",
+        "-Gpu", str(gpu),
+    ]
+    return command, root / f"{input_stack.stem}.aln"
+
+
+def _aretomo3_command(
+    executable: Path,
+    root: Path,
+    input_stack: Path,
+    *,
+    initial_axis: float,
+    align_z_px: int | None,
+    dark_tol: float,
+    gpu: int,
+) -> tuple[list[str], Path]:
+    """AreTomo3's command, and where it writes the `.aln`: -OutDir, the stack's name.
+
+    The tilt angles are not named: AreTomo3 reads `<stem>.rawtlt` beside the
+    stack (CTsPackage::mLoadTiltFile), which is where `align` writes them.
+    """
+
+    output_dir = root / "aretomo3_out"
+    # AreTomo3 does not make its output folder.
+    output_dir.mkdir()
+    longest = len(os.fsencode(output_dir / input_stack.stem)) + len(b"/TiltSeries_TimeStamp.csv")
+    if max(longest, len(os.fsencode(input_stack))) > _ARETOMO3_PATH_BYTES:
+        raise ValueError(
+            f"AreTomo3 keeps its file names in {_ARETOMO3_PATH_BYTES + 1}-byte buffers, "
+            f"and the ones it would build under {root} reach {longest} bytes; "
+            "run the project from a shorter path"
+        )
+    command = [
+        str(executable),
+        "-InPrefix", str(input_stack),
+        "-OutDir", str(output_dir),
+        # One stack, from its alignment on: no motion correction.
+        "-Serial", "0",
+        "-Cmd", "1",
+        # The second value 1 refines the axis: within 5 deg of this one at
+        # first, then within 30 and 15 deg between rounds of projection
+        # matching (CAreTomoMain::mCoarseAlign, mRefineAlign).
+        "-TiltAxis", f"{initial_axis:.3f}", "1",
+        *(["-AlignZ", str(align_z_px)] if align_z_px is not None else []),
+        # It reconstructs whatever it is told; the smallest volume it makes.
+        "-VolZ", "0",
+        "-AtBin", str(_DISCARDED_OUTPUT_BINNING),
+        "-Wbp", "1",
+        "-TiltCor", "0",
+        "-DarkTol", f"{dark_tol:g}",
+        # No CTF: it is CTFFIND's, after this step, and without -kV AreTomo3
+        # estimates none (CFindCtfMain::bCheckInput); -CorrCTF 0 says so too.
+        "-CorrCTF", "0",
+        "-SplitSum", "0",
+        "-OutImod", "0",
+        "-Gpu", str(gpu),
+    ]
+    return command, output_dir / f"{input_stack.stem}.aln"
+
+
 def _qc(
     *,
     alignment_id: str,
@@ -598,9 +749,11 @@ def _qc(
     dark_z: list[int],
     pixel: float,
     align_z_px: int,
+    measured_thickness_px: int | None = None,
     initial_axis: float,
     axes: Sequence[float],
     tilt_cor: bool,
+    aretomo3: bool = False,
     offsets: Sequence[float],
     passes: list[list[tuple[float, float, float]]],
     rotation_scores: list[float],
@@ -610,7 +763,8 @@ def _qc(
     warnings: list[str] = []
     status = QcStatus.PASS
     mean_nm = max_nm = max_px = None
-    converged = False
+    # AreTomo3 runs a fixed sequence of passes, with no rule to judge them by.
+    converged: bool | None = None if aretomo3 else False
     if not passes:
         status = QcStatus.FAIL
         warnings.append(
@@ -622,7 +776,8 @@ def _qc(
         max_px = max(last)
         mean_nm = statistics.fmean(last) * pixel / 10.0
         max_nm = max_px * pixel / 10.0
-        converged = max_px < ARETOMO_CONVERGED_PX
+        if not aretomo3:
+            converged = max_px < ARETOMO_CONVERGED_PX
         if mean_nm > residual_failure_nm:
             status = QcStatus.FAIL
             warnings.append(
@@ -635,7 +790,7 @@ def _qc(
                 f"last projection-matching pass moved the views by {mean_nm:.2f} nm on "
                 f"average, above the {residual_warning_nm:.2f} nm warning threshold"
             )
-        if not converged:
+        if converged is False:
             if status is QcStatus.PASS:
                 status = QcStatus.WARNING
             warnings.append(
@@ -644,6 +799,16 @@ def _qc(
             )
     if dark_z:
         warnings.append(f"AreTomo left out views it found dark: z {dark_z}")
+    turned = abs((statistics.median(axes) - initial_axis + 180.0) % 360.0 - 180.0)
+    if turned > 90.0:
+        # A tilt axis turned around makes a mirror image of the specimen: every
+        # chiral structure, and every template, then has the other hand.
+        if status is QcStatus.PASS:
+            status = QcStatus.WARNING
+        warnings.append(
+            f"the solved tilt axis is {turned:.0f} deg from the coarse alignment's: the "
+            "tomogram's hand is the mirror of every alignment that kept the axis"
+        )
     spread = max(axes) - min(axes)
     applied_offset = statistics.median(offsets) if tilt_cor else None
     return AretomoAlignmentQc(
@@ -656,6 +821,7 @@ def _qc(
         dark_z_values=dark_z,
         input_pixel_spacing_angstrom=pixel,
         align_z_px=align_z_px,
+        measured_thickness_px=measured_thickness_px,
         initial_tilt_axis_angle_deg=initial_axis,
         tilt_axis_angle_deg=statistics.median(axes),
         tilt_axis_spread_deg=spread,

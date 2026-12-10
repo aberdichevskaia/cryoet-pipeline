@@ -234,8 +234,8 @@ defaults, `example.toml`). "Unset" means the key is left out of the config.
 | `[fine_align] robust_fitting, auto_prune_outliers` | rule | the values of the block kept |
 | `[fine_align] surfaces_to_analyze` | rule | 2 with beads, which sit on both faces; 1 with patches, which are coplanar. The config does not enforce it, so keep the block's value |
 | `[fine_align] max_pruned_fraction` | rule | unset with beads; 0.08 with patches, as block B explains |
-| `[fine_align] backend` | rule, person | unset: tiltalign after the `[fiducials]` steps. `aretomo` only when the person asks for AreTomo2; that lane has no `[fiducials]`, needs `[reconstruct] thickness` and a GPU stage, and has run on one series so far (docs/aretomo_backend.md; playbook A-8 to A-13) |
-| `[fine_align] aretomo_align_z_nm, aretomo_tilt_cor, aretomo_dark_tol, aretomo_gpu` | rule | unset: AreTomo2's own defaults, with the tilt offset applied (docs/aretomo_backend.md) |
+| `[fine_align] backend` | rule, person | unset: tiltalign after the `[fiducials]` steps. `aretomo` only when the person asks for AreTomo2 or AreTomo3 (the program is whichever `[executables] aretomo` names); that lane has no `[fiducials]`, needs `[reconstruct] thickness` and a GPU stage, and has run on one series so far (docs/aretomo_backend.md; playbook A-8 to A-13) |
+| `[fine_align] aretomo_align_z_nm, aretomo_tilt_cor, aretomo_dark_tol, aretomo_gpu` | rule | unset: each program's own defaults, with AreTomo2's tilt offset applied; with AreTomo3 `aretomo_tilt_cor` stays unset or false, since true is refused (docs/aretomo_backend.md, section AreTomo3) |
 | `[reconstruct] thickness` | person, rule | with beads, unset: the beads measure it. With patches, required: question 3a |
 | `[ctf] voltage_kv` | data, card | the mdocs' `Voltage`, else the instrument card |
 | `[ctf] spherical_aberration_mm` | card, person | question 6 |
@@ -273,7 +273,7 @@ defaults, `example.toml`). "Unset" means the key is left out of the config.
 | `[mra] symmetry_expansion, symmetry_axis_offset_px` | person | unset; only when the person asks for symmetry expansion, in a local run of one class with `global_rounds = 0` ([symmetry_expansion.md](../symmetry_expansion.md)). The axis offset only from the person's measurement with `scripts/rotational_symmetry.py` |
 | `[executables] motioncor3, pytom_create_template, pytom_create_mask, pytom_match_template, pytom_extract_candidates` | site | the environment variables of the closest lane at the same site |
 | `[executables] ctffind` | site | as the closest lane at the same site names it |
-| `[executables] aretomo` | site | only with `[fine_align] backend = "aretomo"`: as the closest lane at the same site names it, else AreTomo2 on PATH |
+| `[executables] aretomo` | site | only with `[fine_align] backend = "aretomo"`: as the closest lane at the same site names it, else AreTomo2 on PATH; AreTomo3 only when the person asks for it by name |
 
 `tests/test_lane_questions.py` checks that this table names every key the
 pipeline reads (`LANE_KEYS` and `STAGE_KEYS` in `scripts/run_series.py`), and

@@ -799,7 +799,7 @@ class AlignmentInfo:
     fiducial_count: int | None
     tilt_axis_angle_deg: float | None
     projection_matching: ProjectionMatching | None = None
-    """AreTomo2's own measure, for an alignment it solved; None for tiltalign's."""
+    """AreTomo's own measure, for an alignment it solved; None for tiltalign's."""
 
     def nearest_view(self, angle_deg: float) -> int:
         return int(np.argmin(np.abs(self.tilt_angle_deg - angle_deg)))
@@ -807,7 +807,7 @@ class AlignmentInfo:
     def per_view_measure(self) -> tuple[np.ndarray, str] | None:
         """Each view's number for the aligned-tilts page, and its name.
 
-        tiltalign's residual; for AreTomo2, which has none, the shift its last
+        tiltalign's residual; for AreTomo, which has none, the shift its last
         projection-matching pass still made (NaN for a view that pass skipped).
         """
 
@@ -821,6 +821,9 @@ class AlignmentInfo:
 
 ARETOMO_METHOD = "AreTomo2"
 """How the report names an alignment AreTomo2 solved."""
+ARETOMO3_METHOD = "AreTomo3"
+"""How the report names an alignment AreTomo3 solved."""
+ARETOMO_METHODS = (ARETOMO_METHOD, ARETOMO3_METHOD)
 
 _PRINTED_TILT_TOLERANCE_DEG = 0.1
 """AreTomo2 prints tilts to two decimals; views are degrees apart."""
@@ -828,13 +831,14 @@ _PRINTED_TILT_TOLERANCE_DEG = 0.1
 
 @dataclass(frozen=True)
 class ProjectionMatching:
-    """AreTomo2's projection matching, read back from its log.
+    """AreTomo's projection matching, read back from its log.
 
-    AreTomo2 tracks no points, so it has no residual in tiltalign's sense. Each
+    AreTomo tracks no points, so it has no residual in tiltalign's sense. Each
     pass shifts every view to agree with a projection of the others and prints
-    the shift it made; it stops when the largest is under 2 px of the stack it
-    read. The fine-alignment QC (`AretomoAlignmentQc`) judges the last pass;
-    these are the same numbers, per pass and per view.
+    the shift it made. AreTomo2 stops a round when the largest is under 2 px of
+    the stack it read; AreTomo3 runs pairs of passes with no such rule. The
+    fine-alignment QC (`AretomoAlignmentQc`) judges the last pass; these are the
+    same numbers, per pass and per view.
     """
 
     pass_mean_nm: np.ndarray
@@ -844,25 +848,37 @@ class ProjectionMatching:
     """(views,) the last pass's shift of each view of the alignment, NaN for a view
     it did not print (the reference, nearest 0 deg); None when its printed tilts
     are not the alignment's."""
-    stop_nm: float
-    """AreTomo2's own stopping rule, 2 px of the stack it read, in nm."""
+    stop_nm: float | None
+    """AreTomo2's own stopping rule, 2 px of the stack it read, in nm; None for
+    AreTomo3, which has none."""
     pass_round: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=np.int64))
-    """(passes,) the round of each pass, from 1; the tilt axis is searched between."""
+    """(passes,) the round of each pass, from 1: AreTomo2's rounds, between which it
+    searches the tilt axis; AreTomo3's pairs (CAreTomoMain::mProjAlign)."""
     round_axis_deg: tuple[float | None, ...] = ()
-    """The tilt axis each round started from, as AreTomo2 last printed it."""
+    """The tilt axis each round started from, as AreTomo last printed it."""
     pass_undone: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=bool))
-    """(passes,) a pass that made the largest shift bigger, which AreTomo2 undid."""
+    """(passes,) a pass that made the largest shift bigger, which AreTomo undid."""
 
 
 def load_projection_matching(
-    log_text: str, *, angles: np.ndarray, pixel_angstrom: float, tilt_offset_deg: float | None
+    log_text: str,
+    *,
+    angles: np.ndarray,
+    pixel_angstrom: float,
+    tilt_offset_deg: float | None,
+    aretomo3: bool = False,
 ) -> ProjectionMatching | None:
-    """The passes AreTomo2 printed, paired with the alignment's views by tilt.
+    """The passes AreTomo printed, paired with the alignment's views by tilt.
 
     Each printed row names its view by its tilt. Whether AreTomo2 prints the
     tilt before or after the offset it measured is not settled from its source,
     so both are tried; a pass whose tilts match the solved angles under neither
     is not paired rather than paired wrongly. None when the log holds no pass.
+
+    AreTomo3 always runs two passes at a time and undoes the second when its
+    largest shift is larger than the first's (CAreTomoMain::mProjAlign); it
+    prints a new tilt axis before some pairs and not others (none after it
+    measures the thickness again), so its rounds are its pairs.
     """
 
     from cryoet_pipeline.backends.aretomo_alignment import (
@@ -877,9 +893,16 @@ def load_projection_matching(
     nm_per_px = pixel_angstrom / 10.0
     lengths = [np.hypot([row[1] for row in one], [row[2] for row in one]) for one in passes]
     largest_px = [float(np.max(one)) for one in lengths]
+    if aretomo3:
+        rounds = [index // 2 + 1 for index in range(len(printed))]
+        undone = [index % 2 == 1 and largest_px[index] > largest_px[index - 1]
+                  for index in range(len(printed))]
+    else:
+        rounds = [one.round for one in printed]
+        undone = _undone_passes(rounds, largest_px, ARETOMO_CONVERGED_PX)
     round_axis: dict[int, float | None] = {}
-    for one in printed:
-        round_axis.setdefault(one.round, one.tilt_axis_deg)
+    for number, one in zip(rounds, printed, strict=True):
+        round_axis.setdefault(number, one.tilt_axis_deg)
     last = passes[-1]
     shifts = [0.0] if not tilt_offset_deg else [0.0, float(tilt_offset_deg)]
     last_pass_nm = None
@@ -889,15 +912,14 @@ def load_projection_matching(
             last_pass_nm = np.full(angles.size, np.nan)
             last_pass_nm[views] = lengths[-1] * nm_per_px
             break
-    rounds = [one.round for one in printed]
     return ProjectionMatching(
         pass_mean_nm=np.asarray([float(np.mean(one)) for one in lengths]) * nm_per_px,
         pass_max_nm=np.asarray(largest_px) * nm_per_px,
         last_pass_nm=last_pass_nm,
-        stop_nm=ARETOMO_CONVERGED_PX * nm_per_px,
+        stop_nm=None if aretomo3 else ARETOMO_CONVERGED_PX * nm_per_px,
         pass_round=np.asarray(rounds, dtype=np.int64),
         round_axis_deg=tuple(round_axis[number] for number in sorted(round_axis)),
-        pass_undone=np.asarray(_undone_passes(rounds, largest_px, ARETOMO_CONVERGED_PX)),
+        pass_undone=np.asarray(undone, dtype=bool),
     )
 
 
@@ -968,7 +990,8 @@ def load_alignment(
     else:
         method = str(alignment.parameters.get("backend", alignment.backend or "unknown"))
     if method == "aretomo":
-        method = ARETOMO_METHOD
+        program = str(alignment.software_versions.get("aretomo", ""))
+        method = ARETOMO3_METHOD if program.startswith("AreTomo3") else ARETOMO_METHOD
         aretomo_log = _path_parameter(alignment, "aretomo_log_path")
         pixel = _finite(
             alignment.parameters.get("raw_pixel_spacing_angstrom",
@@ -980,7 +1003,7 @@ def load_alignment(
             ))
             projection_matching = load_projection_matching(
                 aretomo_log.read_text(), angles=angles, pixel_angstrom=pixel,
-                tilt_offset_deg=offset,
+                tilt_offset_deg=offset, aretomo3=method == ARETOMO3_METHOD,
             )
 
     log = _path_parameter(alignment, "tiltalign_log_path")

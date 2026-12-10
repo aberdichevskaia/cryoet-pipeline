@@ -1,8 +1,10 @@
-"""AreTomo2 as the fine-alignment backend, and the view exclusion it was built with.
+"""AreTomo2 and AreTomo3 as the fine-alignment backend, and the view exclusion
+it was built with.
 
-What AreTomo2 reads and writes is taken from its source (AreTomo2 main, 1.1.3);
-the stand-ins below write its `.aln` and print its projection-matching table in
-the formats of CSaveAlnFile.cpp and CProjAlignMain.cpp.
+What AreTomo2 reads and writes is taken from its source (AreTomo2 main, 1.1.3),
+AreTomo3's from its own (main, 2.3.3); the stand-ins below write their `.aln`
+and print their projection-matching tables in the formats of CSaveAlnFile.cpp
+and CProjAlignMain.cpp.
 """
 
 # ruff: noqa: UP031 -- the % formats are AreTomo2's own printf formats, kept verbatim.
@@ -257,13 +259,17 @@ def _after(command: Sequence[str], option: str) -> str:
 class _FakeAretomo:
     """Stands in for AreTomo2: reads what it is given, writes its .aln, prints passes."""
 
-    def __init__(self, *, passes=None, returncode: int = 0, write_aln: bool = True):
+    def __init__(
+        self, *, passes=None, returncode: int = 0, write_aln: bool = True,
+        rotation: float = ROTATION,
+    ):
         self.commands: list[list[str]] = []
         self.sections: list[float] = []
         self.angles: list[float] = []
         self.passes = passes
         self.returncode = returncode
         self.write_aln = write_aln
+        self.rotation = rotation
 
     def __call__(
         self,
@@ -282,7 +288,7 @@ class _FakeAretomo:
         self.angles = [float(v) for v in Path(_after(command, "-AngFile")).read_text().split()]
         tilt_cor = _after(command, "-TiltCor") == "1"
         rows = [
-            (section, ROTATION, *SHIFTS[section],
+            (section, self.rotation, *SHIFTS[section],
              self.angles[section] + (OFFSET if tilt_cor else 0.0))
             for section in range(len(self.angles))
             if section != DARK_SECTION
@@ -460,13 +466,202 @@ def test_a_second_run_needs_overwrite(tmp_path):
     backend.align(tilt_stack, coarse, _manifest(), _context(tmp_path, overwrite=True))
 
 
-def test_aretomo3_is_refused(tmp_path, monkeypatch):
-    monkeypatch.setattr(at, "aretomo_version_of", lambda executable: "AreTomo3 2.0.10")
+def test_a_tilt_axis_turned_around_is_a_warning(tmp_path):
+    """AreTomo may settle on the axis 180 deg from the one it was given: the
+    reconstruction is then the mirror image of the specimen."""
+
     tilt_stack, coarse = _inputs(tmp_path)
-    with pytest.raises(ValueError, match="AreTomo3"):
-        at.AretomoAlignmentBackend(_FakeAretomo()).align(
+    fake = _FakeAretomo(rotation=ROTATION - 180.0)
+    _, qc_artifact = at.AretomoAlignmentBackend(fake).align(
+        tilt_stack, coarse, _manifest(), _context(tmp_path)
+    )
+    qc = AretomoAlignmentQc.model_validate_json(qc_artifact.path.read_text())
+    assert qc.status is QcStatus.WARNING
+    assert any("mirror" in warning for warning in qc.warnings)
+
+
+# --- AreTomo3 --------------------------------------------------------------------
+
+THICKNESS = 150  # px, as AreTomo3 measured it; it aligns at least 200
+
+
+def _projection_rounds(rounds: Sequence[Sequence[Sequence[tuple[float, float, float]]]]) -> str:
+    """AreTomo3's mRefineAlign: rounds of two passes, a new axis between them."""
+
+    out = ["Rotation align score: 0.912345", ""]
+    for index, passes in enumerate(rounds):
+        if index:
+            out += ["Initial estimate of tilt axes:", "New tilt axis: %.2f" % ROTATION, ""]
+        for one in passes:
+            out += ["# Projection matching measurements", "# tilt angle   x shift   y shift"]
+            out += ["  %6.2f  %8.2f  %8.2f" % row for row in one]
+            out += ["", ""]
+    return "\n".join(out) + "\n"
+
+
+class _FakeAretomo3:
+    """Stands in for AreTomo3 given one stack: its options, its `.rawtlt`, its `.aln`
+    in -OutDir with sections from 1 and the thickness it measured."""
+
+    def __init__(self, *, thickness: int | None = THICKNESS, base: int = 1):
+        self.commands: list[list[str]] = []
+        self.sections: list[float] = []
+        self.angles: list[float] = []
+        self.thickness = thickness
+        self.base = base
+
+    def __call__(
+        self,
+        command: Sequence[str],
+        *,
+        cwd: Path,
+        env: Mapping[str, str],
+        stdin: str | None = None,
+    ) -> subprocess.CompletedProcess[str]:
+        del cwd, env, stdin
+        self.commands.append(list(command))
+        stack = Path(_after(command, "-InPrefix"))
+        out_dir = Path(_after(command, "-OutDir"))
+        assert out_dir.is_dir(), "AreTomo3 does not make its output folder"
+        with mrcfile.open(stack, permissive=True) as mrc:
+            self.sections = [float(section.mean()) for section in mrc.data]
+        # CTsPackage::mLoadTiltFile: <stem>.rawtlt beside the stack.
+        self.angles = [float(v) for v in stack.with_suffix(".rawtlt").read_text().split()]
+        rows = [
+            (section + self.base, ROTATION, *SHIFTS[section], self.angles[section])
+            for section in range(len(self.angles))
+            if section != DARK_SECTION
+        ]
+        dark = DARK_SECTION + self.base
+        text = _aln_text(
+            rows=rows,
+            dark=[(dark, dark, self.angles[DARK_SECTION])],
+            raw_size=(8, 8, len(self.angles)),
+        )
+        if self.thickness is not None:
+            text = text.replace(
+                "# NumPatches = 0\n",
+                "# NumPatches = 0\n# AlphaOffset =     0.00\n# BetaOffset =     0.00\n"
+                "# Thickness = %8d\n" % self.thickness,
+            )
+        (out_dir / f"{stack.stem}.aln").write_text(text)
+        last = [(row[4], *d) for row, d in zip(rows, LAST_PASS, strict=True)]
+        first = [(row[4], 6.0, -4.0) for row in rows]
+        return subprocess.CompletedProcess(
+            command, 0, stdout=_projection_rounds([[first, last]] * 3), stderr=""
+        )
+
+
+@pytest.fixture
+def _aretomo3(monkeypatch):
+    monkeypatch.setattr(at, "aretomo_version_of", lambda executable: "AreTomo3 2.3.3")
+
+
+@pytest.mark.usefixtures("_aretomo3")
+def test_aretomo3_aligns_one_stack_and_its_sections_count_from_one(tmp_path):
+    tilt_stack, coarse = _inputs(tmp_path)
+    fake = _FakeAretomo3()
+    alignment_artifact, qc_artifact = at.AretomoAlignmentBackend(fake).align(
+        tilt_stack, coarse, _manifest(), _context(tmp_path)
+    )
+
+    command = fake.commands[0]
+    assert Path(_after(command, "-InPrefix")).suffix == ".mrc"
+    assert (_after(command, "-Serial"), _after(command, "-Cmd")) == ("0", "1")
+    axis = command.index("-TiltAxis")
+    assert command[axis + 1 : axis + 3] == ["84.100", "1"]
+    # Its own thickness, no tilt offset, no CTF, a volume as small as it makes.
+    assert "-AlignZ" not in command and "-kV" not in command
+    assert _after(command, "-TiltCor") == "0"
+    assert _after(command, "-CorrCTF") == "0"
+    assert _after(command, "-VolZ") == "0"
+    assert fake.sections == [z + 1.0 for z in Z_BY_SECTION]
+    assert fake.angles == [ANGLES[z] for z in Z_BY_SECTION]
+
+    alignment = TiltAlignment.model_validate_json(alignment_artifact.path.read_text())
+    # Section 1 is the first view given, z 2; section 4, the +6 view, was dark.
+    assert [t.z_value for t in alignment.transforms] == [2, 0, 1]
+    assert [t.tilt_angle_deg for t in alignment.transforms] == [-3.0, 0.0, 3.0]
+    assert alignment.excluded_z_values == [3, 4]
+    for section, transform in zip((0, 1, 2), alignment.transforms, strict=True):
+        expected = at.imod_transform(
+            at.AlnRow(section, ROTATION, *SHIFTS[section], 0.0), binning=1
+        )
+        got = (transform.a11, transform.a12, transform.a21, transform.a22,
+               transform.shift_x_px, transform.shift_y_px)
+        assert got == pytest.approx(expected)
+    params = alignment_artifact.parameters
+    assert params["aretomo_dark_z_values"] == [3]
+    assert params["aretomo_tilt_cor"] is False
+    assert params["applied_tilt_angle_offset_deg"] is None
+    assert params["aretomo_align_z_px"] == at.ARETOMO3_MIN_ALIGN_Z_PX
+    assert alignment_artifact.software_versions == {"aretomo": "AreTomo3 2.3.3"}
+    assert "-InPrefix" in Path(params["aretomo_log_path"]).read_text()
+
+    qc = AretomoAlignmentQc.model_validate_json(qc_artifact.path.read_text())
+    assert qc.measured_thickness_px == THICKNESS
+    assert qc.align_z_px == at.ARETOMO3_MIN_ALIGN_Z_PX
+    assert qc.projection_matching_passes == 6
+    assert qc.last_pass_correction_max_px == pytest.approx(1.0)
+    # No 2 px rule to judge it by, and nothing else wrong.
+    assert qc.converged is None and qc.status is QcStatus.PASS
+    assert not any("rule" in warning for warning in qc.warnings)
+
+
+@pytest.mark.usefixtures("_aretomo3")
+def test_aretomo3_takes_a_given_slab_and_a_measured_one_over_200(tmp_path):
+    tilt_stack, coarse = _inputs(tmp_path)
+    fake = _FakeAretomo3()
+    alignment_artifact, _ = at.AretomoAlignmentBackend(fake).align(
+        tilt_stack, coarse, _manifest(), _context(tmp_path, aretomo_align_z_nm=100.0)
+    )
+    assert _after(fake.commands[0], "-AlignZ") == "500"
+    assert alignment_artifact.parameters["aretomo_align_z_px"] == 500
+
+    _, qc_artifact = at.AretomoAlignmentBackend(_FakeAretomo3(thickness=640)).align(
+        tilt_stack, coarse, _manifest(), _context(tmp_path, overwrite=True)
+    )
+    qc = AretomoAlignmentQc.model_validate_json(qc_artifact.path.read_text())
+    assert (qc.align_z_px, qc.measured_thickness_px) == (640, 640)
+
+
+@pytest.mark.usefixtures("_aretomo3")
+def test_aretomo3_without_its_thickness_or_counted_from_zero_is_refused(tmp_path):
+    tilt_stack, coarse = _inputs(tmp_path)
+    with pytest.raises(ValueError, match="records none"):
+        at.AretomoAlignmentBackend(_FakeAretomo3(thickness=None)).align(
             tilt_stack, coarse, _manifest(), _context(tmp_path)
         )
+    with pytest.raises(ValueError, match="counted from 1"):
+        at.AretomoAlignmentBackend(_FakeAretomo3(base=0)).align(
+            tilt_stack, coarse, _manifest(), _context(tmp_path, overwrite=True)
+        )
+
+
+@pytest.mark.usefixtures("_aretomo3")
+def test_aretomo3_refuses_a_tilt_offset_it_could_only_take_from_its_ctf(tmp_path):
+    tilt_stack, coarse = _inputs(tmp_path)
+    with pytest.raises(ValueError, match="CTF fit"):
+        at.AretomoAlignmentBackend(_FakeAretomo3()).align(
+            tilt_stack, coarse, _manifest(), _context(tmp_path, aretomo_tilt_cor=True)
+        )
+    fake = _FakeAretomo3()
+    at.AretomoAlignmentBackend(fake).align(
+        tilt_stack, coarse, _manifest(), _context(tmp_path, aretomo_tilt_cor=False)
+    )
+    assert _after(fake.commands[0], "-TiltCor") == "0"
+
+
+@pytest.mark.usefixtures("_aretomo3")
+def test_aretomo3_paths_longer_than_its_buffers_are_refused(tmp_path, monkeypatch):
+    monkeypatch.setattr(at, "_ARETOMO3_PATH_BYTES", len(str(tmp_path)) + 10)
+    tilt_stack, coarse = _inputs(tmp_path)
+    fake = _FakeAretomo3()
+    with pytest.raises(ValueError, match="shorter path"):
+        at.AretomoAlignmentBackend(fake).align(
+            tilt_stack, coarse, _manifest(), _context(tmp_path)
+        )
+    assert fake.commands == []
 
 
 # --- the version and the CLI with a stand-in executable --------------------------
@@ -514,6 +709,18 @@ def test_the_version_names_the_program(tmp_path):
     three.write_text("#!/bin/sh\necho 'AreTomo3 version 2.0.10'\n")
     three.chmod(0o755)
     assert tool_versions.aretomo_version_of(str(three)) == "AreTomo3 2.0.10"
+    # AreTomo3 2.1 and later answer --version without the name; --help gives it.
+    bare = tmp_path / "bin" / "bare"
+    bare.write_text(
+        '#!/bin/sh\nif [ "$1" = --help ]; then echo "Usage: AreTomo3 Tags"; '
+        'echo "  -InPrefix"; else echo "version 2.3.3, built on Sept. 11, 2026"; fi\n'
+    )
+    bare.chmod(0o755)
+    assert tool_versions.aretomo_version_of(str(bare)) == "AreTomo3 2.3.3"
+    other = tmp_path / "bin" / "other"
+    other.write_text('#!/bin/sh\necho "version 2.3.3"\n')
+    other.chmod(0o755)
+    assert tool_versions.aretomo_version_of(str(other)) is None
     old = tmp_path / "bin" / "AreTomo"
     old.write_text("#!/bin/sh\necho 'AreTomo version 1.3.4'\n")
     old.chmod(0o755)

@@ -1690,20 +1690,24 @@ def fine_align_tilt_series(
         str,
         typer.Option(
             help="Fine-alignment backend: imod-tiltalign fits the tracked fiducials "
-            "(beads or patches); aretomo runs AreTomo2 on the tilt stack itself and "
-            "needs no fiducial steps, only align-tilt-series before it."
+            "(beads or patches); aretomo runs AreTomo2 or AreTomo3 on the tilt stack "
+            "itself and needs no fiducial steps, only align-tilt-series before it."
         ),
     ] = "imod-tiltalign",
     aretomo_executable: Annotated[
         Path | None,
-        typer.Option(help="AreTomo2 executable (aretomo backend); else AreTomo2 on PATH."),
+        typer.Option(
+            help="AreTomo2 or AreTomo3 executable (aretomo backend), told apart by its "
+            "--version and --help; else AreTomo2 on PATH."
+        ),
     ] = None,
     aretomo_align_z_nm: Annotated[
         float | None,
         typer.Option(
             min=0.0,
-            help="AreTomo2 -AlignZ, the specimen thickness its projection matching "
-            "reconstructs, in nm. Default: AreTomo2's own 600 px of the tilt stack.",
+            help="AreTomo -AlignZ, the specimen thickness its projection matching "
+            "reconstructs, in nm. Default: each program's own, 600 px of the tilt stack "
+            "for AreTomo2, the thickness AreTomo3 measures (at least 200 px).",
         ),
     ] = None,
     aretomo_tilt_cor: Annotated[
@@ -1711,18 +1715,19 @@ def fine_align_tilt_series(
         typer.Option(
             help="Measure AreTomo2's tilt offset and apply it to the tilt angles "
             "(-TiltCor 1, the default here, as the authors of EMPIAR-11830 did), or "
-            "only use it during alignment (-TiltCor 0).",
+            "only use it during alignment (-TiltCor 0). AreTomo3 measures it only from "
+            "its own CTF fit, which this step leaves to CTFFIND: off, and refused on.",
         ),
     ] = None,
     aretomo_dark_tol: Annotated[
         float | None,
         typer.Option(
-            min=0.0, max=1.0, help="AreTomo2 -DarkTol for dropping dark views (0.7)."
+            min=0.0, max=1.0, help="AreTomo -DarkTol for dropping dark views (0.7)."
         ),
     ] = None,
     aretomo_gpu: Annotated[
         int | None,
-        typer.Option(min=0, help="GPU id for AreTomo2 (0)."),
+        typer.Option(min=0, help="GPU id for AreTomo (0)."),
     ] = None,
     residual_warning_nm: Annotated[
         float,

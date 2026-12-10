@@ -229,7 +229,7 @@ web, dated       a page without versions, such as NVIDIA's guides or the Dynamo 
   MemBrain-seg       package metadata in the environment it runs in
   MotionCor3         not known yet how it reports its version
   AreTomo2           what it states for --version, with its name: "AreTomo2 1.1.3"
-                     (AreTomo3 is another program, with another command line)
+  AreTomo3           --version gives no name, so --help names it: "AreTomo3 2.3.3"
   Slurm              sinfo -V
   bash               bash --version
   conda              conda --version, found as $CONDA_EXE (its shell init

@@ -280,7 +280,7 @@ def _summary_table(rows: list[SummaryRow], steps: list[str]) -> Figure:
 
     legend = "; ".join(f"{qc_step(step).short}: {qc_step(step).label.lower()}" for step in steps)
     aretomo = (
-        " (* AreTomo2, which has no residual: the mean shift of its last projection-matching "
+        " (* AreTomo, which has no residual: the mean shift of its last projection-matching "
         "pass)" if any(row.residual_is_projection_matching for row in rows) else ""
     )
     style.caption(
