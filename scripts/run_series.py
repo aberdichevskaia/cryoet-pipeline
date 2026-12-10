@@ -225,8 +225,8 @@ FIDUCIAL_PAIRS = {
     "imod-patch-seed": "imod-patch-track",
 }
 ALIGNMENTS = {"imod-autofidseed": "beads", "imod-patch-seed": "patches"}
-# [fine_align] backend. AreTomo2 aligns from the tilt stack itself, so its lanes
-# have no [fiducials] and skip the two fiducial steps.
+# [fine_align] backend. AreTomo2 and AreTomo3 align from the tilt stack itself, so
+# their lanes have no [fiducials] and skip the two fiducial steps.
 FINE_BACKENDS = ("imod-tiltalign", "aretomo")
 ARETOMO_FINE_KEYS = frozenset({"aretomo_align_z_nm", "aretomo_tilt_cor",
                                "aretomo_dark_tol", "aretomo_gpu"})
@@ -629,7 +629,7 @@ def build_steps(cfg: dict[str, Any], project: Path, series: str) -> list[tuple[s
         if "fiducials" in cfg:
             raise SystemExit(
                 "[fiducials] is not read by a lane whose [fine_align] backend is "
-                "'aretomo': AreTomo2 aligns from the tilt stack, with no fiducial steps"
+                "'aretomo': AreTomo aligns from the tilt stack, with no fiducial steps"
             )
         fid: dict[str, Any] = {}
     else:
@@ -651,9 +651,11 @@ def build_steps(cfg: dict[str, Any], project: Path, series: str) -> list[tuple[s
         # tiltalign's thickness comes from the fiducials' spread in depth;
         # AreTomo2 reports none, so reconstruction would refuse after hours of
         # the chain. The authors of EMPIAR-11830 gave tilt THICKNESS themselves.
+        # AreTomo3 measures one, which is kept in its QC but not used.
         raise SystemExit(
             "[reconstruct] thickness must be set with [fine_align] backend 'aretomo': "
-            "AreTomo2 does not measure the sample depth"
+            "AreTomo2 does not measure the sample depth, and AreTomo3's measure is "
+            "only recorded"
         )
     if fid.get("seed_backend") == "imod-patch-seed" and "thickness" not in recon:
         # The derived thickness measures specimen depth only when the fiducials

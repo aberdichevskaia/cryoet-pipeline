@@ -1,4 +1,4 @@
-# AreTomo2 fine-alignment backend
+# AreTomo fine-alignment backend (AreTomo2, AreTomo3)
 
 ## Why it exists
 
@@ -96,20 +96,70 @@ exclude_tilt_angles = [-75, -72, -69, -66, -12, -9, 6]
 
 [fine_align]
 backend = "aretomo"
-# aretomo_align_z_nm = 200    # default: AreTomo2's own 600 px of the tilt stack
+# aretomo_align_z_nm = 200    # default: AreTomo2's 600 px; AreTomo3 measures it
 # aretomo_tilt_cor = true     # default: measure the tilt offset and apply it
-# aretomo_dark_tol = 0.7      # AreTomo2's default
+#                             # (AreTomo2 only; off with AreTomo3, true refused)
+# aretomo_dark_tol = 0.7      # both programs' default
 # aretomo_gpu = 0
 
 [reconstruct]
-thickness = 250               # required with AreTomo2
+thickness = 250               # required with either
 
 [executables]
-aretomo = "$ARETOMO"          # AreTomo2; else AreTomo2 on PATH
+aretomo = "$ARETOMO"          # AreTomo2 or AreTomo3; else AreTomo2 on PATH
 ```
 
 The stage that runs `fine-align-tilt-series` needs a GPU (`--partition=gpu`,
 `--gres=gpu:...`); `submit_lanes.py` refuses the lane otherwise.
+
+## AreTomo3
+
+Since 10 December 2026 the same backend drives AreTomo3 when the executable is
+AreTomo3. Its `--version` gives no name ("version 2.3.3, built on Sept. 11,
+2026"), so the program is named by `--help`, whose first line is
+`Usage: AreTomo3 Tags`; the registry records `AreTomo3 2.3.3`. AreTomo3 is a
+pipeline from movies to tomograms (MotionCor3, AreTomo2's alignment, its own
+CTF fit, reconstruction). Here it only aligns one stack, as AreTomo2 does, and
+the pipeline's own steps do the rest. What it does was read from its source
+(czimaginginstitute/AreTomo3 main, 2.3.3, checked against 2.2.2), not run:
+
+- `-InPrefix <stack>.mrc -Serial 0 -Cmd 1`: one stack, from the alignment on.
+  An MRC input skips motion correction (`CProcessThread::mProcessTsPackage`).
+  The tilt angles are read from `<stem>.rawtlt` beside the stack, the pixel
+  size from the stack's header. The `.aln` goes to `-OutDir`, which the
+  backend makes, since AreTomo3 does not;
+- no `-kV`, so no CTF: kV defaults to 0, and the CTF fit runs only with kV and
+  Cs set (`CFindCtfMain::bCheckInput`). Without it AreTomo3 never turns the
+  tilt axis by 180 deg for a defocus handedness of -1 (`mFindCtf`), and
+  measures no tilt offset: that comes only from the CTF fit (`mCorrAngOffset`),
+  and the correlation search AreTomo2 used is no longer called. So
+  `-TiltCor 0`, the nominal angles stay, and `aretomo_tilt_cor = true` is
+  refused;
+- `-TiltAxis <axis> 1` refines the axis within ±5 deg during coarse
+  alignment, then within ±30 and ±15 deg between pairs of projection-matching
+  passes (`mCoarseAlign`, `mRefineAlign`), far wider than AreTomo2's 6 and 3 deg;
+- left without `aretomo_align_z_nm`, it measures the specimen's thickness
+  and aligns a slab that thick, at least 200 px (`mCalcThickness`). The
+  `.aln`'s `# Thickness` is kept in the QC as `measured_thickness_px`, and
+  `align_z_px` is the slab it used. The lane still needs
+  `[reconstruct] thickness`;
+- its `.aln` table is AreTomo2's, but sections are counted from 1
+  (`CAlignParam::Create`; `CSaveXF::mSaveForRelion` subtracts 1). The
+  backend checks that every view given is named once, counted from 1;
+- projection matching runs in pairs of passes. The second pass of a pair is
+  undone when its largest shift is larger than the first's (`mProjAlign`).
+  There are three pairs with an axis search between them, then three more
+  after it measures the thickness again. There is no 2 px rule, so the QC's
+  `converged` is None and only the thresholds on the last pass judge it. The
+  report shades each pair as a round and draws no stop line;
+- it reconstructs whatever it is told. With `-VolZ 0 -AtBin 8 -Wbp 1` that is
+  a 100-slice volume at bin 8, thrown away with the rest of its folder;
+- its file names live in 256-byte buffers. The backend refuses a project
+  whose paths would not fit, rather than let AreTomo3 cut them short.
+
+For both programs the QC warns when the solved tilt axis lies more than
+90 deg from the coarse alignment's. A turned axis mirrors the tomogram, and
+every chiral structure in it.
 
 ## What was read, not run
 
@@ -126,8 +176,9 @@ main, 1.1.3), and has not run in the pipeline yet:
   their Y-mirrored stack). The shift part is unchecked;
 - the projection-matching table and the 2 px rule (`ProjAlign/
   CProjAlignMain.cpp`, `CProcessThread.cpp`);
-- `--version` prints `AreTomo2 version 1.1.3`. AreTomo3 is refused: it reads
-  movies and mdocs by prefix, not one stack.
+- `--version` prints `AreTomo2 version 1.1.3`. AreTomo3, read separately
+  above, is driven since 10 December 2026; until then it was refused, on the
+  belief that it read only movies and mdocs by prefix.
 
 Expected on Position_1, from the authors' files: a tilt axis near +84.6 deg (our
 stack is not Y-mirrored), a tilt offset near 8 deg in magnitude, and a

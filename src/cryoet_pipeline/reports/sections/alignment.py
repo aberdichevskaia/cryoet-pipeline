@@ -16,7 +16,9 @@ from matplotlib.ticker import FuncFormatter, LogLocator, NullFormatter
 
 from cryoet_pipeline.reports import style, timing
 from cryoet_pipeline.reports.collect import (
+    ARETOMO3_METHOD,
     ARETOMO_METHOD,
+    ARETOMO_METHODS,
     AlignmentInfo,
     ProjectionMatching,
     SeriesReport,
@@ -46,7 +48,7 @@ TIMED_BY_QC = {
 def alignment_page(report: SeriesReport) -> Figure:
     alignment = report.alignment
     assert alignment is not None
-    if alignment.method == ARETOMO_METHOD:
+    if alignment.method in ARETOMO_METHODS:
         return _aretomo_page(report, alignment)
     figure = style.new_page(f"{report.series} · Tilt alignment", _subtitle(report, alignment))
     grid = GridSpec(
@@ -69,8 +71,28 @@ def alignment_page(report: SeriesReport) -> Figure:
     return figure
 
 
+_ARETOMO2_CAPTION = (
+    "AreTomo2 tracks no points, so there is no residual. It aligns in rounds, searching the "
+    "tilt axis again before each: pass after pass, it shifts each tilt to agree with a "
+    "projection of the others, until no tilt moves by 2 pixels of the stack it read; a pass "
+    "that moves one further than the pass before is undone and ends the round. Top: each "
+    "tilt's shift in the very last pass; the tilt nearest 0° is the reference and has none. "
+    "How this compares with tiltalign's residual has not been measured. Bottom: every pass, "
+    "on a log scale; a round's first pass is large again when the axis moved."
+)
+_ARETOMO3_CAPTION = (
+    "AreTomo3 tracks no points, so there is no residual. It shifts each tilt to agree with a "
+    "projection of the others in pairs of passes, and undoes the second of a pair when it "
+    "moves a tilt further than the first; three pairs with a search of the tilt axis between "
+    "them, then three more after it measures the specimen's thickness again. It has no rule "
+    "to stop by. Top: each tilt's shift in the very last pass; the tilt nearest 0° is the "
+    "reference and has none. How this compares with tiltalign's residual has not been "
+    "measured. Bottom: every pass, on a log scale, each pair a round."
+)
+
+
 def _aretomo_page(report: SeriesReport, alignment: AlignmentInfo) -> Figure:
-    """AreTomo2 tracks no points: its own projection matching takes their place."""
+    """AreTomo tracks no points: its own projection matching takes their place."""
 
     figure = style.new_page(f"{report.series} · Tilt alignment", _subtitle(report, alignment))
     grid = GridSpec(
@@ -82,13 +104,7 @@ def _aretomo_page(report: SeriesReport, alignment: AlignmentInfo) -> Figure:
     _numbers_panel(figure.add_subplot(grid[0:2, 2]), report, alignment)
     style.caption(
         figure,
-        "AreTomo2 tracks no points, so there is no residual. It aligns in rounds, searching the "
-        "tilt axis again before each: pass after pass, it shifts each tilt to agree with a "
-        "projection of the others, until no tilt moves by 2 pixels of the stack it read; a pass "
-        "that moves one further than the pass before is undone and ends the round. Top: each "
-        "tilt's shift in the very last pass; the tilt nearest 0° is the reference and has none. "
-        "How this compares with tiltalign's residual has not been measured. Bottom: every pass, "
-        "on a log scale; a round's first pass is large again when the axis moved.",
+        _ARETOMO3_CAPTION if alignment.method == ARETOMO3_METHOD else _ARETOMO2_CAPTION,
     )
     return figure
 
@@ -98,10 +114,10 @@ def _last_pass_panel(axes: Axes, report: SeriesReport, alignment: AlignmentInfo)
     undone = (matching is not None and matching.pass_undone.size > 0
               and bool(matching.pass_undone[-1]))
     axes.set_title("Shift in the last pass, on each tilt"
-                   + (", a pass AreTomo2 undid" if undone else ""), loc="left")
+                   + (f", a pass {alignment.method} undid" if undone else ""), loc="left")
     axes.set_xlabel("Tilt angle (°)")
     if matching is None or matching.last_pass_nm is None:
-        why = ("AreTomo2's log holds no projection-matching pass" if matching is None
+        why = (f"{alignment.method}'s log holds no projection-matching pass" if matching is None
                else "the last pass's tilts are not the aligned tilts")
         axes.text(0.5, 0.5, why, transform=axes.transAxes, ha="center",
                   color=style.INK_SECONDARY)
@@ -111,8 +127,9 @@ def _last_pass_panel(axes: Axes, report: SeriesReport, alignment: AlignmentInfo)
     axes.plot(alignment.tilt_angle_deg, matching.last_pass_nm,
               color=style.SERIES_BLUE, linewidth=1.0, marker="o", markersize=5)
     top = float(np.nanmax(matching.last_pass_nm))
-    _reference_line(axes, matching.stop_nm, f"AreTomo2 stops below {matching.stop_nm:.2f} nm "
-                    "(2 px)", top)
+    if matching.stop_nm is not None:
+        _reference_line(axes, matching.stop_nm,
+                        f"{alignment.method} stops below {matching.stop_nm:.2f} nm (2 px)", top)
     if report.tomogram is not None:
         pixel_nm = report.tomogram.voxel_spacing_angstrom / 10.0
         _reference_line(axes, pixel_nm, f"one tomogram pixel ({pixel_nm:.2f} nm)", top)
@@ -127,7 +144,7 @@ def _passes_panel(axes: Axes, alignment: AlignmentInfo) -> None:
     axes.set_xlabel("Pass")
     matching = alignment.projection_matching
     if matching is None:
-        axes.text(0.5, 0.5, "AreTomo2's log holds no projection-matching pass",
+        axes.text(0.5, 0.5, f"{alignment.method}'s log holds no projection-matching pass",
                   transform=axes.transAxes, ha="center", color=style.INK_SECONDARY)
         axes.set_yticks([])
         return
@@ -156,25 +173,28 @@ def _passes_panel(axes: Axes, alignment: AlignmentInfo) -> None:
     # On a linear axis the first pass (13 nm on Position_1, 2026-11-10) flattened the
     # rest onto the stop line, 0.38 nm: one could not tell which side of it they were.
     values = np.concatenate([matching.pass_mean_nm, matching.pass_max_nm])
+    stop = matching.stop_nm
     if np.all(values > 0.0):
         axes.set_yscale("log")
         # Passes within a decade or two get 1, 2 and 5 of each; wider, decades alone.
-        decades = math.log10(float(np.max(values)) / min(float(np.min(values)), matching.stop_nm))
+        low = float(np.min(values)) if stop is None else min(float(np.min(values)), stop)
+        decades = math.log10(float(np.max(values)) / low)
         subs = (1.0, 2.0, 5.0) if decades <= 2.0 else (1.0,)
         axes.yaxis.set_major_locator(LogLocator(base=10.0, subs=subs))
         axes.yaxis.set_major_formatter(FuncFormatter(lambda value, _: f"{value:g}"))
         axes.yaxis.set_minor_formatter(NullFormatter())
-        axes.axhline(matching.stop_nm, color=style.INK_MUTED, linewidth=0.8)
-        axes.annotate("the stop line", (0.0, matching.stop_nm),
-                      xycoords=("axes fraction", "data"), xytext=(4, 2),
-                      textcoords="offset points", ha="left", va="bottom",
-                      fontsize=style.FONT_TINY, color=style.INK_SECONDARY)
+        if stop is not None:
+            axes.axhline(stop, color=style.INK_MUTED, linewidth=0.8)
+            axes.annotate("the stop line", (0.0, stop),
+                          xycoords=("axes fraction", "data"), xytext=(4, 2),
+                          textcoords="offset points", ha="left", va="bottom",
+                          fontsize=style.FONT_TINY, color=style.INK_SECONDARY)
         axes.set_ylabel("Shift (nm, log scale)")
         # Headroom for the round labels above the first pass.
-        low = min(float(np.min(values)), matching.stop_nm)
         axes.set_ylim(low / 1.6, float(np.max(values)) * 8.0)
     else:
-        _reference_line(axes, matching.stop_nm, "the stop line", float(np.max(values)))
+        if stop is not None:
+            _reference_line(axes, stop, "the stop line", float(np.max(values)))
         axes.set_ylim(0.0, float(np.max(values)) * 1.4)
         axes.set_ylabel("Shift (nm)")
     axes.grid(True, axis="y")
@@ -222,8 +242,8 @@ def _mark_left_out(axes: Axes, report: SeriesReport, alignment: AlignmentInfo) -
 
 def _subtitle(report: SeriesReport, alignment: AlignmentInfo) -> str:
     parts = [alignment.method]
-    if alignment.method == ARETOMO_METHOD:
-        parts[0] = "AreTomo2 projection matching"
+    if alignment.method in ARETOMO_METHODS:
+        parts[0] = f"{alignment.method} projection matching"
     if alignment.fiducial_count is not None:
         noun = "beads" if alignment.method == "gold beads" else "patches"
         parts.append(f"{alignment.fiducial_count} {noun} tracked")
@@ -343,7 +363,7 @@ def _tracked_panel(axes: Axes, alignment: AlignmentInfo) -> None:
 
 
 def _aretomo_lines(fine: dict[str, object], matching: ProjectionMatching | None) -> list[str]:
-    """What AreTomo2's QC and log record, beyond what tiltalign's lines below read."""
+    """What AreTomo's QC and log record, beyond what tiltalign's lines below read."""
 
     lines = []
     version = fine.get("aretomo_version")
@@ -376,6 +396,9 @@ def _aretomo_lines(fine: dict[str, object], matching: ProjectionMatching | None)
     align_z, pixel = fine.get("align_z_px"), fine.get("input_pixel_spacing_angstrom")
     if isinstance(align_z, int) and isinstance(pixel, (int, float)):
         lines.append(f"Aligned as a slab {align_z * pixel / 10.0:.0f} nm thick ({align_z} px)")
+        measured = fine.get("measured_thickness_px")
+        if isinstance(measured, int):
+            lines.append(f"  specimen measured {measured * pixel / 10.0:.0f} nm ({measured} px)")
     if fine.get("tilt_offset_applied") is False:
         lines.append("Tilt offset not measured (TiltCor 0)")
     return lines
@@ -385,7 +408,7 @@ def _numbers_panel(axes: Axes, report: SeriesReport, alignment: AlignmentInfo) -
     axes.axis("off")
     axes.set_title("In numbers", loc="left")
     fine = _document(report, "fine_alignment")
-    aretomo = alignment.method == ARETOMO_METHOD
+    aretomo = alignment.method in ARETOMO_METHODS
     lines = _aretomo_lines(fine, alignment.projection_matching) if aretomo else []
     mean, sd = fine.get("residual_mean_nm"), fine.get("residual_sd_nm")
     if isinstance(mean, (int, float)) and isinstance(sd, (int, float)):
@@ -402,7 +425,7 @@ def _numbers_panel(axes: Axes, report: SeriesReport, alignment: AlignmentInfo) -
     offset = fine.get("applied_tilt_angle_offset_deg")
     if isinstance(offset, (int, float)):
         lines.append(f"Tilt angles shifted by {offset:+.2f}°")
-        if aretomo:
+        if alignment.method == ARETOMO_METHOD:
             # CTiltOffsetMain::mSearch: 31 offsets, -15 to +15 deg, no finer step.
             lines.append("  searched in whole degrees, -15° to +15°")
     x_tilt = fine.get("recommended_x_axis_tilt_deg")
@@ -423,7 +446,7 @@ def _numbers_panel(axes: Axes, report: SeriesReport, alignment: AlignmentInfo) -
     dark_angles = sorted(angle_by_z[z] for z in dark_z if z in angle_by_z)
     if dark_angles:
         lines.extend(textwrap.wrap(
-            f"Found dark by AreTomo2{as_collected}: "
+            f"Found dark by {alignment.method}{as_collected}: "
             + ", ".join(f"{angle:+.0f}°" for angle in dark_angles), 40
         ))
     no_rings = _left_out_for_ctf_views(alignment)
@@ -562,7 +585,7 @@ def _stack_views(alignment: AlignmentInfo) -> list[int]:
 
 
 def _worst_view(alignment: AlignmentInfo, views: list[int]) -> int | None:
-    """The view with the largest residual (AreTomo2: last-pass shift) among `views`."""
+    """The view with the largest residual (AreTomo: last-pass shift) among `views`."""
 
     measure = alignment.per_view_measure()
     if measure is None:

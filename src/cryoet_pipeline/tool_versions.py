@@ -319,10 +319,14 @@ def aretomo_version_of(executable: str | os.PathLike[str]) -> str | None:
     """Which AreTomo this is and its version, as `AreTomo2 1.1.3`; None when it
     states neither, or cannot run here.
 
-    The name is kept with the number because the three programs do not share a
+    The name is kept with the number because the programs do not share a
     command line: AreTomo2 answers `--version` with "AreTomo2 version 1.1.3"
-    (CAreTomoMain.cpp), and AreTomo3 reads movies and mdocs by prefix instead of
-    one stack. `\\b` keeps "AreTomo" from matching inside "AreTomo2".
+    (CAreTomoMain.cpp), and AreTomo3 is a whole pipeline whose options are its
+    own (-InPrefix, -OutDir, -Cmd). AreTomo3 answers `--version` without its
+    name, "version 2.3.3, built on Sept. 11, 2026" (CAreTomo3.cpp, the same in
+    2.1.3 and 2.2.2), so a bare version is named by `--help`, whose first line
+    is "Usage: AreTomo3 Tags". `\\b` keeps "AreTomo" from matching inside
+    "AreTomo2".
     """
 
     result = probe([executable, "--version"])
@@ -334,6 +338,10 @@ def aretomo_version_of(executable: str | os.PathLike[str]) -> str | None:
         )
         if found:
             return f"{name} {found['version']}"
+    bare = re.match(r"\s*version\s+v?(?P<version>\d+\.\d+(?:\.\d+)*)", result.output,
+                    re.IGNORECASE)
+    if bare and re.search(r"\bUsage:\s*AreTomo3\b", probe([executable, "--help"]).output):
+        return f"AreTomo3 {bare['version']}"
     return None
 
 

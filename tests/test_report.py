@@ -400,6 +400,70 @@ def test_an_undone_last_pass_is_named_on_the_page(tmp_path: Path) -> None:
     assert "Passes: 2, last not under 2 px" in _page_text(page)
 
 
+def test_aretomo3_passes_are_read_in_pairs_with_no_stop_line() -> None:
+    """AreTomo3 runs two passes at a time and undoes the second when its largest
+    shift is larger than the first's, under 2 px or not (CAreTomoMain::mProjAlign);
+    it prints no new axis before the pair after its second thickness measurement,
+    so a round must be a pair, not what lies between two axes."""
+
+    from cryoet_pipeline.reports.collect import load_projection_matching
+
+    angles = np.asarray([-6.0, -3.0, 9.0, 12.0])
+    tilts = [-6.0, 9.0, 12.0]
+    largest = [9.0, 1.0, 2.0, 1.5, 1.0, 1.2, 0.8, 0.6, 0.7, 0.5, 0.4, 0.3]
+    text = "Initial estimate of tilt axes:\nNew tilt axis: 86.73\n\n"
+    for number, length in enumerate(largest):
+        if number % 2 == 0 and number // 2 in (1, 2, 4, 5):
+            axis = 85.0 + number / 10.0
+            text += f"Initial estimate of tilt axes:\nNew tilt axis: {axis:.2f}\n\n"
+        text += "# Projection matching measurements\n# tilt angle   x shift   y shift\n"
+        text += "".join(f"  {tilt:6.2f}  {size:8.2f}  {0.0:8.2f}\n"
+                        for tilt, size in zip(tilts, (length, 0.1, 0.1), strict=True))
+        text += "\n\n"
+
+    three = load_projection_matching(text, angles=angles, pixel_angstrom=10.0,
+                                     tilt_offset_deg=None, aretomo3=True)
+
+    assert three is not None and three.stop_nm is None
+    assert three.pass_round.tolist() == [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6]
+    assert three.round_axis_deg == (86.73, 85.2, 85.4, 85.4, 85.8, 86.0)
+    # Larger than the first of its pair, though under 2 px: undone.
+    assert three.pass_undone.tolist() == [False, False, False, False, False, True,
+                                          False, False, False, False, False, False]
+    # AreTomo2 reads the same log by its own rule: rounds between axes, a stop line.
+    two = load_projection_matching(text, angles=angles, pixel_angstrom=10.0,
+                                   tilt_offset_deg=None)
+    assert two is not None and two.stop_nm == pytest.approx(2.0)
+    assert two.pass_round.tolist() == [1, 1, 2, 2, 3, 3, 3, 3, 4, 4, 5, 5]
+
+
+def test_an_aretomo3_alignment_gets_its_own_page(tmp_path: Path) -> None:
+    project = _project(tmp_path, aretomo3=True)
+    registry = ArtifactRegistry.load(project / "artifacts.json")
+    report = load_series(registry, cli._report_artifacts(registry, _manifest("TS_A"),
+                                                         variant="bin8"))
+    info = report.alignment
+    assert info is not None and info.method == "AreTomo3"
+    matching = info.projection_matching
+    assert matching is not None and matching.stop_nm is None
+    assert matching.pass_round.tolist() == [1, 1]
+    # Printed with the nominal angles, which are the solved ones: paired.
+    assert matching.last_pass_nm is not None
+
+    page = alignment_pages.alignment_page(report)
+
+    text = _page_text(page)
+    assert "AreTomo3 projection matching · 5 of 5 tilts aligned" in text
+    assert "AreTomo3 tracks no points" in text and "AreTomo2" not in text
+    assert "the stop line" not in text and "stops below" not in text
+    # No 2 px rule, so neither "last under 2 px" nor "last not under 2 px".
+    assert "Passes: 2" in text and "2 px" not in text
+    assert "Aligned as a slab 25 nm thick (200 px)" in text
+    assert "specimen measured 19 nm (150 px)" in text
+    assert "whole degrees" not in text
+    assert "Tilt offset not measured (TiltCor 0)" in text
+
+
 def test_the_numbers_stay_on_the_page(tmp_path: Path) -> None:
     """Position_1's 'Last pass: mean 0.07 nm, largest 0.17 nm (0.9 px)' ran off the
     right edge of the page (2026-11-10); the synthetic line is as long."""
@@ -456,7 +520,7 @@ def test_the_summary_row_names_aretomo_s_number_and_the_solved_tilt_range(
     table = front.summary_table_pages([row])[0]()
     cells = [cell.get_text().get_text() for cell in table.axes[0].tables[0].get_celld().values()]
     assert "0.12 *" in cells
-    assert "* AreTomo2, which has no residual" in "\n".join(text.get_text()
+    assert "* AreTomo, which has no residual" in "\n".join(text.get_text()
                                                            for text in table.texts)
 
 
@@ -826,8 +890,9 @@ def _scored_report(series: str, strong: int, *, sigma: float | None = _SIGMA) ->
 # --- the synthetic project -------------------------------------------------------------
 
 
-def _project(root: Path, *, aretomo: bool = False) -> Path:
-    """`aretomo`: TS_A aligned by AreTomo2, as its backend registers it, not by beads."""
+def _project(root: Path, *, aretomo: bool = False, aretomo3: bool = False) -> Path:
+    """`aretomo`: TS_A aligned by AreTomo2, as its backend registers it, not by beads;
+    `aretomo3` by AreTomo3."""
 
     project = root / "project"
     (project / "manifests").mkdir(parents=True)
@@ -836,7 +901,7 @@ def _project(root: Path, *, aretomo: bool = False) -> Path:
             _manifest(series).model_dump_json(indent=1)
         )
     registry = ArtifactRegistry.empty()
-    _full_series(project, registry, aretomo=aretomo)
+    _full_series(project, registry, aretomo=aretomo, aretomo3=aretomo3)
     _tomogram_only(project, registry)
     registry.write(project / "artifacts.json")
     return project
@@ -862,13 +927,15 @@ def _manifest(series: str) -> TiltSeriesManifest:
     )
 
 
-def _full_series(project: Path, registry: ArtifactRegistry, *, aretomo: bool = False) -> None:
+def _full_series(
+    project: Path, registry: ArtifactRegistry, *, aretomo: bool = False, aretomo3: bool = False
+) -> None:
     series = "TS_A"
     rng = np.random.default_rng(11)
     out = project / series
     out.mkdir()
-    alignment = (_aretomo_alignment(out, series, registry) if aretomo
-                 else _bead_alignment(out, series, registry, rng))
+    alignment = (_aretomo_alignment(out, series, registry, aretomo3=aretomo3)
+                 if aretomo or aretomo3 else _bead_alignment(out, series, registry, rng))
     _after_alignment(out, series, registry, rng, alignment)
 
 
@@ -883,8 +950,14 @@ _ARETOMO_PASSES = (
 )
 
 
-def _aretomo_alignment(out: Path, series: str, registry: ArtifactRegistry) -> Artifact:
-    """A fine alignment shaped as AretomoAlignmentBackend registers it, with its log and QC."""
+def _aretomo_alignment(
+    out: Path, series: str, registry: ArtifactRegistry, *, aretomo3: bool = False
+) -> Artifact:
+    """A fine alignment shaped as AretomoAlignmentBackend registers it, with its log and QC.
+
+    `aretomo3`: as AreTomo3 leaves it, with the nominal angles (no tilt offset), its
+    two passes one pair, the thickness it measured and no 2 px rule.
+    """
 
     import subprocess
 
@@ -892,6 +965,7 @@ def _aretomo_alignment(out: Path, series: str, registry: ArtifactRegistry) -> Ar
     from cryoet_pipeline.backends.command_log import command_log_text
 
     pixel = 1.25
+    offset = 0.0 if aretomo3 else _ARETOMO_OFFSET
     alignment_path = out / "fine_alignment.json"
     alignment_path.write_text(
         TiltAlignment(
@@ -904,7 +978,7 @@ def _aretomo_alignment(out: Path, series: str, registry: ArtifactRegistry) -> Ar
             transform_semantics="global",
             transforms=[
                 AlignmentTransform(
-                    z_value=z, tilt_angle_deg=_ANGLES[z] + _ARETOMO_OFFSET, a11=1.0, a12=0.0,
+                    z_value=z, tilt_angle_deg=_ANGLES[z] + offset, a11=1.0, a12=0.0,
                     a21=0.0, a22=1.0, shift_x_px=0.0, shift_y_px=0.0,
                 )
                 for z in range(5)
@@ -912,13 +986,17 @@ def _aretomo_alignment(out: Path, series: str, registry: ArtifactRegistry) -> Ar
         ).model_dump_json()
     )
     stdout = "Rotation align score: 0.912345\n"
-    # A round per pass here, each after a search of the tilt axis.
+    # AreTomo2: a round per pass here, each after a search of the tilt axis.
+    # AreTomo3: one pair, after its coarse search; the second axis is never printed.
     for rows, axis in zip(_ARETOMO_PASSES, (86.73, 83.70), strict=True):
-        stdout += f"Initial estimate of tilt axes:\nNew tilt axis: {axis:.2f}\n\n"
+        if not aretomo3 or axis == 86.73:
+            stdout += f"Initial estimate of tilt axes:\nNew tilt axis: {axis:.2f}\n\n"
         stdout += "# Projection matching measurements\n# tilt angle   x shift   y shift\n"
         # As CProjAlignMain.cpp prints them (test_aretomo_alignment's fixture).
         stdout += "".join(f"  {t:6.2f}  {dx:8.2f}  {dy:8.2f}\n" for t, dx, dy in rows) + "\n"
-    command = ["AreTomo2", "-InMrc", "in.mrc", "-OutMrc", "out.mrc"]
+    command = (["AreTomo3", "-InPrefix", "in.mrc", "-OutDir", "out"] if aretomo3
+               else ["AreTomo2", "-InMrc", "in.mrc", "-OutMrc", "out.mrc"])
+    version = "AreTomo3 2.3.3" if aretomo3 else "AreTomo2 1.1.3"
     log = out / "fine_aretomo.log"
     log.write_text(command_log_text(
         (command, subprocess.CompletedProcess(command, 0, stdout=stdout, stderr=""))
@@ -927,15 +1005,19 @@ def _aretomo_alignment(out: Path, series: str, registry: ArtifactRegistry) -> Ar
         f"{series}:alignment:fine", ArtifactKind.ALIGNMENT, alignment_path, series,
         parameters={"backend": "aretomo", "stage": "fine", "excluded_z_values": [],
                     "aretomo_log_path": str(log), "raw_pixel_spacing_angstrom": pixel,
-                    "applied_tilt_angle_offset_deg": _ARETOMO_OFFSET},
+                    "applied_tilt_angle_offset_deg": None if aretomo3 else offset},
+        # Only AreTomo3's name tells the two apart: the backend writes this for both.
+        software_versions={"aretomo": version},
     )
     registry.add(alignment)
     report = aretomo_qc(
-        alignment_id=alignment.id, manifest=_manifest(series), version="AreTomo2 1.1.3",
-        image_count=5, excluded_before=[], dark_z=[], pixel=pixel, align_z_px=600,
-        initial_axis=84.1, axes=[83.2] * 5, tilt_cor=True, offsets=[_ARETOMO_OFFSET] * 5,
-        passes=[list(rows) for rows in _ARETOMO_PASSES], rotation_scores=[0.91],
-        residual_warning_nm=0.8, residual_failure_nm=1.5,
+        alignment_id=alignment.id, manifest=_manifest(series), version=version,
+        image_count=5, excluded_before=[], dark_z=[], pixel=pixel,
+        align_z_px=200 if aretomo3 else 600,
+        measured_thickness_px=150 if aretomo3 else None,
+        initial_axis=84.1, axes=[83.2] * 5, tilt_cor=not aretomo3, aretomo3=aretomo3,
+        offsets=[offset] * 5, passes=[list(rows) for rows in _ARETOMO_PASSES],
+        rotation_scores=[0.91], residual_warning_nm=0.8, residual_failure_nm=1.5,
     )
     _qc(registry, out, series, "fine_alignment", alignment.id, report.model_dump(mode="json"))
     return alignment

@@ -100,12 +100,15 @@ steps 2 to 6.
   specimen's depth ([tomogram.md](tomogram.md)).
 - **The AreTomo route.** Before the job runs, the dry run refuses:
   - an AreTomo lane without `[reconstruct] thickness` (AreTomo2 measures no
-    depth either);
+    depth; AreTomo3 measures one, which is only recorded);
   - a `[fiducials]` section, or tiltalign's keys in `[fine_align]`;
   - a stage that runs `fine-align-tilt-series` without asking for a GPU.
 
-  The step itself refuses AreTomo3, whose command line is not AreTomo2's
-  (A-13).
+  The step drives AreTomo2 or AreTomo3, whichever `$ARETOMO` names, and
+  refuses `aretomo_tilt_cor = true` with AreTomo3, which measures the tilt
+  offset only from its own CTF fit (A-13). AreTomo3's QC has no 2 px rule:
+  `converged` is empty, and the last pass's thresholds judge it alone
+  ([../../aretomo_backend.md](../../aretomo_backend.md), section AreTomo3).
 
 ## Checks before trusting the result
 
@@ -624,7 +627,7 @@ on one series, on a config copy (recipe B).
 **Source:** read in `backends/aretomo_alignment.py`, AreTomo2's manual 1.1 and
 its release notes for 1.1.3 (`Readme.txt`). Not met on our data yet.
 
-### A-13. AreTomo2 does not start in the lane job
+### A-13. AreTomo does not start in the lane job
 
 **Kind:** crash · **Evidence:** code for the messages; cause 1 is *general*, not
 met
@@ -634,8 +637,13 @@ met
 - `AreTomo executable not found: <path>`
 - `no AreTomo executable: pass --aretomo-executable (a lane's [executables]
   aretomo), or put AreTomo2 on PATH`
-- `<path> is AreTomo3 <version>; this backend drives AreTomo2 (or AreTomo 1.x),
-  whose command line AreTomo3 does not share`
+- `<path> is AreTomo3 <version>, which measures the tilt offset only from its
+  own CTF fit, and this backend leaves the CTF to CTFFIND; leave
+  aretomo_tilt_cor unset or false with AreTomo3`
+- `AreTomo3 keeps its file names in 256-byte buffers, and the ones it would
+  build under <path> reach <n> bytes; run the project from a shorter path`
+- `AreTomo3 <version> was left to measure the specimen's thickness, but its
+  alignment file records none; set aretomo_align_z_nm (see <path>)`
 
 **Causes, common to rare:**
 1. The CUDA libraries are not found. AreTomo2 1.1.3 links cuFFT and the CUDA
@@ -644,15 +652,21 @@ met
    MDC, load `aretomo/v2-cu12.5` in that shell, after unloading the other
    AreTomo modules (`v1-cu11.7`, `v3-cu12.5`).
 2. `$ARETOMO` is unset in the submit shell, or names another program.
-3. AreTomo3 is named. It reads movies and mdocs instead of one stack.
+3. AreTomo3 is named with `aretomo_tilt_cor = true` in the lane, or the
+   project lives under a path too long for AreTomo3's buffers. With AreTomo3,
+   load `aretomo/v3-cu12.5` instead of `v2-cu12.5` (version not checked at
+   MDC).
 
 **How to confirm:** in a new shell, set up as for submitting:
-- `"$ARETOMO" --version` prints `AreTomo2 version 1.1.3`;
+- `"$ARETOMO" --version` prints `AreTomo2 version 1.1.3`, or for AreTomo3
+  `version 2.x.y, built on ...`, and then `"$ARETOMO" --help | head -1` prints
+  `Usage: AreTomo3 Tags`;
 - `ldd "$ARETOMO" | grep 'not found'` prints nothing.
 
 **What not to do:** resubmit, or move to another node, before those two checks.
 
-**Applies to:** AreTomo2 1.1.3 at MDC, November 2026.
+**Applies to:** AreTomo2 1.1.3 at MDC, November 2026; AreTomo3 2.3.3, read
+from its source on 10 December 2026, not yet run.
 
 **Source:** setting up the first AreTomo lane at MDC, 9 November 2026. Its run
 on 10 November started; this failure has not been met.

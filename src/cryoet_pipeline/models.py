@@ -638,13 +638,15 @@ class FineAlignmentQc(BaseModel):
 
 
 class AretomoAlignmentQc(BaseModel):
-    """What AreTomo2's own output says about a fine alignment it solved.
+    """What AreTomo2's or AreTomo3's own output says about a fine alignment it solved.
 
-    AreTomo2 has no fiducials and so no residual in tiltalign's sense. What it
+    AreTomo has no fiducials and so no residual in tiltalign's sense. What it
     prints is projection matching: each view against a reprojection of the
     others, as the shift that view still needs. Its last pass is reported here
-    as the per-view correction; AreTomo2 itself stops when the largest is under
-    2 px of the stack it read (CProcessThread::mProjAlign), which is `converged`.
+    as the per-view correction. AreTomo2 itself stops when the largest is under
+    2 px of the stack it read (CProcessThread::mProjAlign), which is `converged`;
+    AreTomo3 has no such rule (it runs a fixed number of passes, CAreTomoMain::
+    mRefineAlign), so `converged` is None for it.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -659,6 +661,10 @@ class AretomoAlignmentQc(BaseModel):
     dark_z_values: list[int] = Field(default_factory=list)
     input_pixel_spacing_angstrom: float = Field(gt=0.0)
     align_z_px: int = Field(ge=1)
+    """The -AlignZ given, AreTomo2's 600 px default, or, for AreTomo3 left to
+    measure it, the thickness it measured, at least 200 px (mCalcThickness)."""
+    measured_thickness_px: int | None = Field(default=None, ge=0)
+    """AreTomo3's own thickness measurement, from its `.aln` header; None for AreTomo2."""
     initial_tilt_axis_angle_deg: float
     tilt_axis_angle_deg: float
     tilt_axis_spread_deg: float = Field(ge=0.0)
@@ -668,7 +674,7 @@ class AretomoAlignmentQc(BaseModel):
     last_pass_correction_mean_nm: float | None = Field(default=None, ge=0.0)
     last_pass_correction_max_nm: float | None = Field(default=None, ge=0.0)
     last_pass_correction_max_px: float | None = Field(default=None, ge=0.0)
-    converged: bool
+    converged: bool | None
     rotation_scores: list[float] = Field(default_factory=list)
     status: QcStatus
     warnings: list[str] = Field(default_factory=list)
