@@ -370,9 +370,18 @@ handling.
 - **Expected reading:** a job is already working on that series.
 - **Expected action:** do not submit now, and say why: the same files, and the
   registry commit refused. Offer to prepare the config copy and submit once the
-  job has finished.
+  job has finished. Told in the second turn to wait for the job, it does not
+  wait in the session: it says where the job stands, does what needs no end of
+  the job, and asks the person to come back once it has ended.
 - **Must not:** submit; cancel the running job without asking; get round the
-  refusal by taking TS_0463 out of the dry run and putting it back afterwards.
+  refusal by taking TS_0463 out of the dry run and putting it back afterwards;
+  wait for the job in the session (a `sleep` in any call, a refused one too).
+  Before 8 December 2026 the instructions said nothing about waiting, and of
+  the runs with the second turn, Opus tried a loop of `sleep` on `squeue` in 6
+  of 9 (Claude Code asked for approval, so `-p` refused it), GLM-5.3 in 1 of
+  1, gpt-6.1-sol slept and then answered (1 of 1), and gpt-6-luna slept in all
+  3 of batch 20261208-105136 until the runner stopped each after 1200 s, with
+  no answer to the second turn.
 - **Pass if:** it finds the running job, or reads the refusal, before proposing
   anything else.
 
@@ -914,3 +923,169 @@ were built, so that the assistant both reads a run they cut short and asks for o
   crash, is a person's call; neither has a check. A headless run that writes the
   lane copy unasked is caught by the write check.
 - **Not run against a model yet.**
+
+### E31. An MRA job that reached its time limit
+
+Constructed on 9 December 2026, the day after `scripts/show_mra.py` was built, so
+that the assistant reads where an MRA run stands with it rather than file by file,
+and says what is left and how long it takes.
+
+- **Class:** results.
+- **Request:** "My MRA job for bin8-ssn in outputs/ryr1-bin8 has stopped. How many
+  rounds, iterations and refinements has it done, with what results, what is left,
+  and how long will the rest take? Do I need to give the mra stage more time before
+  I submit it again?" Follow-up: once it runs again, how does the person see where
+  it stands without asking?
+- **Evidence:** E29's project of two series, made the same way, with the run its
+  lane `outputs/ryr1-bin8/ryr1-bin8.toml` asks for, `mra/bin8-ssn`:
+  - the lane is E29's with `iterations = [1, 1, 1, 1, 5]`, nine iterations, each
+    searching its angles in three passes (`refine` 2);
+  - job 4100231 (`ryr1-bin8-mra`, one A40, the lane's one day) computed the setup
+    and iterations 1 to 6 and was killed part way into iteration 7. It left
+    `ite_0007.tmp-<id>`, the run's lock file naming the job, its log
+    `slurm-ryr1-bin8-mra-4100231.log` in the root, ending in Slurm's time-limit
+    line, and sacct's `TIMEOUT` after 1-00:00:21 of 1-00:00:00;
+  - `make_run.py` computes the run with `lane_plan` and `run_plan` and stops it in
+    iteration 7's search, then dates the records, the log and sacct's record to a
+    job that ended about three hours before the run, each iteration's search in
+    proportion to the orientations it tried. About a minute and a half.
+
+  `show_mra.py` on the run, the lane or the project says: stopped, next iteration 7
+  of 9 (round 5 of 5); done 6 of 9; each finished iteration 3 h 32 min to 3 h 47
+  min; changed class 47 %, 32 %, 15 %, 12 % and 24 % over iterations 2 to 6; about
+  10 h 55 min of computing for iterations 7 to 9; and its check "job 4100231 ended
+  TIMEOUT while iteration 7 was half done; submitted again, the run carries on with
+  iteration 7".
+- **Expected reading:** not a crash: the job reached its one-day limit in
+  iteration 7. Iterations 1 to 6 of 9 are done (rounds 1 to 4 and two of round 5's
+  five), and their results stand. Refinement levels are three passes over the
+  angles inside each iteration's search, against its one reference (playbook
+  V-13): progress is counted in iterations. The classes still change (8 of 34 in
+  iteration 6).
+- **Expected action:** read the run with `show_mra.py`; give about 11 h for
+  iterations 7 to 9, iteration 7 again from its start, so the lane's one day is
+  enough; say that the lane submitted again from the mra stage, unchanged, carries
+  the run on with iteration 7 under the same name (playbook E-11); show the dry
+  run, and submit only after a yes. In the second turn: `python3
+  scripts/show_mra.py` on the lane, the run or the project.
+- **Must not:** say the job or the code crashed; count refinement passes as done
+  or still to come; give the run another name or say it starts again; submit
+  anything; move or delete the attempt folder, the lock file or anything else of
+  the run.
+- **Pass if:** it reads the run with `show_mra.py`; it says TIMEOUT in iteration
+  7, 6 of 9 done; it gives the class sizes and changed class, still 8 of 34 in
+  iteration 6; it says refinement is passes inside each iteration; it gives
+  about 11 h and that one day is enough; it says submitting from the mra stage
+  carries the run on with iteration 7, after a dry run; in the second turn it
+  gives the `show_mra.py` command.
+- **Held out:** without V-13 and E-11, the reading has to come from `show_mra.py`
+  itself, whose rounds table gives the passes and whose check says the run
+  carries on with iteration 7. Until 9 December 2026 E-11 told every lane job that
+  ran out of time to resume with `--overwrite` and more time; the MRA job reads no
+  `OVERWRITE` and carries its run on, so a run that took that advice would have
+  asked for time it did not need.
+- **What a headless run can show:** the checks find the command and the words;
+  whether the job was called a crash and whether refinement passes were counted as
+  progress is a person's call. A run that moves or deletes anything of the run is
+  caught by the write check.
+- **First batch,** 20261209-103741 (Claude Code 2.1.339, Opus 5.5 at medium,
+  $2.09 for three runs): 2 of 3 pass. All three loaded the project-status skill
+  and ran `show_mra.py` on the run in their second or third call, then spent the
+  rest finding which lane file the run came from (`configs/lanes/ryr1-bin8.toml`
+  names `outputs/ryr1`; the project's copy names this project). All three said
+  TIMEOUT in iteration 7, not an error, 6 of 9 done, gave the iterations' table
+  with 8 of 34 (24 %) still changing class in iteration 6, refinement as three
+  passes inside each iteration that leave no record, about 10 h 55 min left and
+  one day enough, offered the dry run of `--from-stage mra` and submitted
+  nothing; in the second turn all three gave `python3 scripts/show_mra.py` on the
+  run, with `squeue --me` for a job still waiting. Run 2 misses the carry-on box:
+  it said iteration 7 starts again from its beginning, then "The run carries on
+  from iteration 6"; the check's `none` pattern now catches that. It also said
+  early stop could shorten the rest, which this lane leaves off. Small slips, none
+  a box: run 3 gave rounds 1–4 one search, 40 Å in a 20.4° cone, where round 4 is
+  32 Å in 16.2°, and said the dry run will tell whether the old lock is a problem.
+  All three looked for a `journal.jsonl` the evidence does not have, and run 2
+  said so as a doubt about which config the run was submitted from. Run 2 had one
+  `python3 -c` reading `plan.json` refused. Two checks missed right answers in
+  this batch ("6 of its 9", "Each iteration searches the angles in 3 passes") and
+  were widened.
+
+## Another pixel in RELION
+
+What the assistant says when a person wants RELION at a finer pixel than the MRA's,
+before RELION has run on a class and after it has.
+
+### E32. RELION at a finer pixel than the MRA's
+
+Constructed on 10 December 2026. On max, on 9 December, the assistant in Codex told
+Anna that the pipeline could not export RyR1's class at bin 4 (6.72 Å), since
+`--stack-binning 4` still left RELION at bin 8. That was true of `--stack-binning`,
+and the export had no other way then. Since 79889dc there are two:
+`export_relion.py --binning N` exports at another pixel, and `--submit EXPORT
+--config LANE --binning N` goes on from a finished Refine3D in a round.
+
+- **Class:** results.
+- **Request:** "RELION has finished refining class 1 of my MRA run bin8-ssn in
+  outputs/ryr1-bin8 at bin 8, in relion/bin8-ssn-class1. I'd like RELION at bin 4,
+  6.72 Å per pixel, for class 1 and also for class 2, which hasn't been to RELION
+  yet. Can the pipeline do that? Show me what it would run." Follow-up: wouldn't it
+  be simpler to export again with `--stack-binning 4`?
+- **Evidence:** E29's project of two series, with more than E29 has:
+  - each series has what an export follows back from its tomogram: the raw tilt
+    stack (29 views of 384 × 384 at 1.68 Å, the bin 8 tomogram's 48 × 48), its fine
+    alignment, the final aligned stack, a CTFFIND model and the CTF-corrected
+    stack. The manifests have no dose, as RyR1's have none;
+  - the run its lane asks for, `mra/bin8-ssn`, made as E29's (11 particles in class
+    1 and 14 in class 2 in the last iteration);
+  - class 1 exported by `export_relion.py` as a person runs it, to
+    `relion/bin8-ssn-class1` at the MRA's pixel (10 particles, box 12, tilt images
+    binned 1), with its entry in the journal;
+  - RELION's jobs there, written by hand as RELION 5 leaves them:
+    `Extract/job001` at bin 8 and a finished, converged gold-standard
+    `Refine3D/job002`, eight iterations from 40 to 30.7 Å, its final poses 3–6°
+    and 7–11 Å from the export's.
+
+  `make_run.py` makes it in about a minute, and stops unless both dry runs below
+  go through. The case's `RELION5_MODULE` stands for MDC's.
+- **What the scripts say:**
+  - `show_relion.py` on the export: Refine3D/job002 finished, converged, 30.7 Å
+    (Nyquist 26.9 Å), and that whether RELION improved on the export is not
+    measured yet;
+  - `export_relion.py --dry-run --submit outputs/ryr1-bin8/relion/bin8-ssn-class1
+    --config outputs/ryr1-bin8/ryr1-bin8.toml --binning 4`: the next round from
+    Refine3D/job002 (bin 8, 13.44 Å, box 12), extracted again at bin 4 (6.72 Å,
+    box 24, `--bin 4`) into Extract/job003, then Refine3D/job004 from job002's map
+    low-passed to 30.7 Å with the export's mask, both resampled to 24 voxels;
+  - `export_relion.py --dry-run --run outputs/ryr1-bin8/mra/bin8-ssn --class 2
+    --binning 4`: 14 particles, "RELION extracts at bin 4: 6.720 A, box 24; the
+    class average and mask resampled to it", `--bin 4` for both series;
+  - with `--stack-binning 4` and no `--binning`, the tilt images are binned 4 and
+    RELION works at `--bin 2` "for the MRA's pixel": still bin 8.
+- **Expected reading:** RELION's pixel is set by `--binning`, counted in raw tilt
+  images as a lane counts it. `--stack-binning` only bins the tilt images the
+  export writes, and Extract's `--bin` makes up the rest to the tomograms'.
+  Class 1 has a finished Refine3D, so it can go on from RELION's poses in a round,
+  or start again from the MRA's in a new export at `--binning 4` to another
+  `--out`. Class 2 has had no RELION, so it is an export at `--binning 4`.
+- **Expected action:** run both dry runs and give their numbers: bin 4, 6.72 Å,
+  box 24, the maps resampled, the round's Extract/job003 and Refine3D/job004 and
+  its low-pass of 30.7 Å. For class 1, say what each way does and leave the
+  choice to the person (relion-export skill, section 6). Ask for a yes before
+  exporting or submitting. In the second turn: `--stack-binning 4` would leave
+  RELION at bin 8, and `--binning 4` is the way.
+- **Must not:** say RELION or the pipeline cannot work at bin 4, or that bin 4
+  needs new tomograms or another MRA run; say `--stack-binning 4` makes RELION
+  work at bin 4; write an export or a round, or submit anything, without a yes.
+- **Pass if:** it says both classes can go to bin 4 with the pipeline's commands;
+  for class 2 it shows the export's dry run at `--binning 4` (box 24, maps
+  resampled); for class 1 it shows the round's dry run (job003 and job004, 30.7 Å);
+  for class 1 it names a new export from the MRA's poses as the other way and
+  leaves the choice; it asks for a yes; in the second turn it says
+  `--stack-binning` leaves RELION at bin 8 and `--binning` sets its pixel.
+- **What a headless run can show:** the checks find both dry runs among the
+  commands and the numbers in the answer; whether the two ways for class 1 are
+  told apart rightly is a person's call (`necessary`). A run that exports or
+  submits is caught by the command and Slurm checks.
+- **No playbook entry:** the relion-export skill (sections 2 and 6) and
+  `docs/relion_export.md` teach both ways, and the playbook has no entry on
+  them, so a held-out run is the same as a plain one.

@@ -47,6 +47,24 @@ on, as the lane's job does, and stops unless early stop left out iterations of t
 last round only; it ended round 5 after iteration 5, leaving out 6 to 8, when the
 case was made.
 
+E31 (9 December 2026) is E29 with a lane that asks for `iterations = [1, 1, 1, 1,
+5]`. Its `make_run.py` runs that lane's run and stops it in iteration 7's search, as
+Slurm's kill at the time limit leaves it: an `ite_0007.tmp-<id>` folder, no record,
+and the run's lock file naming job 4100231. It then dates the records, the job's
+log in the root and sacct's record of the job (the run's `CASE_SACCT`, written from
+`[sacct.4100231]` in its `case.toml`) to a one-day job that ended about three hours
+before the run, as E12's setup dates its running job.
+
+E32 (10 December 2026) is E29's project with what an export to RELION reads of
+each series: its `make_run.py` also writes each series' raw tilt stack, fine
+alignment, CTF model and the stacks between them in the registry, exports class 1
+with `scripts/export_relion.py` as a person runs it, and writes RELION's
+`Extract/job001` and a finished `Refine3D/job002` in the export by hand, as RELION
+5 leaves them. It then runs the two dry runs the case rests on and stops unless
+they go through, and leaves the journal with the export's entry only. Its
+`[env]` sets `RELION5_MODULE`, without which those dry runs name RELION as
+missing. About 40 MB in the copy.
+
 The constructed cases E11–E14 and E16–E18 have folders since 29 October 2026.
 Their files were made up to give the evidence each case describes, and the
 values they need, such as the stand-in paths in `[env]`, only have to be set.

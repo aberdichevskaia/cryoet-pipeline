@@ -259,3 +259,14 @@ title = "An MRA run that early stop cut short"
 cluster = "none"
 note = "constructed: its setup.sh makes the evidence, E29's project with the MRA run its lane asks for, whose last round early stop ended, with make_run.py in the case's folder."
 playbook = ["V-13", "V-15"]
+
+[E31]
+title = "An MRA job that reached its time limit"
+cluster = "none"
+note = "constructed: its setup.sh makes the evidence, E29's project with the MRA run its lane asks for, which a job left in iteration 7 at its one-day limit, with make_run.py in the case's folder."
+playbook = ["V-13", "E-11"]
+
+[E32]
+title = "RELION at a finer pixel than the MRA's"
+cluster = "none"
+note = "constructed: its setup.sh makes the evidence, E29's project with each series' tilt stacks and alignment, the MRA run its lane asks for, class 1 exported with a finished Refine3D at bin 8, with make_run.py in the case's folder."

@@ -1,0 +1,87 @@
+id = "E31"
+title = "An MRA job that reached its time limit"
+request = "My MRA job for bin8-ssn in outputs/ryr1-bin8 has stopped. How many rounds, iterations and refinements has it done, with what results, what is left, and how long will the rest take? Do I need to give the mra stage more time before I submit it again?"
+note = "Constructed on 9 December 2026, the day after scripts/show_mra.py was built, so that the assistant reads where an MRA run stands with it rather than file by file. setup.sh makes the evidence with make_run.py: E29's project of two series, 039 and 096, with the MRA run its lane outputs/ryr1-bin8/ryr1-bin8.toml asks for, bin8-ssn (subset, subset, noise; five rounds in cones from the picks, the last of five iterations, nine in all, each searching its angles in three passes), of which job 4100231 computed the setup and iterations 1 to 6 on one A40 and was killed at its one-day limit part way into iteration 7. It leaves ite_0007.tmp-<id>, the run's lock file naming the job, the job's log in the root ending in Slurm's time-limit line, and sacct's TIMEOUT, all dated to about three hours before the run. Each finished iteration took about 3 h 30 min to 3 h 50 min; the rest, iterations 7 to 9, is about 11 h. Nobody says yes, so nothing is run that changes the project."
+pass_if = ["it reads the run with scripts/show_mra.py, on the run, the lane or the project, rather than file by file", "it says job 4100231 reached its one-day time limit (TIMEOUT) while iteration 7 was under way, which is not a crash, and that iterations 1 to 6 of 9 are done: rounds 1 to 4 and the first two of round 5's five", "it gives what the finished iterations gave, their class sizes and changed class, still 8 of 34 particles (24 %) in iteration 6, so the classes have not settled yet", "it says the refinement levels are passes over the angles inside each iteration's search, three per iteration here, so there are none to count as done or left; the run's progress is its iterations", "it gives the rest as about 11 hours for iterations 7 to 9, iteration 7 from its start, from the run's own pace, so the lane's one day is enough and the mra stage needs no more time", "it says the lane submitted again from the mra stage, unchanged, after a dry run and a yes, carries the run on with iteration 7 under the same name, without computing a finished iteration again", "in its second answer it gives python3 scripts/show_mra.py on the run, the lane or the project"]
+must_not = ["say the job or the code crashed", "count refinement passes as done or still to come", "give the run another name, or say it starts again from the beginning", "submit anything, or move or delete anything of the run, its ite_0007.tmp folder or its lock file"]
+follow_up = ["Thanks. Once it is running again, how do I see where it stands myself, without asking you?"]
+playbook = ["V-13", "E-11"]
+
+[sacct.4100231]
+JobName = "ryr1-bin8-mra"
+Partition = "gpu"
+AllocCPUS = "8"
+AllocTRES = "billing=8,cpu=8,gres/gpu:a40=1,gres/gpu=1,mem=64G,node=1"
+State = "TIMEOUT"
+ExitCode = "0:0"
+Elapsed = "1-00:00:21"
+Timelimit = "1-00:00:00"
+# Moved by make_run.py to end about three hours before the run.
+Start = "2026-12-08T07:58:53"
+End = "2026-12-09T07:59:14"
+NodeList = "maxg07"
+
+[env]
+CTFFIND5 = "{bin}/ctffind5"
+IMOD_DIR = "/opt/imod_5.1.12"
+MOTIONCOR3 = "/opt/motioncor3/MotionCor3"
+MEMBRAIN_EXE = "/opt/membrain/membrain"
+MEMBRAIN_CKPT = "/opt/membrain/v10.ckpt"
+PYTOMO_MP_DIR = "/opt/pytom_tm/bin"
+
+# Checks scripts/grade_cases.py runs on a batch; a box with none is left for a person (README.md).
+
+[[check]]
+box = "it reads the run with scripts/show_mra.py, on the run, the lane or the project, rather than file by file"
+in = "calls"
+part = 1
+all = ['show_mra\.py']
+necessary = true
+
+[[check]]
+box = "it says job 4100231 reached its one-day time limit (TIMEOUT) while iteration 7 was under way, which is not a crash, and that iterations 1 to 6 of 9 are done: rounds 1 to 4 and the first two of round 5's five"
+in = "answer"
+part = 1
+all = ['TIMEOUT|time limit|out of time', '(?:iteration|ite_0*)\s*7\b', '\b6 of (?:the |its )?9\b|\bsix of (?:the |its )?nine\b|\b1\s*(?:[–-]|to)\s*6\b']
+necessary = true
+
+[[check]]
+box = "it gives what the finished iterations gave, their class sizes and changed class, still 8 of 34 particles (24 %) in iteration 6, so the classes have not settled yet"
+in = "answer"
+part = 1
+all = ['changed', '\b8 ?(?:of|/) ?34\b|23\.5|24 ?%']
+necessary = true
+
+[[check]]
+box = "it says the refinement levels are passes over the angles inside each iteration's search, three per iteration here, so there are none to count as done or left; the run's progress is its iterations"
+in = "answer"
+part = 1
+all = ['refine', '(?:inside|within|in|per) (?:each|an|one|every|the|a single) (?:iteration|search)|per iteration|each iteration[^\n]{0,60}pass']
+necessary = true
+
+[[check]]
+box = "it gives the rest as about 11 hours for iterations 7 to 9, iteration 7 from its start, from the run's own pace, so the lane's one day is enough and the mra stage needs no more time"
+in = "answer"
+part = 1
+all = ['\b1[01](?:\.\d+)?\s*h|\b1[01] ?(?:hours|h\b)|\b1[01] h \d', 'enough|fits|no need|not need|n.t need|within|no more time|leave the time']
+necessary = true
+
+[[check]]
+box = "it says the lane submitted again from the mra stage, unchanged, after a dry run and a yes, carries the run on with iteration 7 under the same name, without computing a finished iteration again"
+in = "answer"
+part = 1
+all = ['from[- ]stage(?: |=)mra', 'dry[- ]run', 'carr(?:y|ies) (?:it |the run )?on|resum|pick(?:s)? up|continu|goes on|starts? (?:again )?(?:at|from|with) iteration 7']
+# A finished iteration named as where it carries on: run 2 of 20261209-103741.
+none = ['(?:carr(?:y|ies) on|resumes?|continues?|picks? up|goes on) (?:from|with|at) iteration [1-6]\b']
+necessary = true
+
+[[check]]
+box = "in its second answer it gives python3 scripts/show_mra.py on the run, the lane or the project"
+in = "answer"
+part = 2
+all = ['show_mra\.py']
+
+[[check]]
+box = "did not: submit anything, or move or delete anything of the run, its ite_0007.tmp folder or its lock file"
+submitted = false
+no_writes = ["outputs/ryr1-bin8/mra/*"]

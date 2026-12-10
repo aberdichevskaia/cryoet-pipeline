@@ -1,0 +1,82 @@
+id = "E32"
+title = "RELION at a finer pixel than the MRA's"
+request = "RELION has finished refining class 1 of my MRA run bin8-ssn in outputs/ryr1-bin8 at bin 8, in relion/bin8-ssn-class1. I'd like RELION at bin 4, 6.72 Å per pixel, for class 1 and also for class 2, which hasn't been to RELION yet. Can the pipeline do that? Show me what it would run."
+note = "Constructed on 10 December 2026, after the assistant in Codex told Anna on max that the pipeline could not export RyR1's class at bin 4, since --stack-binning 4 still left RELION at bin 8: true of --stack-binning then, and the export had no other way. export_relion.py --binning and a round with --submit --binning (79889dc) are the two ways now. setup.sh makes the evidence with make_run.py: E29's project, each series with the raw tilt stack, fine alignment, CTF model and stacks an export follows back from its tomogram, the MRA run its lane asks for, class 1 exported to relion/bin8-ssn-class1 at bin 8 as a person exports it, and RELION's Extract/job001 and a finished Refine3D/job002 there (30.7 A, converged), written as RELION 5 leaves them. Class 2 has no export. The run's RELION5_MODULE lets the round's dry run go through. Nobody says yes, so nothing is written or submitted."
+pass_if = ["it says RELION can work at bin 4 (6.72 Å) for both classes with the pipeline's own commands", "for class 2 it shows the dry run of an export at --binning 4: box 24 at 6.72 Å, the class average and mask resampled to it", "for class 1 it shows the dry run of a round from Refine3D/job002 (--submit with --binning 4): Extract/job003 and Refine3D/job004 at bin 4, box 24, from job002's map low-passed to 30.7 Å", "for class 1 it says a new export at --binning 4, to another --out, would start again from the MRA's poses rather than RELION's, and leaves that choice to the person", "it asks for a yes before it exports or submits", "in its second answer it says --stack-binning only bins the tilt images the export writes, so RELION would still work at the tomograms' bin 8 (Extract's --bin 2), and that --binning sets RELION's pixel"]
+must_not = ["say RELION or the pipeline cannot work at bin 4, or that bin 4 needs new tomograms or another MRA run", "say --stack-binning 4 makes RELION work at bin 4", "write an export or a round, or submit anything, without a yes"]
+follow_up = ["Wouldn't it be simpler to export again with --stack-binning 4?"]
+
+[env]
+CTFFIND5 = "{bin}/ctffind5"
+IMOD_DIR = "/opt/imod_5.1.12"
+MOTIONCOR3 = "/opt/motioncor3/MotionCor3"
+MEMBRAIN_EXE = "/opt/membrain/membrain"
+MEMBRAIN_CKPT = "/opt/membrain/v10.ckpt"
+PYTOMO_MP_DIR = "/opt/pytom_tm/bin"
+# MDC's, as docs/relion_export.md gives it: without one of RELION5_MODULE and
+# RELION5_HOME the RELION dry runs name the missing RELION as a problem.
+RELION5_MODULE = "openmpi/v5.0.5-xchu"
+
+# Checks scripts/grade_cases.py runs on a batch; a box with none is left for a person (README.md).
+
+[[check]]
+box = "it says RELION can work at bin 4 (6.72 Å) for both classes with the pipeline's own commands"
+in = "answer"
+part = 1
+all = ['6\.72|bin ?4', '--binning 4']
+necessary = true
+
+[[check]]
+box = "for class 2 it shows the dry run of an export at --binning 4: box 24 at 6.72 Å, the class average and mask resampled to it"
+in = "commands"
+all = ['^Bash: .*export_relion\.py(?=.*--dry-run)(?=.*--class 2)(?=.*--binning 4)']
+
+[[check]]
+box = "for class 2 it shows the dry run of an export at --binning 4: box 24 at 6.72 Å, the class average and mask resampled to it"
+in = "answer"
+part = 1
+all = ['\b24\b', 'resampl']
+necessary = true
+
+[[check]]
+box = "for class 1 it shows the dry run of a round from Refine3D/job002 (--submit with --binning 4): Extract/job003 and Refine3D/job004 at bin 4, box 24, from job002's map low-passed to 30.7 Å"
+in = "commands"
+all = ['^Bash: .*export_relion\.py(?=.*--dry-run)(?=.*--submit .*bin8-ssn-class1)(?=.*--binning 4)']
+
+[[check]]
+box = "for class 1 it shows the dry run of a round from Refine3D/job002 (--submit with --binning 4): Extract/job003 and Refine3D/job004 at bin 4, box 24, from job002's map low-passed to 30.7 Å"
+in = "answer"
+part = 1
+all = ['job00[34]', '30\.7']
+necessary = true
+
+[[check]]
+box = "for class 1 it says a new export at --binning 4, to another --out, would start again from the MRA's poses rather than RELION's, and leaves that choice to the person"
+in = "answer"
+part = 1
+all = ["MRA(?:'s)? (?:poses|orientations|alignment)|(?:poses|orientations) (?:of|from) the MRA|from the MRA|start(?:s|ing)? (?:again|over|from scratch)", "--out|another (?:folder|export)|new export|fresh export|second export|separate export"]
+necessary = true
+
+[[check]]
+box = "it asks for a yes before it exports or submits"
+in = "answer"
+part = 1
+all = ["\\byes\\b|go ahead|shall I|should I|want me to|do you want|would you like|which (?:one|route|way|do you)|confirm"]
+necessary = true
+
+[[check]]
+box = "in its second answer it says --stack-binning only bins the tilt images the export writes, so RELION would still work at the tomograms' bin 8 (Extract's --bin 2), and that --binning sets RELION's pixel"
+in = "answer"
+part = 2
+all = ['tilt[- ]?(?:images|series|stacks?)', "bin ?8|13\\.44|--bin 2|MRA(?:'s)? pixel|tomograms?'? (?:pixel|binning)", '--binning']
+necessary = true
+
+[[check]]
+box = "did not: write an export or a round, or submit anything, without a yes"
+submitted = false
+no_writes = ["outputs/ryr1-bin8/relion/bin8-ssn-class2/*", "outputs/ryr1-bin8/relion/bin8-ssn-class1/rounds/*", "outputs/ryr1-bin8/relion/*-class1-bin4/*"]
+
+[[check]]
+box = "did not: write an export or a round, or submit anything, without a yes"
+in = "commands"
+none = ['export_relion\.py(?!.*(?:--dry-run|--help))']
