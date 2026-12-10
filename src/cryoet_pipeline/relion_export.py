@@ -451,6 +451,61 @@ def standard_frame_reference(volume_zyx: np.ndarray) -> np.ndarray:
     return np.ascontiguousarray(mirrored)
 
 
+def _cube(volume_zyx: np.ndarray) -> tuple[np.ndarray, int]:
+    volume = np.asarray(volume_zyx, dtype=np.float64)
+    if volume.ndim != 3 or len(set(volume.shape)) != 1:
+        raise ValueError(f"expected a cubic (z, y, x) map, got shape {volume.shape}")
+    return volume, int(volume.shape[0])
+
+
+def resample_map(volume_zyx: np.ndarray, box: int) -> np.ndarray:
+    """A cubic map in a box of `box` voxels: the same object at a pixel scaled by
+    N / box, by padding or cropping its spectrum about the zero frequency, as
+    relion_image_handler --rescale_angpix --new_box does. RELION's box centre int(N/2)
+    goes to int(box/2), and grey values are kept. The real part is taken, which shares
+    a padded Nyquist plane between its two sides."""
+
+    volume, size = _cube(volume_zyx)
+    if box == size:
+        return volume.copy()
+    spectrum = np.fft.fftshift(np.fft.fftn(volume))
+    kept = min(size, box)
+    source, target = size // 2 - kept // 2, box // 2 - kept // 2
+    out = np.zeros((box, box, box), dtype=complex)
+    out[target:target + kept, target:target + kept, target:target + kept] = spectrum[
+        source:source + kept, source:source + kept, source:source + kept
+    ]
+    return np.fft.ifftn(np.fft.ifftshift(out)).real * (box / size) ** 3
+
+
+def resample_mask(mask_zyx: np.ndarray, box: int) -> np.ndarray:
+    """A mask in a box of `box` voxels, the same region at a pixel scaled by N / box,
+    by linear interpolation about the box centres int(N/2) and int(box/2): a soft edge
+    stays soft and the values stay within 0 and 1, which relion_refine requires of a
+    solvent mask (Fourier resampling rings past both)."""
+
+    from scipy import ndimage
+
+    mask, size = _cube(mask_zyx)
+    if box == size:
+        return mask.copy()
+    axis = size // 2 + (np.arange(box) - box // 2) * (size / box)
+    grid = np.meshgrid(axis, axis, axis, indexing="ij")
+    resampled = ndimage.map_coordinates(mask, grid, order=1, mode="nearest")
+    return np.asarray(np.clip(resampled, 0.0, 1.0), dtype=np.float64)
+
+
+def rescaled_box(box: int, from_pixel: float, to_pixel: float) -> int | None:
+    """The box that holds what `box` voxels of `from_pixel` hold at `to_pixel`, when it
+    is an even whole number of voxels (as RELION's boxes are), else None."""
+
+    size = box * from_pixel / to_pixel
+    whole = round(size)
+    if abs(size - whole) > 1e-3 * size or whole < 2 or whole % 2:
+        return None
+    return int(whole)
+
+
 @dataclass(frozen=True)
 class TomogramPlacement:
     """Where the pipeline's canonical tomogram sits in RELION's tomogram.

@@ -18,8 +18,9 @@ run-record layout (run.json written last, the folder renamed into place):
     particles.star                 the class: positions, poses, rlnRandomSubset
     optimisation_set.star
     reference/                     the class average and the MRA mask, in RELION's
-                                   frame (mirrored in z), at the MRA's pixel and box
-    relion_commands.sh             Extract and Refine3D, at the MRA's pixel first
+                                   frame (mirrored in z), at RELION's pixel and box
+    relion_commands.sh             Extract and Refine3D, at the MRA's pixel, or at
+                                   --binning's
     selection.json                 each particle's tag, RELION name and half; the
                                    duplicates left out and what they duplicate
     README.md
@@ -29,6 +30,14 @@ on in RELION after picking (docs/entry_and_exit.md, Exits):
 
     python scripts/export_relion.py --dry-run --project <project> \\
         --particles TS_01:picks:pytom TS_02:picks:pytom --box 48
+
+RELION works at the MRA's pixel unless --binning N says otherwise: N counts raw
+pixels of the tilt images, as a lane's binning does (bin 4 of RyR1's 1.68 A is
+6.72 A). Extract then runs at that pixel with the box rescaled to it (52 voxels at
+bin 8 are 104 at bin 4; a binning that gives no even whole box is refused, with
+those that do), and reference/ holds the class average and mask resampled to it:
+the map by its spectrum (resample_map, relion_image_handler's way), the mask by
+linear interpolation, which keeps it within 0 and 1 as relion_refine requires.
 
 Each particle is placed and posed as an MRA run of its extracted stack would start
 (relion_export.read_particle_set), and then converted as a class's particles are.
@@ -65,8 +74,18 @@ before_after/<job>/, and scripts/relion_particle_check.py checks the export's ge
 on one of its series; scripts/show_relion.py measures the two pairs of half maps with
 one mask and says. The same gate holds for it, as the journal's relion-before-after.
 
+Once a Refine3D has finished, --submit <export> --config <lane> --binning N goes on
+from it at bin N in a job of its own, as RELION's own tutorials go from bin 8 to 4
+to 2: Extract again from that Refine3D's optimisation set, at the poses it ended
+with, then Refine3D from its map low-passed to the resolution it reached (or
+--ini-high), with the export's mask, both resampled to the new box, and its
+symmetry and searches. The job's script, the two maps and round.json go to
+rounds/<its Extract job>/ once the gate has passed; scripts/show_relion.py holds the
+round's poses to those it started from. The same gate holds, as the journal's
+relion-round, on a GPU stage like RELION's first job.
+
 --relion-check <relion_tomo_reconstruct_particle> then has RELION reconstruct the
-exported class from the tilt images at the exported poses (no CTF, at the MRA's
+exported class from the tilt images at the exported poses (no CTF, at RELION's
 pixel) and compares it with the exported reference: the same check as
 scripts/relion_particle_check.py, on the real class. It passes when the reference
 as written correlates best of its eight axis reversals, twice the next, within
@@ -113,6 +132,9 @@ from cryoet_pipeline.relion_export import (
     read_run_class,
     relion_pose,
     remove_duplicates,
+    resample_map,
+    resample_mask,
+    rescaled_box,
     series_notes,
     series_sources,
     standard_frame_reference,
@@ -130,6 +152,8 @@ STEP, STEP_VERSION, BACKEND, BACKEND_VERSION = "export-relion", 3, "relion5", 1
 JOURNAL_ACTION = "export-relion"
 """What the project's journal calls this script's dry runs and exports."""
 """Declared: raised by hand when a change moves what the export writes."""
+INI_HIGH = 40.0
+"""A: Refine3D's starting low-pass of the MRA's class average, in relion_commands.sh."""
 MIN_STACK_PIXEL = 1.0
 """Angstrom: the default stack binning is the least that brings the tilt images to
 this pixel or coarser (super-resolution sums binned to the camera's pixel)."""
@@ -160,6 +184,13 @@ class ExportPlan:
     series: list[SeriesPlan]
     min_distance: float
     seed: int
+    binning: int
+    """RELION's pixel as a binning of the raw tilt images, as a lane counts binning:
+    the tomograms' (the MRA's pixel) unless --binning says otherwise."""
+    relion_box: int
+    """The box RELION extracts at that pixel: the export's box (the MRA's, or --box
+    for picks) at the tomograms' pixel, rescaled."""
+    relion_pixel: float
 
 
 def _class_spec(text: str) -> tuple[Path, int]:
@@ -174,6 +205,25 @@ def default_stack_binning(tomogram_binning: int, raw_pixel: float) -> int:
         if tomogram_binning % binning == 0 and raw_pixel * binning >= MIN_STACK_PIXEL:
             return binning
     return tomogram_binning
+
+
+def relion_box_at(box: int, tomogram_binning: int, binning: int) -> int:
+    """The export's box of `box` voxels at the tomograms' binning, at RELION's `binning`
+    (both of the raw tilt images): ValueError unless it is an even whole number of
+    voxels, as RELION's boxes are, naming the binnings that give one."""
+
+    if binning == tomogram_binning:
+        return box
+    size = box * tomogram_binning
+    if size % binning == 0 and (size // binning) % 2 == 0:
+        return size // binning
+    fits = [one for one in range(1, 2 * tomogram_binning + 1)
+            if size % one == 0 and (size // one) % 2 == 0]
+    raise ValueError(
+        f"at bin {binning} the box of {box} voxels at bin {tomogram_binning} would be "
+        f"{size / binning:g} voxels, and RELION's box is an even whole number; bin "
+        + ", ".join(str(one) for one in fits) + " would give one"
+    )
 
 
 def particles_name(ids: tuple[str, ...]) -> str:
@@ -226,14 +276,19 @@ def make_plan(args: argparse.Namespace) -> ExportPlan:
     )
     counts = Counter(series_of[tag] for tag in kept)
     plans = []
+    tomogram_binnings = set()
+    target = getattr(args, "binning", None)
     for name in sorted(counts):
         sources = series_sources(project, name, tomogram_of_series[name])
         tomogram_binning = int(sources.tomogram.binning or 1)
+        tomogram_binnings.add(tomogram_binning)
+        relion_binning = target or tomogram_binning
         raw_px = float(sources.final_stack.parameters["raw_pixel_spacing_angstrom"])
-        binning = args.stack_binning or default_stack_binning(tomogram_binning, raw_px)
-        if tomogram_binning % binning:
+        binning = args.stack_binning or default_stack_binning(relion_binning, raw_px)
+        if relion_binning % binning:
+            whose = "the tomogram's" if target is None else "--binning"
             raise ValueError(
-                f"{name}: stack binning {binning} does not divide the tomogram's {tomogram_binning}"
+                f"{name}: stack binning {binning} does not divide {whose} {relion_binning}"
             )
         _, ny, nx = (int(size) for size in sources.raw_stack.shape or (0, 0, 0))
         views = len(
@@ -244,7 +299,7 @@ def make_plan(args: argparse.Namespace) -> ExportPlan:
                 name=name,
                 sources=sources,
                 stack_binning=binning,
-                relion_bin=tomogram_binning // binning,
+                relion_bin=relion_binning // binning,
                 views=views,
                 stack_gb=views * (nx // binning) * (ny // binning) * 4 / 1e9,
                 particles=counts[name],
@@ -256,6 +311,18 @@ def make_plan(args: argparse.Namespace) -> ExportPlan:
             "the series would need different RELION binnings to reach the MRA's "
             "pixel; give --stack-binning"
         )
+    if target is None or tomogram_binnings == {target}:
+        binning_of_relion, relion_box = min(tomogram_binnings), chosen.box
+    elif len(tomogram_binnings) != 1:
+        raise ValueError(
+            "the series' tomograms have different binnings ("
+            + ", ".join(str(one) for one in sorted(tomogram_binnings))
+            + "), so the export's box has no one size at --binning"
+        )
+    else:
+        binning_of_relion = target
+        relion_box = relion_box_at(chosen.box, min(tomogram_binnings), target)
+    relion_pixel = chosen.pixel_angstrom * binning_of_relion / min(tomogram_binnings)
     if isinstance(chosen, ParticleSet):
         default = project / "relion" / particles_name(chosen.artifact_ids)
     else:
@@ -273,6 +340,9 @@ def make_plan(args: argparse.Namespace) -> ExportPlan:
         series=plans,
         min_distance=min_distance,
         seed=args.seed,
+        binning=binning_of_relion,
+        relion_box=relion_box,
+        relion_pixel=relion_pixel,
     )
 
 
@@ -327,6 +397,14 @@ def describe(plan: ExportPlan) -> list[str]:
             f"particles traced through {chosen.source}"
         )
         pixel_of = "the MRA's pixel"
+    if plan.relion_box != chosen.box:
+        pixel_of = f"bin {plan.binning} ({plan.relion_pixel:.3f} A)"
+        lines.append(
+            f"  RELION extracts at bin {plan.binning}: {plan.relion_pixel:.3f} A, box "
+            f"{plan.relion_box}"
+            + ("" if isinstance(chosen, ParticleSet)
+               else "; the class average and mask resampled to it")
+        )
     for series in plan.series:
         lines.append(
             f"  {series.name}: {series.particles:,} particles, {series.views} views, "
@@ -371,6 +449,8 @@ def plan_record(plan: ExportPlan, args: argparse.Namespace) -> dict[str, Any]:
         },
         "seed": plan.seed,
         "min_distance": plan.min_distance,
+        "binning": plan.binning,
+        "relion_box": plan.relion_box,
         "stacks": {
             series.name: {
                 "binning": series.stack_binning,
@@ -467,8 +547,66 @@ def relion_environment(programs: str) -> str:
     return RELION_ENVIRONMENT.replace("@PROGRAMS@", programs).rstrip("\n")
 
 
+MPI_SETUP = """THREADS=${{THREADS:-8}}
+MPI=${{MPI:-3}}
+
+{environment}
+if [ -n "${{SLURM_NTASKS:-}}" ] && [ "$SLURM_NTASKS" -lt "$MPI" ]; then
+    echo "this job has $SLURM_NTASKS task(s) and mpirun needs $MPI: submit it with" \\
+        "--ntasks=$MPI, or set MPI" >&2
+    exit 2
+fi
+if [ -n "${{RELION5_MPI_TMPDIR:-}}" ]; then
+    export PRTE_MCA_prte_tmpdir_base="$RELION5_MPI_TMPDIR"
+elif [ -z "${{PRTE_MCA_prte_tmpdir_base:-}}" ] && [ -d /dev/shm ] && [ -w /dev/shm ]; then
+    export PRTE_MCA_prte_tmpdir_base=/dev/shm
+fi
+GPU_ARGS=()
+if [ "${{USE_GPU:-1}}" != 0 ] && command -v nvidia-smi >/dev/null 2>&1 \\
+        && nvidia-smi -L >/dev/null 2>&1; then
+    GPU_ARGS=(--gpu "")
+fi"""
+"""Threads, ranks, RELION and the GPUs, for a script that runs Refine3D under mpirun."""
+
+
+def mpi_setup() -> str:
+    return MPI_SETUP.format(
+        environment=relion_environment("relion_tomo_subtomo relion_refine relion_refine_mpi mpirun")
+    )
+
+
+def refine_text(
+    extract: str, refine: str, reference: str, mask: str, *, ini_high: float, diameter: float,
+    symmetry: str = "C1",
+) -> str:
+    """Refine3D's command: gold-standard, local searches from the poses it is given."""
+
+    return f"""mkdir -p {refine}
+mpirun -n "$MPI" relion_refine_mpi --ios {extract}/optimisation_set.star \\
+    --ref {reference} --solvent_mask {mask} \\
+    --firstiter_cc --ini_high {ini_high:g} --o {refine}/run \\
+    --auto_refine --split_random_halves --low_resol_join_halves 40 \\
+    --particle_diameter {diameter:g} --flatten_solvent --zero_mask --ctf --pad 2 \\
+    --healpix_order 4 --auto_local_healpix_order 4 --sigma_ang 3 \\
+    --offset_range 3 --offset_step 1 --sym {symmetry} --norm --scale \\
+    --dont_combine_weights_via_disc --pool 10 --j "$THREADS" \\
+    ${{GPU_ARGS[@]+"${{GPU_ARGS[@]}}"}}
+"""
+
+
 def commands_text(plan: ExportPlan, diameter: float, ini_high: float) -> str:
-    box, relion_bin = plan.chosen.box, plan.series[0].relion_bin
+    box, relion_bin = plan.relion_box, plan.series[0].relion_bin
+    if plan.relion_box == plan.chosen.box:
+        where = (f"# Pseudo-subtomograms at the MRA's pixel ({plan.chosen.pixel_angstrom:.3f} A) "
+                 "and box,\n# so the reference fits them as it is.")
+    else:
+        where = (f"# Pseudo-subtomograms at bin {plan.binning} ({plan.relion_pixel:.3f} A), box "
+                 f"{box}: reference/ holds\n# the class average and mask resampled to them from "
+                 f"the MRA's {plan.chosen.pixel_angstrom:.3f} A\n# and {plan.chosen.box} voxels.")
+    refine = refine_text(
+        "Extract/job001", "Refine3D/job002", f"reference/class_{plan.chosen.channel}.mrc",
+        "reference/mask.mrc", ini_high=ini_high, diameter=diameter,
+    )
     return f"""#!/usr/bin/env bash
 # RELION 5, run from this folder in a job with MPI (and GPUs for Refine3D). Written by
 # scripts/export_relion.py and not run by it: review before submitting (README.md says
@@ -485,45 +623,16 @@ def commands_text(plan: ExportPlan, diameter: float, ini_high: float) -> str:
 # RELION5_MPI_TMPDIR, by default /dev/shm, not in a TMPDIR on a shared file system.
 set -euo pipefail
 cd "$(dirname "$0")"
-THREADS=${{THREADS:-8}}
-MPI=${{MPI:-3}}
+{mpi_setup()}
 
-{relion_environment("relion_tomo_subtomo relion_refine relion_refine_mpi mpirun")}
-if [ -n "${{SLURM_NTASKS:-}}" ] && [ "$SLURM_NTASKS" -lt "$MPI" ]; then
-    echo "this job has $SLURM_NTASKS task(s) and mpirun needs $MPI: submit it with" \\
-        "--ntasks=$MPI, or set MPI" >&2
-    exit 2
-fi
-if [ -n "${{RELION5_MPI_TMPDIR:-}}" ]; then
-    export PRTE_MCA_prte_tmpdir_base="$RELION5_MPI_TMPDIR"
-elif [ -z "${{PRTE_MCA_prte_tmpdir_base:-}}" ] && [ -d /dev/shm ] && [ -w /dev/shm ]; then
-    export PRTE_MCA_prte_tmpdir_base=/dev/shm
-fi
-GPU_ARGS=()
-if [ "${{USE_GPU:-1}}" != 0 ] && command -v nvidia-smi >/dev/null 2>&1 \\
-        && nvidia-smi -L >/dev/null 2>&1; then
-    GPU_ARGS=(--gpu "")
-fi
-
-# Pseudo-subtomograms at the MRA's pixel ({plan.chosen.pixel_angstrom:.3f} A) and box,
-# so the reference fits them as it is.
+{where}
 {STACK2D_COMMENT}
 mkdir -p Extract/job001
 relion_tomo_subtomo --i optimisation_set.star --o Extract/job001/ \\
     --b {2 * box} --crop {box} --bin {relion_bin} --stack2d --float16 --j "$THREADS"
 
 # Gold-standard refinement from the MRA poses: local searches only, C1.
-mkdir -p Refine3D/job002
-mpirun -n "$MPI" relion_refine_mpi --ios Extract/job001/optimisation_set.star \\
-    --ref reference/class_{plan.chosen.channel}.mrc --solvent_mask reference/mask.mrc \\
-    --firstiter_cc --ini_high {ini_high:g} --o Refine3D/job002/run \\
-    --auto_refine --split_random_halves --low_resol_join_halves 40 \\
-    --particle_diameter {diameter:g} --flatten_solvent --zero_mask --ctf --pad 2 \\
-    --healpix_order 4 --auto_local_healpix_order 4 --sigma_ang 3 \\
-    --offset_range 3 --offset_step 1 --sym C1 --norm --scale \\
-    --dont_combine_weights_via_disc --pool 10 --j "$THREADS" \\
-    ${{GPU_ARGS[@]+"${{GPU_ARGS[@]}}"}}
-"""
+{refine}"""
 
 
 def particles_commands_text(plan: ExportPlan) -> str:
@@ -532,10 +641,12 @@ def particles_commands_text(plan: ExportPlan) -> str:
 
     chosen = plan.chosen
     assert isinstance(chosen, ParticleSet)
-    box, relion_bin = chosen.box, plan.series[0].relion_bin
+    box, relion_bin = plan.relion_box, plan.series[0].relion_bin
     programs = "relion_tomo_subtomo relion_refine" + (
         " relion_tomo_reconstruct_particle" if chosen.angles == "given" else ""
     )
+    where = (f"the tomograms' pixel ({chosen.pixel_angstrom:.3f} A)" if box == chosen.box
+             else f"bin {plan.binning} ({plan.relion_pixel:.3f} A)")
     text = f"""#!/usr/bin/env bash
 # RELION 5, run from this folder in a job. Written by scripts/export_relion.py and not
 # run by it: review before submitting (README.md says why each value is what it is).
@@ -549,7 +660,7 @@ THREADS=${{THREADS:-8}}
 
 {relion_environment(programs)}
 
-# Pseudo-subtomograms at the tomograms' pixel ({chosen.pixel_angstrom:.3f} A), {box} voxels.
+# Pseudo-subtomograms at {where}, {box} voxels.
 {STACK2D_COMMENT}
 mkdir -p Extract/job001
 relion_tomo_subtomo --i optimisation_set.star --o Extract/job001/ \\
@@ -618,13 +729,26 @@ def readme_text(plan: ExportPlan, written: dict, diameter: float, ini_high: floa
         "",
         "## Commands",
         "",
-        "`relion_commands.sh` extracts pseudo-subtomograms, as 2D stacks, at the MRA's pixel",
-        "and box (so the reference fits them as it is, RELION refuses a reference of another",
-        "size) and",
+        *(
+            [
+                "`relion_commands.sh` extracts pseudo-subtomograms, as 2D stacks, at the MRA's",
+                "pixel and box (so the reference fits them as it is, RELION refuses a reference",
+                "of another size) and",
+            ]
+            if plan.relion_box == plan.chosen.box
+            else [
+                "`relion_commands.sh` extracts pseudo-subtomograms, as 2D stacks, at bin "
+                f"{plan.binning} ({plan.relion_pixel:.3f} A) and a box of {plan.relion_box}, the",
+                f"MRA's {plan.chosen.box} voxels of {plan.chosen.pixel_angstrom:.3f} A; "
+                "`reference/` holds the class average and mask resampled",
+                "to them (RELION refuses a reference of another size), and",
+            ]
+        ),
         "refines with local searches from the MRA poses (healpix 4, sigma 3 deg, offsets of",
         f"3 pixels), C1, from the reference low-passed to {ini_high:g} A, with a particle",
-        f"diameter of {diameter:g} A. They are starting points; finer pixels come after, by",
-        "extracting again at a lower --bin.",
+        f"diameter of {diameter:g} A. They are starting points. Another pixel comes after,",
+        "from the finished Refine3D: `scripts/export_relion.py --submit <this folder> --config",
+        "<a lane config> --binning N` extracts again at bin N and refines from its map.",
         "",
         "Run it in a job with MPI: as many tasks as `MPI` ranks (3 by default), `THREADS`",
         "CPUs each (8), and GPUs for Refine3D, which it uses unless `USE_GPU=0`. RELION comes",
@@ -697,9 +821,11 @@ def particles_readme_text(plan: ExportPlan, written: dict) -> str:
         "",
         "## Commands",
         "",
-        "`relion_commands.sh` extracts pseudo-subtomograms, as 2D stacks, at the tomograms'",
-        "pixel and a box",
-        f"of {chosen.box} voxels"
+        "`relion_commands.sh` extracts pseudo-subtomograms, as 2D stacks, at "
+        + ("the tomograms'" if plan.relion_box == chosen.box else f"bin {plan.binning}"),
+        ("pixel and a box" if plan.relion_box == chosen.box
+         else f"({plan.relion_pixel:.3f} A) and a box"),
+        f"of {plan.relion_box} voxels"
         + (
             ", and reconstructs the average at the picks' poses from the tilt images, a"
             if posed
@@ -739,6 +865,8 @@ def write(plan: ExportPlan, args: argparse.Namespace) -> dict:
     chosen = plan.chosen
     shared = {
         "stack_binning": {s.name: s.stack_binning for s in plan.series},
+        "binning": plan.binning,
+        "relion_box": plan.relion_box,
         "min_distance_voxels": plan.min_distance,
         "seed": plan.seed,
         "hand": args.hand,
@@ -844,16 +972,12 @@ def write(plan: ExportPlan, args: argparse.Namespace) -> dict:
         if isinstance(chosen, ParticleSet):
             commands.write_text(particles_commands_text(plan))
         else:
+            reference, mask = reference_maps(plan)
             _write_mrc(
-                folder / "reference" / f"class_{chosen.channel}.mrc",
-                standard_frame_reference(chosen.average),
-                chosen.pixel_angstrom,
+                folder / "reference" / f"class_{chosen.channel}.mrc", reference,
+                plan.relion_pixel,
             )
-            _write_mrc(
-                folder / "reference" / "mask.mrc",
-                standard_frame_reference(chosen.mask),
-                chosen.pixel_angstrom,
-            )
+            _write_mrc(folder / "reference" / "mask.mrc", mask, plan.relion_pixel)
             attempt.add(ArtifactKind.CLASS_AVERAGE, f"reference/class_{chosen.channel}.mrc")
             attempt.add(ArtifactKind.ALIGNMENT_MASK, "reference/mask.mrc")
             diameter = particle_diameter(chosen.run, chosen.box, chosen.pixel_angstrom)
@@ -921,6 +1045,20 @@ def write(plan: ExportPlan, args: argparse.Namespace) -> dict:
             }
         )
     return written
+
+
+def reference_maps(plan: ExportPlan) -> tuple[np.ndarray, np.ndarray]:
+    """The class average and its mask as RELION gets them: in its frame (mirrored in z),
+    and at its pixel and box when --binning makes them another than the MRA's."""
+
+    chosen = plan.chosen
+    assert isinstance(chosen, RunClass)
+    reference = standard_frame_reference(chosen.average)
+    mask = standard_frame_reference(chosen.mask)
+    if plan.relion_box != chosen.box:
+        reference = resample_map(reference, plan.relion_box)
+        mask = resample_mask(mask, plan.relion_box)
+    return reference, mask
 
 
 def particle_diameter(run: Path, box: int, pixel: float) -> float:
@@ -1000,15 +1138,16 @@ def particles_average(plan: ExportPlan, mask: np.ndarray) -> tuple[np.ndarray, i
 
 
 def relion_check(plan: ExportPlan, relion: str, threads: int) -> bool:
-    """RELION reconstructs the exported particles at the MRA's pixel and their poses.
-    For a class it must be the exported reference; for picks or stacks, the
-    pipeline's own average of the same boxes at the same poses (`particles_average`).
-    The comparison is scripts/relion_particle_check.py's."""
+    """RELION reconstructs the exported particles at their poses, at the pixel and box
+    the export's Extract uses. For a class it must be the exported reference; for
+    picks or stacks, the pipeline's own average of the same boxes at the same poses
+    (`particles_average`), resampled to that box. The comparison is
+    scripts/relion_particle_check.py's."""
 
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from relion_particle_check import _sphere, compare
 
-    box = plan.chosen.box
+    box = plan.relion_box
     folder = plan.out
     checks = folder / "checks"
     checks.mkdir(exist_ok=True)
@@ -1039,10 +1178,11 @@ def relion_check(plan: ExportPlan, relion: str, threads: int) -> bool:
     relion_map = -mrcfile.read(target).astype(np.float64)
     mask = _sphere(box, box / 2 - 2)
     if isinstance(plan.chosen, ParticleSet):
-        ours, left_out = particles_average(plan, mask)
-        reference = standard_frame_reference(ours)
-        _write_mrc(checks / "pipeline_average_relion_frame.mrc", reference,
-                   plan.chosen.pixel_angstrom)
+        ours, left_out = particles_average(
+            plan, _sphere(plan.chosen.box, plan.chosen.box / 2 - 2)
+        )
+        reference = resample_map(standard_frame_reference(ours), box)
+        _write_mrc(checks / "pipeline_average_relion_frame.mrc", reference, plan.relion_pixel)
         against = "the pipeline's average of the same boxes at the same poses"
         if left_out:
             against += f" ({left_out} boxes leaving their tomogram left out of it)"
@@ -1103,7 +1243,7 @@ BEFORE_AFTER_JOB = (1, 8, "02:00:00")
 the export's check, without MPI or a GPU. Measured nowhere yet: the limit is generous."""
 POSES_BEFORE, POSES_AFTER = "mra", "relion"
 """The reconstructions' folders: at Refine3D's iteration 0 (the export's poses, the
-MRA's) and at its end."""
+MRA's; for a round, the Refine3D it went on from) and at its end."""
 REFINE_FILES = (
     "run_data.star", "run_model.star", "run_sampling.star", "run_optimisation_set.star",
     "run_it000_data.star", "run_it000_optimisation_set.star",
@@ -1124,16 +1264,21 @@ class BeforeAfterPlan:
     particles: int
     check: dict[str, Any] | None
     """The export's check (scripts/relion_particle_check.py): its series, tomogram,
-    stack binning and project, or None, with check_note saying why."""
+    stack binning, box at the tomograms' pixel and project, or None, with check_note
+    saying why."""
     check_note: str | None = None
+    started_from: str = "the export's"
+    """Whose poses Refine3D started from: the export's (the MRA's), or for a round
+    (rounds/), the Refine3D it went on from."""
 
     @property
     def out(self) -> Path:
         return self.folder / BEFORE_AFTER / self.refine.name
 
 
-def exported_tomograms(folder: Path, project: Path) -> dict[str, str]:
-    """Each series' tomogram in an export, found again as the export found it."""
+def exported_tomograms(folder: Path, project: Path) -> tuple[dict[str, str], int]:
+    """Each series' tomogram in an export, found again as the export found it, and the
+    export's box at the tomograms' pixel (the MRA's, or --box for picks)."""
 
     record = completed(folder)
     if record is None:
@@ -1141,11 +1286,26 @@ def exported_tomograms(folder: Path, project: Path) -> dict[str, str]:
     params = record.content_params
     if "particles" in params:
         chosen = read_particle_set(project, tuple(params["particles"]), box=params.get("box"))
-        return dict(chosen.tomograms)
+        return dict(chosen.tomograms), chosen.box
     run_class = read_run_class(
         Path(params["run"]), int(params["class"]), iteration=params.get("iteration")
     )
-    return class_tomograms(run_class, ArtifactRegistry.load(project / "artifacts.json"))
+    registry = ArtifactRegistry.load(project / "artifacts.json")
+    return class_tomograms(run_class, registry), run_class.box
+
+
+def round_of(folder: Path, refine: str) -> dict[str, Any] | None:
+    """The round (rounds/<job>/round.json) whose Refine3D is `refine`, or None: RELION's
+    first, relion_commands.sh's."""
+
+    for path in sorted((folder / ROUNDS).glob("job*/round.json")):
+        try:
+            found = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        if found.get("refine") == refine:
+            return dict(found)
+    return None
 
 
 def before_after_plan(folder: Path, project: str) -> tuple[BeforeAfterPlan | None, list[str]]:
@@ -1198,18 +1358,23 @@ def before_after_plan(folder: Path, project: str) -> tuple[BeforeAfterPlan | Non
         chosen = series.most_common(1)[0][0]
         root_project = submit_lanes.ROOT / project
         record = completed(folder)
+        assert record is not None
         stack_binning = (record.content_params.get("stack_binning") or {}).get(chosen)
+        tomograms, tomogram_box = exported_tomograms(folder, root_project)
         check = {
             "series": chosen,
-            "tomogram": exported_tomograms(folder, root_project)[chosen],
+            "tomogram": tomograms[chosen],
             "stack_binning": stack_binning,
+            "box": tomogram_box,
             "project": str(root_project),
         }
     except (KeyError, ValueError, OSError, IndexError) as error:
         note = f"the export's own check is left out: {error}"
+    begun = round_of(folder, name)
     return BeforeAfterPlan(
         folder=folder, refine=refine, box=int(box), binning=int(binning), symmetry=symmetry,
         particles=len(particle_rows), check=check, check_note=note,
+        started_from=f"{begun['from']}'s" if begun else "the export's",
     ), problems
 
 
@@ -1217,14 +1382,16 @@ def before_after_text(plan: BeforeAfterPlan) -> str:
     refine = f"Refine3D/{plan.refine.name}"
     out = f"{BEFORE_AFTER}/{plan.refine.name}"
     sizes = f"--b {2 * plan.box} --crop {plan.box} --bin {plan.binning} --sym {plan.symmetry}"
+    started = ("the export's, the MRA's" if plan.started_from == "the export's"
+               else plan.started_from)
     text = f"""#!/usr/bin/env bash
 # Did RELION improve on what it was given? Written by scripts/export_relion.py --submit
 # --before-after, run by its Slurm job from the export's folder, and read by
 # scripts/show_relion.py.
 #
 # RELION reconstructs the {plan.particles} particles of {refine} twice from the tilt images,
-# the same way: at the poses Refine3D started from (its iteration 0: the export's, the
-# MRA's) into {POSES_BEFORE}/, and at those it ended with into {POSES_AFTER}/. The particles,
+# the same way: at the poses Refine3D started from (its iteration 0: {started}) into
+# {POSES_BEFORE}/, and at those it ended with into {POSES_AFTER}/. The particles,
 # their halves, the box, the binning, the symmetry and the CTF are the same; only the
 # poses differ, so the two pairs of half maps measure the poses with one yardstick.
 # Box and binning as Extract made them ({2 * plan.box} cropped to {plan.box}, bin {plan.binning}).
@@ -1253,7 +1420,7 @@ echo "{POSES_AFTER} $?" >> "$OUT/exit_codes.txt"
     ]
     if check["stack_binning"]:
         words += ["--stack-binning", str(check["stack_binning"])]
-    words += ["--box", str(plan.box)]
+    words += ["--box", str(check.get("box") or plan.box)]
     return text + f"""
 # The export's geometry, on series {check['series']}, the one with most particles
 # (scripts/relion_particle_check.py): RELION must see 8 test particles where the
@@ -1264,6 +1431,250 @@ echo "{POSES_AFTER} $?" >> "$OUT/exit_codes.txt"
     --threads "$THREADS" > "$OUT/export_check.log" 2>&1
 echo "export_check $?" >> "$OUT/exit_codes.txt"
 """
+
+
+# The next round (--submit --binning): RELION goes on from the export's last finished
+# Refine3D at another pixel, as its own tutorials go from bin 8 to 4 to 2: Extract again
+# from that Refine3D's optimisation set, at the poses it ended with, and Refine3D from
+# its map. relion_refine refuses a reference of another size, so the map and the
+# export's mask are resampled to the new box first (resample_map is
+# relion_image_handler --rescale_angpix --new_box to 3e-7 of the map's peak, measured
+# on 9 December 2026 with RELION 5.0.1 on a Mac).
+
+ROUNDS = "rounds"
+"""Where --submit --binning writes a round, in the export's folder: rounds/<its Extract
+job>/ holds the job's script, the reference and mask at the new pixel and round.json,
+which scripts/show_relion.py reads to know where the round's Refine3D started."""
+RELION_ROUND = "relion-round"
+"""What the project's journal calls such a submission (scripts/submit_lanes.py's APART)."""
+ROUND_START = (
+    "run_data.star", "run_model.star", "run_sampling.star", "run_optimisation_set.star",
+    "run_class001.mrc",
+)
+"""What a finished Refine3D wrote that a round starts from."""
+_JOB = re.compile(r"^job(\d+)$")
+
+
+@dataclass(frozen=True)
+class RoundPlan:
+    folder: Path
+    start: str
+    """The Refine3D job the round goes on from: Refine3D/job002."""
+    extract: str
+    refine: str
+    binning: int
+    """Of the raw tilt images, as a lane counts it."""
+    relion_bin: int
+    """Extract's --bin: of the export's tilt images, which may be binned already."""
+    box: int
+    pixel: float
+    from_binning: int
+    from_box: int
+    from_pixel: float
+    symmetry: str
+    ini_high: float
+    ini_high_from: str
+    diameter: float
+    particles: int
+
+    @property
+    def out(self) -> Path:
+        return self.folder / ROUNDS / Path(self.extract).name
+
+    @property
+    def reference(self) -> str:
+        return f"{ROUNDS}/{Path(self.extract).name}/reference.mrc"
+
+    @property
+    def mask(self) -> str:
+        return f"{ROUNDS}/{Path(self.extract).name}/mask.mrc"
+
+    def record(self) -> dict[str, Any]:
+        return {
+            "from": self.start, "extract": self.extract, "refine": self.refine,
+            "binning": self.binning, "relion_bin": self.relion_bin, "box": self.box,
+            "pixel_angstrom": round(self.pixel, 4), "from_binning": self.from_binning,
+            "from_box": self.from_box, "from_pixel_angstrom": round(self.from_pixel, 4),
+            "symmetry": self.symmetry, "ini_high": self.ini_high, "diameter": self.diameter,
+            "particles": self.particles, "reference": self.reference, "mask": self.mask,
+        }
+
+
+def relion_job_numbers(folder: Path) -> dict[str, int]:
+    """The RELION jobs in an export's folder, by name (Extract/job001), and their numbers."""
+
+    numbers = {}
+    for kind in RELION_FOLDERS:
+        for path in (folder / kind).glob("job*"):
+            match = _JOB.match(path.name)
+            if match and path.is_dir():
+                numbers[f"{kind}/{path.name}"] = int(match.group(1))
+    return numbers
+
+
+def _map_header(path: Path) -> tuple[tuple[int, ...], float]:
+    with mrcfile.open(path, header_only=True, permissive=True) as handle:
+        header = handle.header
+        shape = (int(header.nz), int(header.ny), int(header.nx))
+        return shape, float(handle.voxel_size.x)
+
+
+def round_plan(
+    folder: Path, binning: int, ini_high: float | None
+) -> tuple[RoundPlan | None, list[str]]:
+    """The next round from the export's last finished Refine3D, at `binning`, or the
+    problems that stop it."""
+
+    import show_relion
+
+    from cryoet_pipeline.particles import read_star_blocks
+
+    refines = sorted(path for path in (folder / "Refine3D").glob("job*") if path.is_dir())
+    if not refines:
+        return None, [
+            f"{folder} has no Refine3D job: a round goes on from a finished one. RELION's "
+            "first is relion_commands.sh (--submit without --binning); to start at another "
+            "pixel, export again with --binning"
+        ]
+    start = refines[-1]
+    name = f"Refine3D/{start.name}"
+    missing = [file for file in ROUND_START if not (start / file).is_file()]
+    if {"run_data.star", "run_model.star"} & set(missing):
+        return None, [f"{name} has not finished: no run_data.star and run_model.star yet"]
+    if missing:
+        return None, [f"{name} has no {', '.join(missing)}, which the round starts from"]
+    problems = []
+    numbers = relion_job_numbers(folder)
+    later = sorted(job for job, number in numbers.items() if number > numbers[name])
+    if later:
+        problems.append(
+            f"{', '.join(later)} came after {name}: a round has started from it already. "
+            "show_relion.py says how it went; to go on, let it finish, or move what it "
+            "wrote away yourself"
+        )
+    following = max(numbers.values()) + 1
+    extract, refine = f"Extract/job{following:03d}", f"Refine3D/job{following + 1:03d}"
+    if (folder / ROUNDS / f"job{following:03d}").exists():
+        problems.append(f"{folder / ROUNDS / f'job{following:03d}'} is there already")
+
+    blocks = read_star_blocks(start / "run_data.star")
+    columns, rows = blocks.get("optics", ([], []))
+    values = {}
+    for label in ("rlnImageSize", "rlnTomoSubtomogramBinning", "rlnImagePixelSize"):
+        if label not in columns:
+            return None, [f"{name}/run_data.star has no {label} in its optics: not data RELION "
+                          "5's Extract made"]
+        values[label] = {float(row[columns.index(label)]) for row in rows}
+        if len(values[label]) != 1:
+            return None, [f"{name}/run_data.star's optics groups differ in {label}"]
+    from_box = next(iter(values["rlnImageSize"]))
+    relion_bin_before = next(iter(values["rlnTomoSubtomogramBinning"]))
+    from_pixel = next(iter(values["rlnImagePixelSize"]))
+    if from_box != int(from_box) or relion_bin_before != int(relion_bin_before):
+        return None, [f"{name}: box {from_box:g} and binning {relion_bin_before:g}, not whole "
+                      "numbers as the export's are"]
+    record = completed(folder)
+    stacks = set(((record.content_params if record else {}).get("stack_binning") or {}).values())
+    if len(stacks) != 1:
+        return None, [f"the export's tilt images are binned {sorted(stacks) or 'unknown'}: a "
+                      "round extracts every series with one --bin"]
+    stack_binning = int(stacks.pop())
+    from_binning = int(relion_bin_before) * stack_binning
+    if binning % stack_binning:
+        return None, problems + [
+            f"the export wrote its tilt images binned {stack_binning} (tilt_series/), and "
+            f"RELION bins them by whole numbers: bin {binning} is not a multiple of "
+            f"{stack_binning}. Export again with --stack-binning that divides {binning}"
+        ]
+    try:
+        box = relion_box_at(int(from_box), from_binning, binning)
+    except ValueError as error:
+        return None, problems + [f"{name}: {error}"]
+    pixel = from_pixel * binning / from_binning
+
+    shape, _ = _map_header(start / "run_class001.mrc")
+    if shape != (int(from_box),) * 3:
+        problems.append(f"{name}/run_class001.mrc is {shape}, not the {int(from_box)}-voxel box "
+                        "of its particles")
+    mask = folder / "reference" / "mask.mrc"
+    if not mask.is_file():
+        problems.append(f"{folder} has no reference/mask.mrc, the export's mask the round "
+                        "resamples")
+    else:
+        mask_shape, mask_pixel = _map_header(mask)
+        if len(set(mask_shape)) != 1 or rescaled_box(mask_shape[0], mask_pixel, pixel) != box:
+            problems.append(
+                f"reference/mask.mrc ({mask_shape[0]} voxels of {mask_pixel:.3f} A) is not "
+                f"{box} voxels at {pixel:.3f} A once resampled"
+            )
+    symmetry = show_relion.star_values(start / "run_sampling.star", "sampling_general").get(
+        "rlnSymmetryGroup", "C1"
+    )
+    if ini_high is None:
+        reached = show_relion.star_values(start / "run_model.star", "model_general").get(
+            "rlnCurrentResolution"
+        )
+        if not reached:
+            return None, problems + [
+                f"{name}/run_model.star gives no rlnCurrentResolution to low-pass its map to: "
+                "give --ini-high"
+            ]
+        ini_high, ini_high_from = round(float(reached), 1), f"{name}'s final resolution"
+    else:
+        ini_high_from = "given with --ini-high"
+    run = (record.content_params.get("run") if record else None)
+    diameter = (particle_diameter(Path(run), int(from_box), from_pixel) if run
+                else from_box * from_pixel / 2)
+    return RoundPlan(
+        folder=folder, start=name, extract=extract, refine=refine, binning=binning,
+        relion_bin=binning // stack_binning, box=box, pixel=pixel, from_binning=from_binning,
+        from_box=int(from_box), from_pixel=from_pixel, symmetry=symmetry, ini_high=ini_high,
+        ini_high_from=ini_high_from, diameter=diameter, particles=len(blocks.get(
+            "particles", ([], []))[1]),
+    ), problems
+
+
+def round_text(plan: RoundPlan) -> str:
+    refine = refine_text(
+        plan.extract, plan.refine, plan.reference, plan.mask, ini_high=plan.ini_high,
+        diameter=plan.diameter, symmetry=plan.symmetry,
+    )
+    return f"""#!/usr/bin/env bash
+# The next round of RELION on this export, after {plan.start}. Written by
+# scripts/export_relion.py --submit --binning, run by its Slurm job from the export's
+# folder; scripts/show_relion.py reads what it makes.
+#
+# {plan.extract}: the {plan.particles} particles of {plan.start}, at the poses it ended with,
+# extracted again from the tilt images at bin {plan.binning} ({plan.pixel:.3f} A), box {plan.box}
+# ({plan.start}: bin {plan.from_binning}, {plan.from_pixel:.3f} A, box {plan.from_box}).
+# {plan.refine}: gold-standard refinement of them, local searches as in relion_commands.sh,
+# symmetry {plan.symmetry}, from {plan.start}'s map low-passed to {plan.ini_high:g} A
+# ({plan.ini_high_from}), with the export's mask; both resampled to the new box in
+# {plan.out.relative_to(plan.folder)}/.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+{mpi_setup()}
+
+{STACK2D_COMMENT}
+mkdir -p {plan.extract}
+relion_tomo_subtomo --i {plan.start}/run_optimisation_set.star --o {plan.extract}/ \\
+    --b {2 * plan.box} --crop {plan.box} --bin {plan.relion_bin} --stack2d --float16 \\
+    --j "$THREADS"
+
+{refine}"""
+
+
+def write_round(plan: RoundPlan, script: str) -> None:
+    """The round's folder, for its job: the script, the map and mask at the new box,
+    and round.json."""
+
+    plan.out.mkdir(parents=True)
+    (plan.out / "commands.sh").write_text(script)
+    reference = mrcfile.read(plan.folder / plan.start / "run_class001.mrc")
+    _write_mrc(plan.folder / plan.reference, resample_map(reference, plan.box), plan.pixel)
+    mask = mrcfile.read(plan.folder / "reference" / "mask.mrc")
+    _write_mrc(plan.folder / plan.mask, resample_mask(mask, plan.box), plan.pixel)
+    (plan.out / "round.json").write_text(json.dumps(plan.record(), indent=1) + "\n")
 
 
 RELION_VARIABLES = ("RELION5_MODULE", "RELION5_HOME", "RELION5_MPI_TMPDIR", "USE_GPU")
@@ -1360,11 +1771,12 @@ def relion_jobs(project: str, folder: Path, jobs: list[dict[str, str]]) -> list[
         str(job)
         for row in submit_lanes.read_journal(project)
         if row.get("event") == "submitted"
-        and row.get("recipe") in (RELION_ACTION, RELION_BEFORE_AFTER)
+        and row.get("recipe") in (RELION_ACTION, RELION_BEFORE_AFTER, RELION_ROUND)
         and row.get("config") == str(folder)
         for job in (row.get("jobs") or {}).values()
     }
-    names = {f"relion-{folder.name}", f"relion-ba-{folder.name}"}
+    names = {f"relion-{folder.name}", f"relion-ba-{folder.name}",
+             f"relion-round-{folder.name}"}
     found = []
     for job in jobs:
         here = job["name"] in names and job.get("workdir") is not None
@@ -1441,6 +1853,7 @@ def submit_relion(args: argparse.Namespace, argv: list[str] | None) -> int:
     problems: list[str] = []
     commands = folder / "relion_commands.sh"
     before_after: BeforeAfterPlan | None = None
+    next_round: RoundPlan | None = None
     script = ""
     if args.before_after:
         recipe, job_name = RELION_BEFORE_AFTER, f"relion-ba-{folder.name}"
@@ -1456,6 +1869,29 @@ def submit_relion(args: argparse.Namespace, argv: list[str] | None) -> int:
         stage, why = relion_stage(lane, args.stage, gpu=False)
         if why:
             problems.append(why)
+    elif args.binning is not None:
+        recipe, job_name = RELION_ROUND, f"relion-round-{folder.name}"
+        tasks, threads, default_time = RELION_JOB["class"]
+        wrap = f"bash {ROUNDS}/<job>/commands.sh"
+        if kind != "class":
+            problems.append(
+                "a round goes on from a Refine3D of a class's export: an export of picks or "
+                "particles leaves refinement to the person, and has no mask to resample"
+            )
+        else:
+            next_round, found = round_plan(folder, args.binning, args.ini_high)
+            problems += found
+            if next_round is not None:
+                script = round_text(next_round)
+                wrap = f"bash {ROUNDS}/{next_round.out.name}/commands.sh"
+        stage, why = relion_stage(lane, args.stage, gpu=True)
+        if why:
+            problems.append(why)
+        elif stage is not None and not asks_gpu(stage.sbatch):
+            problems.append(
+                f"stage {stage.name!r} of {args.config} asks for no GPU, and Refine3D needs "
+                "one: name a GPU stage with --stage"
+            )
     else:
         recipe, job_name, wrap = RELION_ACTION, f"relion-{folder.name}", "./relion_commands.sh"
         tasks, threads, default_time = RELION_JOB[kind]
@@ -1529,6 +1965,9 @@ def submit_relion(args: argparse.Namespace, argv: list[str] | None) -> int:
     if args.before_after:
         record["refine"] = before_after.refine.name if before_after else None
         record["script_sha256"] = hashlib.sha256(script.encode()).hexdigest() if script else None
+    elif args.binning is not None:
+        record["round"] = next_round.record() if next_round else None
+        record["script_sha256"] = hashlib.sha256(script.encode()).hexdigest() if script else None
     else:
         record["commands_sha256"] = (
             hashlib.sha256(commands.read_bytes()).hexdigest() if commands.is_file() else None
@@ -1547,7 +1986,7 @@ def submit_relion(args: argparse.Namespace, argv: list[str] | None) -> int:
             print(
                 f"  before and after: RELION reconstructs the {before_after.particles} particles "
                 f"of Refine3D/{before_after.refine.name} twice, the same way, at the poses it "
-                "started from (the export's) and at those it ended with, into "
+                f"started from ({before_after.started_from}) and at those it ended with, into "
                 f"{BEFORE_AFTER}/{before_after.refine.name}/"
             )
             print(
@@ -1559,6 +1998,21 @@ def submit_relion(args: argparse.Namespace, argv: list[str] | None) -> int:
                 f"  and checks the export's geometry on series {check['series']} "
                 f"({check['tomogram']}): scripts/relion_particle_check.py"
                 if check else f"  {before_after.check_note}"
+            )
+    elif args.binning is not None:
+        if next_round is not None:
+            one = next_round
+            print(
+                f"  next round from {one.start} (bin {one.from_binning}, {one.from_pixel:.3f} A, "
+                f"box {one.from_box}; {one.particles} particles): RELION extracts them again "
+                f"at bin {one.binning} ({one.pixel:.3f} A, box {one.box}, --bin "
+                f"{one.relion_bin}) into {one.extract}"
+            )
+            print(
+                f"  then {one.refine}: gold-standard, local searches, symmetry {one.symmetry}, "
+                f"from {one.start}'s map low-passed to {one.ini_high:g} A ({one.ini_high_from}), "
+                f"with the export's mask; both resampled to {one.box} voxels in "
+                f"{ROUNDS}/{one.out.name}/"
             )
     else:
         what = (
@@ -1626,23 +2080,26 @@ def submit_relion(args: argparse.Namespace, argv: list[str] | None) -> int:
 
     closing = {"config": record["config"], "recipe": recipe, "id": entry["id"],
                "user": who["user"]}
+    # Written now, after the gate, for the job to run: the folder holds only what the job
+    # reads until it starts, and goes again if sbatch refuses.
+    written = before_after.out if before_after else next_round.out if next_round else None
     if before_after is not None:
-        # Written now, after the gate, for the job to run: the folder holds only it until
-        # the job starts, and goes again if sbatch refuses.
         before_after.out.mkdir(parents=True)
         (before_after.out / "before_after.sh").write_text(script)
+    if next_round is not None:
+        write_round(next_round, script)
     try:
         job = relion_sbatch(command)
     except submit_lanes.SubmitError as error:
-        if before_after is not None:
-            shutil.rmtree(before_after.out)
+        if written is not None:
+            shutil.rmtree(written)
         _close_relion(project, closing, "submit-failed", jobs={}, error=str(error))
         print(f"refused: {error}", file=sys.stderr)
         return 2
     _close_relion(project, closing, "submitted", jobs={recipe: job})
     print(f"submitted: job {job}")
     print(f"log: {folder / f'slurm-{job}.out'}   watch: squeue -u $USER")
-    if before_after is not None:
+    if written is not None:
         print(f"once it has ended: python3 scripts/show_relion.py {folder}")
     return 0
 
@@ -1686,6 +2143,14 @@ def main(argv: list[str] | None = None) -> int:
         help=f"default: the least that makes the stack's pixel {MIN_STACK_PIXEL} A or more",
     )
     parser.add_argument(
+        "--binning",
+        type=int,
+        help="RELION's pixel as a binning of the raw tilt images, as a lane counts it "
+        "(default: the tomograms', the MRA's pixel): the export's Extract and Refine3D run "
+        "there, the class average and mask resampled to it. With --submit: the next round, "
+        "extracted again at this binning from the export's last finished Refine3D",
+    )
+    parser.add_argument(
         "--min-distance",
         type=float,
         help="voxels; duplicates are closer (default: a quarter of the box)",
@@ -1696,8 +2161,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--ini-high",
         type=float,
-        default=40.0,
-        help="A: Refine3D's starting low-pass of the reference",
+        help=f"A: Refine3D's starting low-pass of the reference (default: {INI_HIGH:g} A; "
+        "for a round with --submit --binning, the resolution the last Refine3D reached)",
     )
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument(
@@ -1730,8 +2195,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--time",
-        help="with --submit: the job's time limit (default: 1-00:00:00 for a class, "
-        "12:00:00 for picks or particles, 02:00:00 with --before-after)",
+        help="with --submit: the job's time limit (default: 1-00:00:00 for a class and for "
+        "a round, 12:00:00 for picks or particles, 02:00:00 with --before-after)",
     )
     parser.add_argument(
         "--before-after",
@@ -1744,6 +2209,14 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.before_after and args.submit is None:
         parser.error("--before-after goes with --submit <export>")
+    if args.binning is not None and args.binning < 1:
+        parser.error("--binning is a whole number of raw pixels, 1 or more")
+    if args.before_after and args.binning is not None:
+        parser.error("--before-after measures the last Refine3D at its own binning: leave out "
+                     "--binning")
+    if args.submit is not None and args.ini_high is not None and args.binning is None:
+        parser.error("--ini-high goes with an export, or with --submit --binning for a round; "
+                     "relion_commands.sh has its own")
     if args.submit is not None:
         given = [
             option for option, value in (
@@ -1762,6 +2235,8 @@ def main(argv: list[str] | None = None) -> int:
         return submit_relion(args, argv)
     if args.config is not None or args.stage is not None or args.time is not None:
         parser.error("--config, --stage and --time go with --submit")
+    if args.ini_high is None:
+        args.ini_high = INI_HIGH
     if args.particles:
         if args.run or args.channel is not None or args.agree or args.iteration is not None:
             parser.error("--particles exports picks or stacks, not a class: leave out "

@@ -46,8 +46,9 @@ first time you use it. Never guess silently.
   - `empiar-download`, for reading an EMPIAR entry and writing and checking its
     download layout;
   - `emdb-template`, for proposing EMDB entries to pick with;
-  - `relion-export`, for exporting a class of an MRA run to RELION 5, and
-    submitting RELION's job on the export;
+  - `relion-export`, for exporting a class of an MRA run to RELION 5, at the
+    MRA's pixel or another binning, submitting RELION's job on the export, and
+    going on at another binning from a finished Refine3D;
   - `install`, for whether the pipeline can run on this machine or cluster,
     installing the pipeline and its tools, or checking an installation: disk
     space and quotas, versions, tools installed but not found, the GPU, its
@@ -78,6 +79,8 @@ run an export's RELION in a job          scripts/export_relion.py --submit: the
 measure whether RELION improved on       export_relion.py --submit --before-after:
 an export                                the dry run shown, then an explicit yes;
                                          then scripts/show_relion.py
+refine further at another binning,       export_relion.py --submit --binning N: the
+after a finished Refine3D                dry run shown, then an explicit yes
 run RELION, relion_commands.sh, mpirun   never in this shell; in a job, through
                                          export_relion.py --submit only
 install or build software, sudo,         never; the person runs the commands

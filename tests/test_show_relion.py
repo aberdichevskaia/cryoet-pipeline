@@ -93,10 +93,11 @@ def _export(tmp_path: Path, particles: list[RelionParticle]) -> Path:
 
 
 def _refine(export: Path, particles: list[RelionParticle], *, finished=True,
-            resolutions=(39.1, 38.0, 36.1), symmetry="C1", **last) -> Path:
-    job = export / "Refine3D" / "job002"
+            resolutions=(39.1, 38.0, 36.1), symmetry="C1", job_name="job002",
+            start: dict | None = None, **last) -> Path:
+    job = export / "Refine3D" / job_name
     kept = particles[:-2]
-    _relion_star(job / "run_it000_data.star", kept)
+    _relion_star(job / "run_it000_data.star", kept, **(start or {}))
     for number, resolution in enumerate(resolutions):
         _model(job / f"run_it{number:03d}_half1_model.star", resolution)
         _values(job / f"run_it{number:03d}_sampling.star", "sampling_general",
@@ -271,10 +272,10 @@ def _write_map(path: Path, volume: np.ndarray) -> None:
 
 
 def _before_after(export: Path, *, before: int | None, after: int | None,
-                  codes=None, seed=0) -> Path:
-    """before_after/job002 as its job leaves it: the half maps of each reconstruction
+                  codes=None, seed=0, job="job002") -> Path:
+    """before_after/<job> as its job leaves it: the half maps of each reconstruction
     whose halves cross 0.143 after the given shell, and the exit codes."""
-    out = export / "before_after" / "job002"
+    out = export / "before_after" / job
     out.mkdir(parents=True)
     for poses, last in (("mra", before), ("relion", after)):
         if last is not None:
@@ -427,3 +428,86 @@ def test_half_maps_of_a_reconstruction_that_failed_are_not_measured(tmp_path):
     assert found["state"] == "failed" and "judgement" not in found
     assert any("did not reconstruct at Refine3D's poses (exit 139)" in one
                for one in found["checks"])
+
+
+# A round (scripts/export_relion.py --submit --binning): Refine3D/job004 goes on from
+# Refine3D/job002, extracted again at another binning; rounds/job003/round.json says so.
+
+
+def _round(tmp_path: Path, *, link=True) -> tuple[Path, list[RelionParticle]]:
+    particles = _particles()
+    export = _export(tmp_path, particles)
+    first = relion_euler_to_matrix(30.0, 4.0, -30.0)
+    second = relion_euler_to_matrix(0.0, 5.0, 0.0)
+    _refine(export, particles, turn=first)
+    _refine(export, particles, job_name="job004", start={"turn": first},
+            turn=first @ second, resolutions=(36.1, 30.2, 28.4))
+    if link:
+        folder = export / "rounds" / "job003"
+        folder.mkdir(parents=True)
+        (folder / "round.json").write_text(json.dumps({
+            "from": "Refine3D/job002", "extract": "Extract/job003", "refine": "Refine3D/job004",
+            "binning": 4, "box": BOX, "pixel_angstrom": 6.72,
+            "mask": "rounds/job003/mask.mrc"}))
+    return export, particles
+
+
+def test_a_rounds_poses_are_held_to_the_refine3d_it_went_on_from(tmp_path):
+    export, _ = _round(tmp_path)
+    status = show_relion.read_export(export)
+    first, later = status["refine"]
+    assert later["started_from"] == "Refine3D/job002" and first["started_from"] is None
+    assert later["poses"]["iteration 0"]["turn_deg"]["max"] < 0.01
+    assert later["poses"]["final"]["turn_deg"]["median"] == pytest.approx(5.0, abs=0.01)
+    both = relion_euler_to_matrix(30.0, 4.0, -30.0) @ relion_euler_to_matrix(0.0, 5.0, 0.0)
+    whole = np.degrees(np.arccos((np.trace(both) - 1) / 2))  # the two rounds' turns together
+    assert later["poses"]["final, against the export"]["turn_deg"]["median"] == pytest.approx(
+        whole, abs=0.01)
+    assert abs(whole - 5.0) > 1
+    assert not any("iteration 0 differs" in check for check in later["checks"])
+    text = "\n".join(show_relion.render(status))
+    assert "a round from Refine3D/job002: extracted again at bin 4 (6.72 A, box 48)" in text
+    assert "poses against Refine3D/job002's final poses" in text
+    assert "final, against the export" in text
+    # By tomogram, this round's own turns: not the two rounds' together.
+    assert "by tomogram: 039 20: 5.00 deg, 0.0 A; 096 18: 5.00 deg" in text
+
+
+def test_without_its_round_a_later_refine3d_is_held_to_the_export(tmp_path):
+    """The control: the same jobs without round.json, and iteration 0 of Refine3D/job004
+    is read as RELION not having read the export's poses."""
+    export, _ = _round(tmp_path, link=False)
+    later = show_relion.read_export(export)["refine"][1]
+    assert any("iteration 0 differs from the export" in one for one in later["checks"])
+
+
+def test_a_round_is_measured_against_where_it_started_with_its_own_mask(tmp_path):
+    export, _ = _round(tmp_path)
+    _write_map(export / "rounds" / "job003" / "mask.mrc", np.ones((BOX,) * 3))
+    _write_map(export / "reference" / "mask.mrc", np.ones((BOX + 2,) * 3))  # the export's
+    _before_after(export, before=18, after=10, job="job004")
+    status = show_relion.read_export(export)
+    found = status["refine"][1]["before_after"]
+    assert found["mask"] == "rounds/job003/mask.mrc" and found["checks"][:1] != [
+        "reference/mask.mrc"]
+    assert found["judgement"]["verdict"] == "worse"
+    assert found["judgement"]["text"].startswith("This round made the map worse")
+    text = "\n".join(show_relion.render(status))
+    assert "at Refine3D/job002's poses" in text and "shared reference" not in text.split(
+        "Refine3D/job004")[1]
+    assert show_relion.overview_line(status).endswith("before and after: worse")
+
+
+def test_a_round_that_sharpens_the_map_improved_it(tmp_path):
+    export, _ = _round(tmp_path)
+    _before_after(export, before=10, after=18, job="job004")
+    found = show_relion.read_export(export)["refine"][1]["before_after"]
+    assert found["judgement"]["verdict"] == "better"
+    assert found["judgement"]["text"].startswith("This round improved the map")
+    assert "at Refine3D/job002's" in found["judgement"]["text"]
+
+
+def test_an_unmeasured_round_names_its_start(tmp_path):
+    export, _ = _round(tmp_path)
+    text = "\n".join(show_relion.render(show_relion.read_export(export)))
+    assert "did this round improve on Refine3D/job002? Not measured yet" in text

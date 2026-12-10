@@ -233,7 +233,9 @@ def test_the_commands_extract_and_with_poses_reconstruct(
     script = _script()
     particles = read_particle_set(project["root"], ["TS_01:picks:pytom"], box=24)
     chosen = particles.__class__(**{**particles.__dict__, "angles": angles})
-    plan = SimpleNamespace(chosen=chosen, series=[SimpleNamespace(relion_bin=2)])
+    plan = SimpleNamespace(chosen=chosen, series=[SimpleNamespace(relion_bin=2)],
+                           relion_box=chosen.box, binning=2,
+                           relion_pixel=chosen.pixel_angstrom)
     text = script.particles_commands_text(plan)
     commands = tmp_path / "export" / "relion_commands.sh"
     commands.parent.mkdir()

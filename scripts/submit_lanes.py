@@ -1500,11 +1500,12 @@ def named_for(project: str, name: str, root: Path = ROOT) -> bool:
     return not any(name.startswith(f"{other}-") for other in beside)
 
 
-APART = frozenset({"relion", "relion-before-after"})
+APART = frozenset({"relion", "relion-before-after", "relion-round"})
 """Submissions, by the journal's name for them, whose jobs write only a folder of their
 own: an export's RELION run (scripts/export_relion.py --submit) reads the tilt images,
 particles and reference its export wrote there, and writes Extract/ and Refine3D/
-beside them; its before-and-after job (--submit --before-after) reads Refine3D's files
+beside them, as its next round does (--submit --binning, from rounds/); its
+before-and-after job (--submit --before-after) reads Refine3D's files
 there and writes before_after/, and its export check reads one series' tomogram and
 tilt images, which it never writes. No step of a series reads or writes that folder,
 nor such a job a series' files, so busy lets them by, either way round."""

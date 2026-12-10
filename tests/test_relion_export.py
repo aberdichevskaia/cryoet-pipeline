@@ -803,3 +803,79 @@ def test_sources_follow_the_reconstruction_not_every_ancestor(tmp_path) -> None:
     assert sources.final_stack.id == "039:aligned_tilt_stack:final:bin8"
     assert sources.ctf_model is not None and sources.ctf_model.id == "039:ctf_model"
     assert sources.raw_stack.id == "039:tilt_stack" and sources.alignment.stage == "fine"
+
+
+# Another pixel (export_relion.py --binning, and a round with --submit --binning): the
+# class average, its mask or RELION's map, resampled to the new box. Held to RELION's
+# own relion_image_handler --rescale_angpix --new_box: the same map to 3e-7 of its peak
+# up (52 -> 104) and 8e-5 down (52 -> 26), the same centre of mass (9 December 2026,
+# RELION 5.0.1 on a Mac); here, to where the centre must go by the definition of
+# RELION's box centre, int(N/2).
+
+
+def _blob(size: int, centre_zyx, sigma: float) -> np.ndarray:
+    z, y, x = np.mgrid[:size, :size, :size].astype(float)
+    distance = sum((axis - c) ** 2 for axis, c in zip((z, y, x), centre_zyx, strict=True))
+    return np.exp(-distance / (2 * sigma * sigma))
+
+
+def _centre_of_mass(volume: np.ndarray) -> np.ndarray:
+    grid = np.mgrid[tuple(slice(0, n) for n in volume.shape)]
+    weight = np.clip(volume, 0, None)
+    return np.array([(axis * weight).sum() / weight.sum() for axis in grid])
+
+
+@pytest.mark.parametrize("size, box", [(52, 104), (52, 26), (48, 96), (52, 52)])
+def test_a_resampled_map_keeps_relions_centre_and_its_grey_values(size, box):
+    from cryoet_pipeline.relion_export import resample_map
+
+    offset = np.array([5.0, -3.0, 7.0])
+    volume = _blob(size, size // 2 + offset, sigma=3.0)
+    resampled = resample_map(volume, box)
+    assert resampled.shape == (box,) * 3
+    # The same blob sampled on the new grid: voxel int(N/2) + d goes to
+    # int(box/2) + d box/N, and the width scales with it (a Gaussian this wide has no
+    # power to speak of past either Nyquist).
+    scale = box / size
+    expected = _blob(box, box // 2 + offset * scale, sigma=3.0 * scale)
+    assert np.abs(resampled - expected).max() < 1e-4
+    assert np.allclose(_centre_of_mass(resampled), box // 2 + offset * scale, atol=0.02)
+
+
+def test_a_map_resampled_up_and_back_is_the_map():
+    from cryoet_pipeline.relion_export import resample_map
+
+    volume = _blob(52, (30.0, 22.0, 27.5), sigma=3.0)  # no power at Nyquist to share
+    assert np.allclose(resample_map(resample_map(volume, 104), 52), volume, atol=1e-9)
+
+
+@pytest.mark.parametrize("size, box", [(52, 104), (52, 26), (51, 102)])
+def test_a_resampled_mask_stays_soft_between_zero_and_one_where_it_was(size, box):
+    """An odd box too, whose centre int(N/2) is not N/2: RELION's boxes are even, but
+    the centre is RELION's either way."""
+    from cryoet_pipeline.relion_export import resample_mask
+
+    centre = size // 2
+    z, y, x = np.mgrid[:size, :size, :size].astype(float)
+    radius = np.sqrt((z - centre - 3) ** 2 + (y - centre + 2) ** 2 + (x - centre) ** 2)
+    mask = np.clip((14.0 - radius) / 3.0 + 0.5, 0.0, 1.0)  # a sphere, a 3-voxel soft edge
+    resampled = resample_mask(mask, box)
+    assert resampled.min() >= 0.0 and resampled.max() <= 1.0
+    assert np.allclose(_centre_of_mass(resampled), box // 2 + np.array([3, -2, 0]) * box / size,
+                       atol=0.05)
+    assert resampled.sum() * (size / box) ** 3 == pytest.approx(mask.sum(), rel=0.02)
+    edge = (resampled > 0.05) & (resampled < 0.95)
+    assert edge.any()
+    assert np.array_equal(resample_mask(mask, size), mask)
+
+
+@pytest.mark.parametrize(
+    "box, from_pixel, to_pixel, expected",
+    [(52, 13.44, 6.72, 104), (52, 13.44, 26.88, 26), (52, 13.44, 13.44, 52),
+     (52, 13.44, 10.0, None),  # 69.9 voxels
+     (50, 13.44, 26.88, None)],  # 25 voxels: odd
+)
+def test_a_box_rescales_only_to_an_even_whole_number(box, from_pixel, to_pixel, expected):
+    from cryoet_pipeline.relion_export import rescaled_box
+
+    assert rescaled_box(box, from_pixel, to_pixel) == expected

@@ -1144,6 +1144,14 @@ def test_a_run_the_person_answered_after_its_dry_run_asks_nothing(tmp_path):
     assert decide(before_after + " --reason 'Anna asked whether RELION improved it'",
                   *rows) == "allow"
     assert decide(submit + " --reason 'Anna said yes, 4 A40s'", *rows) is None
+    # The next round at another binning, the same way: its answer is for bin 4 alone.
+    next_round = submit + " --binning 4"
+    assert decide("python3 scripts/export_relion.py --dry-run --submit "
+                  "outputs/ryr1/relion/r-class1 --config c.toml --binning 4", *rows) == "allow"
+    rows = [*rows, *_ran(next_round + " --dry-run"), _typed("yes, go on at bin 4")]
+    assert decide(next_round + " --reason 'Anna asked to go on at bin 4'", *rows) == "allow"
+    assert decide(submit + " --binning 2 --reason 'Anna asked to go on at bin 4'",
+                  *rows) is None
     # Codex never gets an allow; a run with nobody to ask is refused.
     assert decide(run, *asked, _typed("да"), env={"CODEX_THREAD_ID": "t-1"}) is None
     headless = _guard(run, cwd=ROOT, transcript_path=_transcript(
