@@ -56,7 +56,14 @@ takes their FSC with the export's mask (reference/mask.mrc; without one, unmaske
   worse: how much of it is the shared reference this cannot tell.
 
 Where RELION's halves are still joined (40 A), its curve is not independent either; a
-check says so. Beside it, the FSC of Refine3D's own half maps (run_half*_unfil) and
+check says so.
+
+A round (scripts/export_relion.py --submit --binning, rounds/<job>/round.json) goes on
+from an earlier Refine3D at another pixel. Its poses are held to that Refine3D's final
+ones (iteration 0 must be them), its last iteration to the export's as well, and its
+before and after to the poses it started from, with its own mask. Both ends are
+RELION's gold-standard poses there, so the verdict holds both ways: better, no clear
+change, or worse. Beside it, the FSC of Refine3D's own half maps (run_half*_unfil) and
 what RELION reported, which should agree; and the export's own check from the same
 job (scripts/relion_particle_check.py on one series): whether RELION sees test
 particles where the pipeline puts them, which tells a pose RELION corrected because
@@ -93,8 +100,12 @@ READ_AS_WRITTEN = (0.01, 0.01)
 """Degrees and A: iteration 0 differs from the export by more than STAR's rounding."""
 BEFORE_AFTER = "before_after"
 """scripts/export_relion.py's BEFORE_AFTER: before_after/<Refine3D job>/ in an export."""
+ROUNDS = "rounds"
+"""scripts/export_relion.py's ROUNDS: rounds/<Extract job>/round.json says which Refine3D
+a round went on from, and its mask."""
 POSES = {"mra": "at the export's poses", "relion": "at Refine3D's poses"}
-"""The two reconstructions, by folder: before (Refine3D's iteration 0) and after."""
+"""The two reconstructions, by folder: before (Refine3D's iteration 0) and after. For a
+round, before is at the poses of the Refine3D it went on from."""
 CLEAR_SHELLS = 2
 """Shells between the two 0.143 crossings for a change to count. One shell is taken as
 what a crossing can move by itself (a shell's FSC wanders by about sqrt(2/N) of its N
@@ -267,14 +278,18 @@ def crossing_text(one: dict[str, Any], threshold: str, nyquist: float) -> str:
     return f"{found['angstrom']:.1f} A"
 
 
-def judge(before: dict[str, Any], after: dict[str, Any], nyquist: float) -> dict[str, Any]:
-    """Whether Refine3D's poses give a finer map than the export's, by the 0.143
-    crossings of the same reconstruction: better, same, coarser, or not to be told."""
+def judge(before: dict[str, Any], after: dict[str, Any], nyquist: float,
+          start: str | None = None) -> dict[str, Any]:
+    """Whether Refine3D's poses give a finer map than those it started from, by the
+    0.143 crossings of the same reconstruction: better, same, coarser (worse, for a
+    round, whose start is RELION's own), or not to be told. `start` names the Refine3D
+    a round went on from; None for the export's poses."""
 
     shells = len(before["correlation"])
     first, last = before["0.143"]["shells"], after["0.143"]["shells"]
-    told = (f"at Refine3D's poses {crossing_text(after, '0.143', nyquist)}, at the "
-            f"export's {crossing_text(before, '0.143', nyquist)}")
+    whose = "the export's" if start is None else f"{start}'s"
+    told = (f"at Refine3D's poses {crossing_text(after, '0.143', nyquist)}, at "
+            f"{whose} {crossing_text(before, '0.143', nyquist)}")
     if first == 0 and last == 0:
         return {"verdict": "unknown", "shells": 0, "text": (
             "Not to be told: neither pair of halves reaches FSC 0.143 at any shell.")}
@@ -285,6 +300,17 @@ def judge(before: dict[str, Any], after: dict[str, Any], nyquist: float) -> dict
             "a difference.")}
     difference = last - first
     count = f"{abs(difference)} shell{'s' if abs(difference) != 1 else ''}"
+    if start is not None and abs(difference) >= CLEAR_SHELLS:
+        # Both ends are RELION's gold-standard poses, its halves apart beyond 40 A: the
+        # measure is fair either way.
+        if difference > 0:
+            return {"verdict": "better", "shells": difference, "text": (
+                f"This round improved the map: the same reconstruction reaches FSC 0.143 "
+                f"{told} ({count} finer).")}
+        return {"verdict": "worse", "shells": difference, "text": (
+            f"This round made the map worse: the same reconstruction reaches FSC 0.143 "
+            f"{told} ({count} coarser). Both are RELION's gold-standard poses, so the "
+            "measure holds either way.")}
     if difference >= CLEAR_SHELLS:
         return {"verdict": "better", "shells": difference, "text": (
             f"RELION improved the map: the same reconstruction reaches FSC 0.143 {told} "
@@ -303,13 +329,19 @@ def judge(before: dict[str, Any], after: dict[str, Any], nyquist: float) -> dict
         "this measure can see.")}
 
 
-def read_before_after(export: Path, folder: Path, job: dict[str, Any]) -> dict[str, Any]:
+def read_before_after(export: Path, folder: Path, job: dict[str, Any],
+                      begun: dict[str, Any] | None = None) -> dict[str, Any]:
     """The before-and-after job of a Refine3D job (scripts/export_relion.py --submit
     --before-after), measured: what it reconstructed, the two FSCs, the verdict, the
-    FSC of Refine3D's own halves and the export's check."""
+    FSC of Refine3D's own halves and the export's check. `begun` is the round the
+    Refine3D belongs to, or None for RELION's first."""
 
     out = export / BEFORE_AFTER / folder.name
-    found: dict[str, Any] = {"folder": str(out.relative_to(export)), "checks": []}
+    start = begun.get("from") if begun else None
+    found: dict[str, Any] = {"folder": str(out.relative_to(export)), "checks": [],
+                             "started_from": start,
+                             "labels": {"mra": f"at {start}'s poses" if start else POSES["mra"],
+                                        "relion": POSES["relion"]}}
     if not out.is_dir():
         found["state"] = "not made"
         return found
@@ -330,7 +362,7 @@ def read_before_after(export: Path, folder: Path, job: dict[str, Any]) -> dict[s
             pixel = pixel or size
         elif poses in codes:
             found["checks"].append(
-                f"RELION did not reconstruct {POSES[poses]} (exit {codes[poses]}): see "
+                f"RELION did not reconstruct {found['labels'][poses]} (exit {codes[poses]}): see "
                 f"{found['folder']}/{poses}.log")
     if len(halves) < len(POSES):
         found["state"] = "not finished" if not codes or len(codes) < len(POSES) else "failed"
@@ -345,20 +377,21 @@ def read_before_after(export: Path, folder: Path, job: dict[str, Any]) -> dict[s
         return found
     box = halves["mra"][0].shape
     mask = None
-    mask_file = export / "reference" / "mask.mrc"
+    named = (begun or {}).get("mask") or "reference/mask.mrc"
+    mask_file = export / named
     if mask_file.is_file():
         mask = read_map(mask_file)[0]
         if mask.shape != box:
             found["checks"].append(
-                f"reference/mask.mrc is {mask.shape}, the half maps {box}: measured without it")
+                f"{named} is {mask.shape}, the half maps {box}: measured without it")
             mask = None
-    found["mask"] = "reference/mask.mrc" if mask is not None else None
+    found["mask"] = named if mask is not None else None
     found["pixel_angstrom"] = pixel
     found["box"] = int(box[0])
     found["state"] = "measured"
     nyquist = 2.0 * pixel
     found["fsc"] = {poses: fsc(*halves[poses], mask, pixel) for poses in POSES}
-    found["judgement"] = judge(found["fsc"]["mra"], found["fsc"]["relion"], nyquist)
+    found["judgement"] = judge(found["fsc"]["mra"], found["fsc"]["relion"], nyquist, start)
     join = job.get("halves_joined_to_angstrom")
     after = found["fsc"]["relion"]["0.143"]["angstrom"]
     if join and after is not None and after >= join:
@@ -391,8 +424,26 @@ def read_before_after(export: Path, folder: Path, job: dict[str, Any]) -> dict[s
     return found
 
 
-def refine_job(folder: Path, export: dict[str, dict[str, Any]]) -> dict[str, Any]:
-    """One Refine3D job: its iterations, resolution, convergence and the poses."""
+def rounds_of(export: Path) -> dict[str, dict[str, Any]]:
+    """The rounds scripts/export_relion.py --submit --binning made, by their Refine3D
+    (Refine3D/job004): where each went on from, its binning and its mask."""
+
+    found = {}
+    for path in sorted((export / ROUNDS).glob("job*/round.json")):
+        try:
+            one = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        if isinstance(one, dict) and one.get("refine"):
+            found[str(one["refine"])] = one
+    return found
+
+
+def refine_job(folder: Path, export: dict[str, dict[str, Any]],
+               begun: dict[str, Any] | None = None) -> dict[str, Any]:
+    """One Refine3D job: its iterations, resolution, convergence and the poses. For a
+    round (`begun`, its round.json), the poses are held to those of the Refine3D it went
+    on from, and the last also to the export's."""
 
     iterations = sorted(
         (int(match.group(1)), path) for path in folder.glob("run_it*_data.star")
@@ -439,22 +490,38 @@ def refine_job(folder: Path, export: dict[str, dict[str, Any]]) -> dict[str, Any
         group = [np.eye(3)]
 
     job["poses"] = {}
+    against, against_name = export, "the export"
+    job["started_from"] = None
+    if begun is not None:
+        source = folder.parent.parent / str(begun.get("from")) / "run_data.star"
+        job["started_from"] = str(begun.get("from"))
+        job["round"] = {key: begun.get(key) for key in ("binning", "box", "pixel_angstrom")}
+        if source.is_file():
+            against, against_name = read_poses(source), f"{begun['from']}'s final poses"
+        else:
+            job["checks"].append(f"{begun['from']}/run_data.star, where this round started, "
+                                 "is not there: its poses are held to the export's")
+    job["poses_against"] = against_name
     if iterations and iterations[0][0] == 0:
-        job["poses"]["iteration 0"] = compare(export, read_poses(iterations[0][1]),
+        job["poses"]["iteration 0"] = compare(against, read_poses(iterations[0][1]),
                                                group, pixel)
     last = final if finished else (iterations[-1][1] if iterations and iterations[-1][0]
                                    else None)
     if last is not None:
         label = "final" if finished else f"iteration {iterations[-1][0]} (running)"
-        job["poses"][label] = compare(export, read_poses(last), group, pixel)
+        poses_last = read_poses(last)
+        job["poses"][label] = compare(against, poses_last, group, pixel)
+        if against is not export:
+            job["poses"][f"{label}, against the export"] = compare(export, poses_last, group,
+                                                                   pixel)
 
     start = job["poses"].get("iteration 0")
     if start and start["particles"]:
         turn, shift = start["turn_deg"]["max"], start["shift_angstrom"]["max"]
         if turn > READ_AS_WRITTEN[0] or shift > READ_AS_WRITTEN[1]:
             job["checks"].append(
-                f"iteration 0 differs from the export (turn up to {turn:.2f} deg, shift up "
-                f"to {shift:.2f} A): RELION did not read the poses as they were written")
+                f"iteration 0 differs from {against_name} (turn up to {turn:.2f} deg, shift "
+                f"up to {shift:.2f} A): RELION did not read the poses as they were written")
     for label, poses in job["poses"].items():
         if poses["not_in_export"]:
             job["checks"].append(f"{label}: {poses['not_in_export']} particle(s) whose names "
@@ -471,7 +538,7 @@ def refine_job(folder: Path, export: dict[str, dict[str, Any]]) -> dict[str, Any
                 "pixel limits it, not the particles")
     if not finished:
         job["checks"].append("not finished: run_data.star and run_model.star are not there yet")
-    job["before_after"] = read_before_after(folder.parent.parent, folder, job)
+    job["before_after"] = read_before_after(folder.parent.parent, folder, job, begun)
     return job
 
 
@@ -498,8 +565,9 @@ def read_export(folder: Path) -> dict[str, Any]:
         star = job / PARTICLES
         kept = len(read_star_blocks(star)["particles"][1]) if star.is_file() else None
         status["extract"].append({"job": str(job), "particles": kept})
+    rounds = rounds_of(folder)
     for job in sorted((folder / "Refine3D").glob("job*/")):
-        status["refine"].append(refine_job(job, export))
+        status["refine"].append(refine_job(job, export, rounds.get(f"Refine3D/{job.name}")))
     return status
 
 
@@ -536,6 +604,11 @@ def render(status: dict[str, Any]) -> list[str]:
         lines.append("")
         lines.append(f"{_job(job, status)}: {state}, {job['iterations']} iterations, "
                      f"symmetry {job['symmetry']}")
+        if job.get("started_from"):
+            one = job.get("round") or {}
+            lines.append(f"  a round from {job['started_from']}: extracted again at bin "
+                         f"{one.get('binning')} ({one.get('pixel_angstrom')} A, box "
+                         f"{one.get('box')})")
         if job.get("final_resolution_angstrom") is not None:
             lines.append(f"  resolution {job['final_resolution_angstrom']:.1f} A without a mask"
                          f" (Nyquist {2 * job['pixel_angstrom']:.1f} A"
@@ -545,8 +618,8 @@ def render(status: dict[str, Any]) -> list[str]:
             lines.append("  by iteration: " + "  ".join(
                 f"{number}: {value:.1f}" for number, value in job["resolution_angstrom"]))
         if job["poses"]:
-            lines.append("  poses against the export   particles   turn deg median/90%/max"
-                         "   shift A median/90%/max   > 1 px")
+            lines.append(f"  poses against {job.get('poses_against', 'the export')}   "
+                         "particles   turn deg median/90%/max   shift A median/90%/max   > 1 px")
         for label, poses in job["poses"].items():
             over = poses["shifted_over_one_pixel"]
             turn, shift = _three(poses["turn_deg"], 2), _three(poses["shift_angstrom"], 1)
@@ -554,7 +627,7 @@ def render(status: dict[str, Any]) -> list[str]:
                          f"{'-' if over is None else over}")
         last = [poses for label, poses in job["poses"].items() if label != "iteration 0"]
         if last:
-            poses = last[-1]
+            poses = last[0]
             lines.append("    by tomogram: " + "; ".join(
                 f"{name} {one['particles']}: {one['turn_deg_median']:.2f} deg, "
                 f"{one['shift_angstrom_median']:.1f} A"
@@ -572,7 +645,7 @@ def render(status: dict[str, Any]) -> list[str]:
 
 
 VERDICT = {"better": "better", "same": "no clear change", "coarser": "no gain",
-           "unknown": "not to be told"}
+           "worse": "worse", "unknown": "not to be told"}
 
 
 def render_before_after(found: dict[str, Any], job: dict[str, Any],
@@ -583,7 +656,9 @@ def render_before_after(found: dict[str, Any], job: dict[str, Any],
     if found["state"] == "not made":
         if not job["finished"]:
             return []
-        return [f"  did RELION improve on the export? Not measured yet: a short job does it, "
+        what = (f"this round improve on {found['started_from']}" if found.get("started_from")
+                else "RELION improve on the export")
+        return [f"  did {what}? Not measured yet: a short job does it, "
                 f"scripts/export_relion.py --dry-run --submit {status['export']} --config "
                 "<a lane config of the project> --before-after"]
     if found["state"] != "measured":
@@ -593,7 +668,7 @@ def render_before_after(found: dict[str, Any], job: dict[str, Any],
     lines = [f"  before and after ({where}): RELION reconstructed the particles twice, the "
              f"same way; FSC {masked}",
              f"    {'':<36}{'0.5':<22}0.143"]
-    for poses, label in POSES.items():
+    for poses, label in found.get("labels", POSES).items():
         one = found["fsc"][poses]
         lines.append(f"    {label:<36}{crossing_text(one, '0.5', nyquist):<22}"
                      f"{crossing_text(one, '0.143', nyquist)}")

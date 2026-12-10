@@ -440,7 +440,10 @@ After your yes it exports, to
 - `relion_commands.sh`: an Extract, then a gold-standard Refine3D with local
   searches from the MRA's poses, without symmetry, both at the MRA's pixel
   (13.44 Å here). This first refinement checks the export rather than reaching
-  ~20 Å; finer pixels come after, by extracting again at a lower `--bin`;
+  ~20 Å. A finer pixel comes after: once Refine3D has finished, ask the assistant
+  to go on at bin 4, and it submits a round that extracts again at that binning
+  and refines from RELION's map. You can also ask for the export itself at bin 4
+  from the start;
 - `README.md`, which says why each value is what it is.
 
 **RELION in a job.** The assistant never runs RELION, `relion_commands.sh` or

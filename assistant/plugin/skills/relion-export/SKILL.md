@@ -1,6 +1,6 @@
 ---
 name: relion-export
-description: Export a class of an MRA run to a folder RELION 5 runs as it is, for high-resolution refinement, submit RELION's job on it, and measure whether RELION improved on it. Use when the person says a class of an MRA run looks right and wants it in RELION, asks to send particles or a class to RELION, asks to run RELION on an export, asks what RELION made of an export or whether it improved on the MRA, or asks how to go on from MRA to RELION.
+description: Export a class of an MRA run to a folder RELION 5 runs as it is, for high-resolution refinement, at the MRA's pixel or another binning, submit RELION's job on it, go on at a finer binning from a finished Refine3D, and measure whether RELION improved on it. Use when the person says a class of an MRA run looks right and wants it in RELION, asks to send particles or a class to RELION, asks for RELION at bin 4 or another binning, asks to run RELION on an export or to refine further at a smaller pixel, asks what RELION made of an export or whether it improved on the MRA, or asks how to go on from MRA to RELION.
 ---
 
 # A class of an MRA run, for RELION 5
@@ -41,6 +41,14 @@ Add only what the person asks for, to the dry run and the export alike:
 - `--agree <project>/mra/<OTHER>:<C2>`: only the particles also in that run's class;
 - `--iteration <n>`; `--stack-binning <b>`, when the default (tilt images binned to
   1 A per pixel or more) is not what they want;
+- `--binning <N>`, when they want RELION at another pixel than the MRA's from the
+  start ("RELION at bin 4"). N counts raw pixels of the tilt images, as a lane's
+  binning does: bin 4 of RyR1's 1.68 A is 6.72 A. Extract and Refine3D run there,
+  the box rescaled (52 voxels at bin 8 are 104 at bin 4, eight times the voxels per
+  particle) and the class average and mask resampled to it. The dry run says so in a
+  line; a binning that gives no even whole box is refused, naming those that do. The
+  binning is the person's choice: never refuse it for being finer than the MRA's;
+  after a Refine3D has finished, a finer pixel is section 6 instead;
 - `--dose-per-tilt <e/A^2>`, when a note says the mdoc gives no dose (below);
 - `--relion-check $(command -v relion_tomo_reconstruct_particle)`: RELION
   reconstructs the exported class and the script compares it with the exported
@@ -81,9 +89,9 @@ Tell the person:
 - that maps RELION makes from it are the mirror of the pipeline's MRA maps (RELION
   is given IMOD's standard orientation, the pipeline's tomograms are its mirror);
 - that rlnTomoHand is -1, not measured for their data;
-- the next step: `relion_commands.sh` in the folder, Extract at the MRA's pixel,
-  then a gold-standard Refine3D from the MRA poses. The folder's README.md says why.
-  Offer to submit it (section 4).
+- the next step: `relion_commands.sh` in the folder, Extract at the MRA's pixel (or
+  at `--binning`'s), then a gold-standard Refine3D from the MRA poses. The folder's
+  README.md says why. Offer to submit it (section 4).
 
 ## 4. RELION in a job
 
@@ -149,7 +157,7 @@ size that differs between the export and RELION. Its `!` lines are the checks: a
 resolution where the halves are still joined or at Nyquist measures nothing. Say
 that at the MRA's pixel the run checks the export; it does not measure what the
 particle can reach. Whether RELION improved on the export is section 5, never the
-poses' moves.
+poses' moves; going on at a finer pixel is section 6.
 
 ## 5. Did RELION improve on the export?
 
@@ -197,7 +205,53 @@ Its `!` lines are checks: a map at Refine3D's poses coarser than where RELION's
 halves are still joined (40 A) has no independent curve either, and a
 reconstruction that failed names its log.
 
-## 6. What it does not do
+For a round (section 6) the same job measures the round's last Refine3D against
+the poses it started from, the earlier Refine3D's, with the round's mask. Both ends
+are RELION's gold-standard poses there, so its verdict goes both ways: *better*,
+*no clear change*, or *worse*, which may be said as it stands.
+
+## 6. Another pixel after a Refine3D: the next round
+
+Once a Refine3D on the export has finished, RELION goes on from it at another
+binning, as RELION's own tutorials go from bin 8 to 4 to 2, in a job of its own:
+
+```bash
+python3 scripts/export_relion.py --dry-run --submit <project>/relion/<NAME>-class<C> \
+    --config <a lane config of the project> --binning <N>
+```
+
+The job extracts the last Refine3D's particles again at bin N, at the poses it
+ended with (`Extract/job<next>`), then refines them (`Refine3D/job<next+1>`):
+gold-standard, the same local searches and symmetry, from that Refine3D's map
+low-passed to the resolution it reached (`--ini-high` when the person wants
+another), with the export's mask; both maps resampled to the new box in
+`rounds/<Extract job>/`, with the job's script and `round.json`. It takes the place
+and resources of RELION's first job (section 4: a GPU stage, 3 tasks of 8 CPUs, a
+day; `--time` for more, as a finer pixel takes longer).
+
+Which of the two the person means, when they ask for bin 4: before any RELION on the
+class it is the export's `--binning` (section 2); after a finished Refine3D it is a
+round from RELION's poses. If a Refine3D has finished and they could mean either, say
+in a line what each does (a round goes on from RELION's poses; a new export to
+another `--out` starts again from the MRA's) and let them choose.
+
+Show the dry run as in section 4: the round's start (its binning, pixel, box), the
+new binning, pixel and box, the Extract and Refine3D jobs, the low-pass and where it
+comes from, the sbatch command and every problem. It refuses a Refine3D that has not
+finished, a job after it (a round has started already), a binning that gives no
+even whole box or that the export's tilt images cannot reach (they were written
+binned: a multiple of their binning only), a missing or mismatched
+`reference/mask.mrc`, a class of picks or particles (no mask; their refinement is
+the person's), and what section 4 refuses. Then ask in words, quoting the reason;
+after an explicit yes, the same command without `--dry-run` and with `--reason`. Do
+not wait for it: say when to ask again.
+
+`scripts/show_relion.py <export>` reads a round under its Refine3D job: "a round from
+Refine3D/job<n>", the poses held to that Refine3D's final ones (iteration 0 must be
+zero), and the last iteration also against the export's. Whether the round improved
+the map is the before-and-after job of section 5 on it.
+
+## 7. What it does not do
 
 - It does not look for gold beads: a class that holds beads takes them to RELION.
 - It writes over nothing: a folder already there is refused; another export goes
@@ -206,3 +260,6 @@ reconstruction that failed names its log.
   EMPIAR-10164 (docs/relion_export.md). On a new dataset the before-and-after job
   (section 5) runs `scripts/relion_particle_check.py` on one of its series;
   `scripts/relion_geometry_check.py` stays the person's to run.
+- An export at `--binning` and a round have not yet run on a cluster: their
+  resampling matches RELION's own `relion_image_handler`, and their commands were
+  checked with stand-ins for RELION only. Say so when the person runs the first.

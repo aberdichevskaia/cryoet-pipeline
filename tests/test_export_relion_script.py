@@ -97,7 +97,7 @@ def test_the_commands_load_relion_check_it_and_use_the_gpus(tmp_path) -> None:
 
     plan = SimpleNamespace(
         chosen=SimpleNamespace(box=48, pixel_angstrom=5.4, channel=1),
-        series=[SimpleNamespace(relion_bin=4)],
+        series=[SimpleNamespace(relion_bin=4)], relion_box=48, binning=4, relion_pixel=5.4,
     )
     text = _script().commands_text(plan, diameter=130.0, ini_high=40.0)
     script = tmp_path / "relion_commands.sh"
@@ -139,7 +139,7 @@ def _commands(tmp_path):
 
     plan = SimpleNamespace(
         chosen=SimpleNamespace(box=48, pixel_angstrom=5.4, channel=1),
-        series=[SimpleNamespace(relion_bin=4)],
+        series=[SimpleNamespace(relion_bin=4)], relion_box=48, binning=4, relion_pixel=5.4,
     )
     script = tmp_path / "export" / "relion_commands.sh"
     script.parent.mkdir()
@@ -263,6 +263,9 @@ def test_the_dry_run_names_the_halves_and_the_largest_group(tmp_path) -> None:
         seed=0,
         series=[],
         out=tmp_path / "out",
+        relion_box=52,
+        binning=8,
+        relion_pixel=13.44,
     )
     text = "\n".join(_script().describe(plan))
     assert (
@@ -580,7 +583,8 @@ def test_lanes_and_recipes_let_an_exports_relion_job_by(tmp_path) -> None:
     lane = lanes.Plan(config=tmp_path / "lane.toml", project=str(project),
                       series=("TS_01",), stages=())
     jobs = [{"id": "77", "name": "relion-run2-class1", "state": "RUNNING"}]
-    for recipe, expected in (("relion", []), ("repick", ["may be any of them"])):
+    for recipe, expected in (("relion", []), ("relion-before-after", []), ("relion-round", []),
+                             ("repick", ["may be any of them"])):
         if (project / "journal.jsonl").exists():
             (project / "journal.jsonl").unlink()
         lanes.write_journal(str(project), {
@@ -647,7 +651,8 @@ def test_the_plan_reads_box_binning_and_symmetry_from_relions_own_files(
     folder, _ = _export(tmp_path)
     _refined(folder, symmetry="C4")
     monkeypatch.setattr(script, "exported_tomograms",
-                        lambda folder, project: {"039": "039:t", "096": "096:tomogram:fine:bin8"})
+                        lambda folder, project: (
+                            {"039": "039:t", "096": "096:tomogram:fine:bin8"}, 48))
     plan, problems = script.before_after_plan(folder, "proj")
     assert problems == [] and plan.refine.name == "job002"
     assert (plan.box, plan.binning, plan.symmetry, plan.particles) == (48, 4, "C4", 8)
@@ -724,7 +729,7 @@ def test_the_jobs_script_reconstructs_both_and_show_relion_reads_it(tmp_path, mo
     folder, _ = _export(tmp_path)
     _refined(folder)
     monkeypatch.setattr(script, "exported_tomograms",
-                        lambda folder, project: {"039": "039:t", "096": "096:t"})
+                        lambda folder, project: ({"039": "039:t", "096": "096:t"}, 48))
     plan, _ = script.before_after_plan(folder, "proj")
     plan.out.mkdir(parents=True)
     job_script = plan.out / "before_after.sh"
@@ -776,7 +781,8 @@ def test_the_before_after_dry_run_takes_a_cpu_stage_and_writes_nothing(
     submitting, monkeypatch, capsys
 ):
     script = submitting.script
-    monkeypatch.setattr(script, "exported_tomograms", lambda folder, project: {"096": "096:t"})
+    monkeypatch.setattr(script, "exported_tomograms",
+                        lambda folder, project: ({"096": "096:t"}, 48))
     assert submitting.run("--before-after", "--dry-run") == 0
     assert "has no Refine3D job" in capsys.readouterr().err
     _refine3d(submitting)
@@ -859,3 +865,390 @@ def test_a_before_after_job_in_the_queue_holds_the_next(submitting, capsys):
 def test_before_after_goes_with_submit() -> None:
     with pytest.raises(SystemExit):
         _script().main(["--run", "r", "--class", "1", "--before-after"])
+
+
+# --binning: RELION's Extract and Refine3D at another pixel than the MRA's, the class
+# average and mask resampled to it.
+
+
+@pytest.mark.parametrize(
+    "binning, expected", [(8, 52), (4, 104), (2, 208), (16, 26), (13, 32)],
+)
+def test_the_export_box_follows_relions_binning(binning, expected):
+    assert _script().relion_box_at(52, 8, binning) == expected
+
+
+def test_a_binning_that_gives_no_even_whole_box_is_refused_with_those_that_do():
+    with pytest.raises(ValueError) as refused:
+        _script().relion_box_at(52, 8, 6)
+    said = str(refused.value)
+    assert "at bin 6 the box of 52 voxels at bin 8 would be 69.3333 voxels" in said
+    assert "bin 1, 2, 4, 8, 13, 16 would give one" in said
+
+
+def _blob(box, centre_zyx, sigma):
+    import numpy as np
+
+    z, y, x = np.mgrid[:box, :box, :box].astype(float)
+    distance = sum((axis - c) ** 2 for axis, c in zip((z, y, x), centre_zyx, strict=True))
+    return np.exp(-distance / (2 * sigma * sigma))
+
+
+def _class_plan(tmp_path, monkeypatch, *, raw_pixel=1.68, **options):
+    """make_plan on a class of 6 particles in one series of a bin-8 tomogram, with the
+    registry, the run and the series' sources stood in for."""
+
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from cryoet_pipeline.relion_export import ClassMember, RunClass
+
+    script = _script()
+    members = tuple(
+        ClassMember(tag=tag, series="TS_01", stack_id="TS_01:particles", cc=0.5,
+                    pick_xyz=(100.0 + 60 * tag, 200.0, 50.0), angles_deg=(0.0, 0.0, 0.0),
+                    shifts_px=(0.0, 0.0, 0.0))
+        for tag in range(6)
+    )
+    z, y, x = np.mgrid[:52, :52, :52].astype(float)
+    sphere = np.clip((20.0 - np.sqrt((z - 26) ** 2 + (y - 26) ** 2 + (x - 26) ** 2)) / 3 + 0.5,
+                     0, 1)
+    chosen = RunClass(
+        run=tmp_path / "run2", project=tmp_path, iteration=5, channel=1, box=52,
+        pixel_angstrom=13.44, members=members, decoys_left_out=0, not_agreed=0,
+        agreed_with=None, average=_blob(52, (31.0, 23.0, 33.0), 3.0), mask=sphere,
+        source="plan.json", record_fingerprints={},
+    )
+    sources = SimpleNamespace(
+        tomogram=SimpleNamespace(binning=8, parameters={}),
+        final_stack=SimpleNamespace(parameters={"raw_pixel_spacing_angstrom": raw_pixel}),
+        raw_stack=SimpleNamespace(shape=(41, 400, 400)),
+        alignment=SimpleNamespace(transforms=[None] * 41),
+    )
+    monkeypatch.setattr(script, "read_run_class", lambda *a, **k: chosen)
+    monkeypatch.setattr(script, "class_tomograms", lambda *a: {"TS_01": "TS_01:tomogram"})
+    monkeypatch.setattr(script.ArtifactRegistry, "load", lambda path: None)
+    monkeypatch.setattr(script, "series_sources", lambda *a: sources)
+    monkeypatch.setattr(script, "series_notes", lambda *a, **k: [])
+    args = argparse.Namespace(
+        particles=None, run=tmp_path / "run2", channel=1, iteration=None, agree=None,
+        project=None, min_distance=None, seed=0, stack_binning=None, binning=None,
+        dose_per_tilt=None, out=None, box=None, hand=-1, ini_high=40.0, relion_check=None,
+    )
+    for key, value in options.items():
+        setattr(args, key, value)
+    return script, script.make_plan(args), args
+
+
+def test_by_default_relion_works_at_the_mras_pixel_and_box(tmp_path, monkeypatch):
+    script, plan, _ = _class_plan(tmp_path, monkeypatch)
+    assert (plan.binning, plan.relion_box, plan.relion_pixel) == (8, 52, 13.44)
+    assert [(s.stack_binning, s.relion_bin) for s in plan.series] == [(1, 8)]
+    text = "\n".join(script.describe(plan))
+    assert "RELION extracts at" not in text and "RELION at --bin 8 for the MRA's pixel" in text
+
+
+def test_a_binning_moves_extract_and_refine3d_and_resamples_the_reference(
+    tmp_path, monkeypatch
+):
+    import numpy as np
+
+    script, plan, args = _class_plan(tmp_path, monkeypatch, binning=4)
+    assert (plan.binning, plan.relion_box) == (4, 104)
+    assert plan.relion_pixel == pytest.approx(6.72)
+    assert [(s.stack_binning, s.relion_bin) for s in plan.series] == [(1, 4)]
+    text = "\n".join(script.describe(plan))
+    assert ("RELION extracts at bin 4: 6.720 A, box 104; the class average and mask "
+            "resampled to it") in text
+    assert "RELION at --bin 4 for bin 4 (6.720 A)" in text
+    record = script.plan_record(plan, args)
+    assert (record["binning"], record["relion_box"]) == (4, 104)
+    commands = script.commands_text(plan, diameter=340.0, ini_high=40.0)
+    assert "--b 208 --crop 104 --bin 4 --stack2d" in commands
+    assert "mask resampled to them from the MRA's 13.440 A\n# and 52 voxels" in commands
+    # The class average in RELION's frame, mirrored in z about int(N/2) = 26, then at the
+    # new pixel: its blob at z 31 goes to 26 - 5, and every offset from the centre doubles.
+    reference, mask = script.reference_maps(plan)
+    assert reference.shape == mask.shape == (104, 104, 104)
+    expected = _blob(104, (52 - 2 * 5, 52 - 2 * 3, 52 + 2 * 7), 6.0)
+    assert np.abs(reference - expected).max() < 1e-4
+    assert mask.min() >= 0.0 and mask.max() <= 1.0 and mask[52, 52, 52] == 1.0
+    readme = script.readme_text(plan, {"series": [], "hand": -1, "dropped_angstrom_max": 0.0},
+                                340.0, 40.0)
+    assert "at bin 4 (6.720 A) and a box of 104" in readme and "--binning N" in readme
+
+
+def test_the_stack_binning_divides_relions(tmp_path, monkeypatch):
+    _, plan, _ = _class_plan(tmp_path, monkeypatch, binning=4, stack_binning=2)
+    assert [(s.stack_binning, s.relion_bin) for s in plan.series] == [(2, 2)]
+    with pytest.raises(ValueError, match="stack binning 8 does not divide --binning 4"):
+        _class_plan(tmp_path, monkeypatch, binning=4, stack_binning=8)
+    # Super-resolution sums are binned to the camera's pixel by default, under RELION's.
+    _, plan, _ = _class_plan(tmp_path, monkeypatch, binning=2, raw_pixel=0.84)
+    assert [(s.stack_binning, s.relion_bin) for s in plan.series] == [(2, 1)]
+    # The pixel is the MRA's scaled: 13.44 A at bin 8 is 3.36 A at bin 2.
+    assert (plan.relion_box, plan.relion_pixel) == (208, pytest.approx(3.36))
+    # The default divides RELION's binning, not the tomogram's: at 0.3 A the tomogram's
+    # would bin the images 4, which bin 2 cannot be made of.
+    _, plan, _ = _class_plan(tmp_path, monkeypatch, binning=2, raw_pixel=0.3)
+    assert [(s.stack_binning, s.relion_bin) for s in plan.series] == [(2, 1)]
+
+
+def test_a_binning_with_no_even_whole_box_is_not_exported(tmp_path, monkeypatch, capsys):
+    script, _, _ = _class_plan(tmp_path, monkeypatch)
+    assert script.main(["--dry-run", "--run", str(tmp_path / "run2"), "--class", "1",
+                        "--binning", "6"]) == 2
+    assert "cannot export: at bin 6 the box of 52 voxels" in capsys.readouterr().err
+
+
+# --submit --binning: the next round, from the export's last finished Refine3D.
+
+
+def _map(path, volume, pixel):
+    import mrcfile
+    import numpy as np
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with mrcfile.new(path, overwrite=True) as handle:
+        handle.set_data(np.asarray(volume, dtype=np.float32))
+        handle.voxel_size = pixel
+
+
+def _sphere(box, radius):
+    import numpy as np
+
+    z, y, x = np.mgrid[:box, :box, :box].astype(float)
+    distance = np.sqrt((z - box // 2) ** 2 + (y - box // 2) ** 2 + (x - box // 2) ** 2)
+    return np.clip((radius - distance) / 3 + 0.5, 0, 1)
+
+
+def _round_ready(folder, *, stack_binning=1, mask=(48, 13.44)):
+    """An export whose RELION has run once: Extract/job001, a finished Refine3D/job002
+    at bin 4 of its tilt images (13.44 A, box 48, C4) with its map, the export's mask,
+    and the stack binning its run record keeps."""
+
+    import json
+
+    record = json.loads((folder / "run.json").read_text())
+    record["content_params"]["stack_binning"] = {"039": stack_binning, "096": stack_binning}
+    (folder / "run.json").write_text(json.dumps(record))
+    job = _refined(folder, symmetry="C4")
+    (folder / "Extract" / "job001").mkdir(parents=True)
+    _map(job / "run_class001.mrc", _blob(48, (27.0, 24.0, 22.0), 3.0), 13.44)
+    if mask:
+        _map(folder / "reference" / "mask.mrc", _sphere(mask[0], mask[0] / 3), mask[1])
+    return job
+
+
+def test_a_round_goes_on_from_the_last_refine3d_at_the_new_binning(tmp_path):
+    import subprocess
+
+    script = _script()
+    folder, _ = _export(tmp_path)
+    _round_ready(folder)
+    plan, problems = script.round_plan(folder, 2, None)
+    assert problems == []
+    assert (plan.start, plan.extract, plan.refine) == (
+        "Refine3D/job002", "Extract/job003", "Refine3D/job004")
+    assert (plan.from_binning, plan.from_box, plan.binning, plan.relion_bin, plan.box) == (
+        4, 48, 2, 2, 96)
+    assert plan.pixel == pytest.approx(6.72) and plan.symmetry == "C4"
+    assert (plan.ini_high, plan.ini_high_from) == (38.8, "Refine3D/job002's final resolution")
+    assert plan.out == folder / "rounds" / "job003"
+    text = script.round_text(plan)
+    commands = plan.out / "commands.sh"
+    plan.out.mkdir(parents=True)
+    commands.write_text(text)
+    assert subprocess.run(["bash", "-n", str(commands)], capture_output=True).returncode == 0
+    log = _stubs(tmp_path / "bin")
+    env = {"PATH": f"{tmp_path / 'bin'}:/usr/bin:/bin", "HOME": str(tmp_path), "USE_GPU": "0"}
+    result = subprocess.run(["bash", str(commands)], capture_output=True, text=True, env=env,
+                            cwd=tmp_path)
+    assert result.returncode == 0, result.stderr
+    extract, refine = log.read_text().splitlines()
+    assert extract == (
+        "relion_tomo_subtomo --i Refine3D/job002/run_optimisation_set.star --o Extract/job003/ "
+        "--b 192 --crop 96 --bin 2 --stack2d --float16 --j 8")
+    assert refine.startswith(
+        "mpirun -n 3 relion_refine_mpi --ios Extract/job003/optimisation_set.star "
+        "--ref rounds/job003/reference.mrc --solvent_mask rounds/job003/mask.mrc "
+        "--firstiter_cc --ini_high 38.8 --o Refine3D/job004/run ")
+    assert " --sym C4 " in refine and (folder / "Extract" / "job003").is_dir()
+
+
+def test_a_rounds_maps_are_resampled_to_its_box(tmp_path):
+    import json
+
+    import mrcfile
+    import numpy as np
+
+    script = _script()
+    folder, _ = _export(tmp_path)
+    _round_ready(folder)
+    plan, _ = script.round_plan(folder, 2, 30.0)
+    assert (plan.ini_high, plan.ini_high_from) == (30.0, "given with --ini-high")
+    script.write_round(plan, "#!/usr/bin/env bash\n")
+    names = sorted(path.name for path in plan.out.iterdir())
+    assert names == ["commands.sh", "mask.mrc", "reference.mrc", "round.json"]
+    with mrcfile.open(plan.out / "reference.mrc") as handle:
+        reference, pixel = handle.data.astype(float), float(handle.voxel_size.x)
+    assert reference.shape == (96, 96, 96) and pixel == pytest.approx(6.72)
+    # RELION's map is in RELION's frame already: no mirror, every offset doubles.
+    expected = _blob(96, (48 + 2 * 3, 48, 48 - 2 * 2), 6.0)
+    assert np.abs(reference - expected).max() < 1e-4
+    mask = mrcfile.read(plan.out / "mask.mrc")
+    assert mask.shape == (96, 96, 96) and mask.min() >= 0 and mask.max() <= 1
+    saved = json.loads((plan.out / "round.json").read_text())
+    assert saved["from"] == "Refine3D/job002" and saved["refine"] == "Refine3D/job004"
+    assert saved["mask"] == "rounds/job003/mask.mrc" and saved["box"] == 96
+
+
+def _later_job(folder):
+    (folder / "Extract" / "job003").mkdir(parents=True)
+
+
+def _no_mask(folder):
+    (folder / "reference" / "mask.mrc").unlink()
+
+
+def _mask_of_another_pixel(folder):
+    _map(folder / "reference" / "mask.mrc", _sphere(48, 16), 10.0)
+
+
+@pytest.mark.parametrize(
+    "change, binning, said",
+    [
+        (lambda folder: None, 5, "would be 38.4 voxels"),
+        (_later_job, 2, "Extract/job003 came after Refine3D/job002: a round has started"),
+        (_no_mask, 2, "has no reference/mask.mrc"),
+        (_mask_of_another_pixel, 2, "is not 96 voxels at 6.720 A once resampled"),
+        (lambda folder: (folder / "Refine3D" / "job002" / "run_data.star").unlink(), 2,
+         "Refine3D/job002 has not finished"),
+        (lambda folder: (folder / "Refine3D" / "job002" / "run_class001.mrc").unlink(), 2,
+         "has no run_class001.mrc"),
+    ],
+)
+def test_a_round_is_refused_where_it_cannot_go_on(tmp_path, change, binning, said):
+    script = _script()
+    folder, _ = _export(tmp_path)
+    _round_ready(folder)
+    change(folder)
+    _, problems = script.round_plan(folder, binning, None)
+    assert any(said in problem for problem in problems), problems
+
+
+def test_a_round_needs_a_binning_the_written_tilt_images_reach(tmp_path):
+    script = _script()
+    folder, _ = _export(tmp_path)
+    _round_ready(folder, stack_binning=2)
+    # Refine3D ran at --bin 4 of images binned 2: bin 8 of the raw ones.
+    plan, problems = script.round_plan(folder, 4, None)
+    assert problems == [] and (plan.from_binning, plan.relion_bin, plan.box) == (8, 2, 96)
+    plan, problems = script.round_plan(folder, 3, None)
+    assert plan is None and "bin 3 is not a multiple of 2" in problems[0]
+
+
+def test_without_a_refine3d_there_is_no_round(tmp_path):
+    folder, _ = _export(tmp_path)
+    plan, problems = _script().round_plan(folder, 2, None)
+    assert plan is None and "has no Refine3D job" in problems[0]
+    assert "export again with --binning" in problems[0]
+
+
+def test_the_round_dry_run_shows_its_job_and_writes_nothing(submitting, capsys):
+    _round_ready(submitting.folder)
+    assert submitting.run("--dry-run", "--binning", "2") == 0
+    out = capsys.readouterr()
+    assert "would refuse" not in out.err
+    command = next(line for line in out.out.splitlines() if "sbatch --parsable" in line)
+    assert (
+        "--nodes=1 --ntasks=3 --cpus-per-task=8 --time=1-00:00:00 --partition=gpu "
+        "--gres=gpu:a40:1 --mem=64G --job-name=relion-round-run2-class1 "
+        f"--chdir={submitting.folder.resolve()} --export=ALL "
+        "--wrap 'bash rounds/job003/commands.sh'"
+    ) in command
+    assert ("next round from Refine3D/job002 (bin 4, 13.440 A, box 48; 8 particles): RELION "
+            "extracts them again at bin 2 (6.720 A, box 96, --bin 2) into Extract/job003"
+            ) in out.out
+    assert "low-passed to 38.8 A (Refine3D/job002's final resolution)" in out.out
+    assert not (submitting.folder / "rounds").exists()
+    [row] = submitting.journal()
+    assert row["recipe"] == "relion-round" and row["plan"]["round"]["box"] == 96
+
+
+def test_the_assistant_submits_the_round_it_showed(submitting, monkeypatch, capsys):
+    _round_ready(submitting.folder)
+    submitting.assistant = True
+    assert submitting.run("--dry-run", "--binning", "2") == 0
+    assert submitting.run("--binning", "2", "--reason", "Anna asked for bin 2") == 0
+    out = capsys.readouterr().out
+    assert "submitted: job 4101023" in out and "show_relion.py" in out
+    written = submitting.folder / "rounds" / "job003"
+    assert sorted(path.name for path in written.iterdir()) == [
+        "commands.sh", "mask.mrc", "reference.mrc", "round.json"]
+    assert submitting.sbatch[0][-1] == "bash rounds/job003/commands.sh"
+    assert [row["event"] for row in submitting.journal()] == ["dry-run", "submit", "submitted"]
+    # Another binning than the one shown is another plan.
+    assert submitting.run("--binning", "4", "--reason", "Anna asked") == 2
+
+
+def test_a_refused_sbatch_leaves_no_round_folder(submitting, monkeypatch, capsys):
+    script = submitting.script
+    _round_ready(submitting.folder)
+
+    def refuse(command):
+        raise script.submit_lanes.SubmitError("sbatch refused it: no", [])
+
+    monkeypatch.setattr(script, "relion_sbatch", refuse)
+    assert submitting.run("--binning", "2") == 2
+    assert not (submitting.folder / "rounds" / "job003").exists()
+
+
+def test_a_round_is_for_a_class_and_on_a_gpu(submitting, tmp_path, monkeypatch, capsys):
+    _round_ready(submitting.folder)
+    submitting.stages = [_stage(submitting.script, "cpu", CPU_STAGE)]
+    assert submitting.run("--dry-run", "--binning", "2") == 0
+    assert "no stage of" in capsys.readouterr().err
+    folder, _ = _export(tmp_path / "picks", kind="particles")
+    assert submitting.script.main(["--dry-run", "--submit", str(folder), "--config",
+                                   str(submitting.config), "--binning", "2"]) == 0
+    assert "a round goes on from a Refine3D of a class's export" in capsys.readouterr().err
+
+
+def test_a_round_in_the_queue_holds_the_next_relion_job(submitting, capsys):
+    _round_ready(submitting.folder)
+    submitting.queue = [{"id": "77", "name": "relion-round-run2-class1", "state": "RUNNING",
+                         "workdir": str(submitting.folder)}]
+    assert submitting.run("--dry-run", "--before-after") == 0
+    assert "job 77 (relion-round-run2-class1, running)" in capsys.readouterr().err
+
+
+def test_round_options_go_together() -> None:
+    script = _script()
+    with pytest.raises(SystemExit):
+        script.main(["--submit", "e", "--config", "c", "--before-after", "--binning", "2"])
+    with pytest.raises(SystemExit):
+        script.main(["--submit", "e", "--config", "c", "--ini-high", "30"])
+
+
+def test_before_after_of_a_round_starts_from_the_refine3d_it_went_on_from(
+    tmp_path, monkeypatch
+):
+    import json
+
+    script = _script()
+    folder, _ = _export(tmp_path)
+    _refined(folder)
+    rounds = folder / "Refine3D"
+    (rounds / "job002").rename(rounds / "job004")
+    (folder / "rounds" / "job003").mkdir(parents=True)
+    (folder / "rounds" / "job003" / "round.json").write_text(json.dumps(
+        {"from": "Refine3D/job002", "refine": "Refine3D/job004"}))
+    # The export's box at the tomograms' pixel, for its check: not RELION's 48 at bin 4.
+    monkeypatch.setattr(script, "exported_tomograms",
+                        lambda folder, project: ({"096": "096:t", "039": "039:t"}, 24))
+    plan, problems = script.before_after_plan(folder, "proj")
+    assert problems == [] and plan.started_from == "Refine3D/job002's"
+    text = script.before_after_text(plan)
+    assert "(its iteration 0: Refine3D/job002's)" in text and "--box 24" in text

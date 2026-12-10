@@ -55,8 +55,9 @@ and writes nothing; the person confirms the numbers. Then:
   tilt_series/<TS>.mrcs  the raw tilt images the tomogram used, unaligned, not phase-flipped
   particles.star         the class: positions, poses, rlnRandomSubset
   optimisation_set.star
-  reference/             the class average and the MRA mask, mirrored in z, at the MRA's pixel
-  relion_commands.sh     Extract at the MRA's pixel and box, Refine3D local from the poses, C1
+  reference/             the class average and the MRA mask, mirrored in z, at RELION's pixel
+  relion_commands.sh     Extract at the MRA's pixel and box (or --binning's), Refine3D local
+                         from the poses, C1
   selection.json         each particle's tag, RELION name and half; duplicates and what they duplicate
 ```
 
@@ -64,7 +65,9 @@ The folder is the RELION project: paths in it are relative, RELION runs from it.
 The step submits nothing. The tilt images are binned to 1 A per pixel or coarser by
 default (`--stack-binning`): super-resolution sums are written at the camera's pixel.
 RELION's first round extracts at the MRA's pixel and box, so the reference fits as it
-is (relion_refine refuses a reference of another size); finer pixels are later rounds.
+is (relion_refine refuses a reference of another size), or with `--binning` at
+another pixel, the reference and mask resampled to it; finer pixels after a
+Refine3D are later rounds (`--submit --binning`, below).
 `--relion-check` has RELION reconstruct the exported class and compares it with the
 exported reference. The export ends by printing the `sbatch` line that runs
 relion_commands.sh on one node with `--chdir` set to its folder (the README holds
@@ -200,6 +203,48 @@ reported, and whether the export's check passed. Its tests make half maps to a
 known signal-to-noise decay, whose crossing the measure finds within a shell (6, 10,
 14 and 18 shells of a 48 box), and run the job's script with stand-ins for RELION.
 Not yet run on max.
+
+### Another binning: at the export, or a round after Refine3D (9 December 2026)
+
+Asked on max for RELION at bin 4 on RyR1's class (MRA at bin 8, 13.44 A), the
+assistant answered, rightly by the code, that the export could not: RELION's
+`--bin` was the tomogram's binning over the stack's, so `--stack-binning` only moved
+where the binning happened, and the reference stayed at the MRA's pixel and box,
+which relion_refine requires of a reference. The "finer pixels are later rounds"
+above had no command. Anna asked for both ways in:
+
+- `scripts/export_relion.py ... --binning N` exports at bin N of the raw tilt images,
+  as a lane counts binning: Extract's `--bin` is N over the stack binning (which by
+  default now divides N), the box is the MRA's rescaled (52 at bin 8 is 104 at
+  bin 4; a binning that gives no even whole box is refused, naming those that do),
+  and `reference/` holds the class average resampled by its spectrum
+  (`relion_export.resample_map`) and the mask by linear interpolation
+  (`resample_mask`, which stays within 0 and 1, as relion_refine requires of a
+  solvent mask, where a spectrum's resampling rings past both). `--relion-check`
+  works at that pixel and box too.
+- `scripts/export_relion.py --submit <export> --config <lane> --binning N` goes on
+  from the export's last finished Refine3D: Extract again from its
+  `run_optimisation_set.star`, at the poses it ended with, at bin N, then a
+  gold-standard Refine3D with the same searches and symmetry, from its
+  `run_class001.mrc` low-passed to the resolution it reached (`--ini-high` to
+  choose), with the export's mask, both resampled to the new box. The script, the
+  two maps and `round.json` go to `rounds/<Extract job>/` once the gate has passed,
+  as the journal's `relion-round`, on the lane's GPU stage with RELION's first job's
+  tasks and time. It refuses a Refine3D that has not finished, a later job (a round
+  started already), a binning the export's tilt images cannot reach (they are
+  binned already: multiples of their binning only) and a mask that does not
+  resample to the new box.
+
+`resample_map` was held to RELION 5.0.1's `relion_image_handler --rescale_angpix
+--new_box` on a Mac: a map of six off-centre blobs at 52 voxels agrees to 3e-7 of
+its peak at 104 voxels and 8e-5 at 26, with the same centre of mass; the tests hold
+it, and the mask's resampling, to where a blob must go by RELION's box centre
+int(N/2). For a round, `scripts/show_relion.py` reads `round.json`: the round's
+Refine3D is held to the poses of the one it went on from (iteration 0 must be them;
+without the link it would read as the export misread), its last iteration to the
+export's too, and its before-and-after job measures it against where it started,
+with the round's mask; both ends being RELION's gold-standard poses, that verdict
+may say worse. Tested with stand-ins for RELION; neither way has run on a cluster.
 
 ### The assistant (10 November 2026)
 
