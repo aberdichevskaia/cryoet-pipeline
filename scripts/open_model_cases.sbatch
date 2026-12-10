@@ -93,7 +93,18 @@
 # "E11 E12"), RUNS (3), CONTEXT (131072, the window in tokens the client
 # compacts within, and Ollama's), TIMEOUT (seconds a turn of a run may take: 3600
 # with a server, run_cases.py's 1200 for Claude), LOAD_TIMEOUT (seconds an
-# Ollama model may take to load, 7200) and REQUESTS_PER_MINUTE.
+# Ollama model may take to load, 7200), REQUESTS_PER_MINUTE and EFFORT.
+#
+# EFFORT is the client's --effort (run_cases.py --effort), such as max. Claude
+# Code sends it to any model as output_config.effort, high when none is given
+# (measured with Claude Code 2.1.339, 10 December 2026); whether LiteLLM passes
+# it on to a service as reasoning_effort is not known. So with a service and
+# EFFORT the job first asks the service one question straight, at reasoning_effort
+# low and at EFFORT, waits a minute (those two requests pass no pacer), and asks
+# it again through the proxy as the client asks (scripts/effort_probe.py, check
+# 2b, in OUT/effort-check.txt). The job goes on whatever the numbers say: read
+# them before the batch's answers. A service that refuses the level stops it.
+# DeepSeek V4.1 Flash on Blablador takes low, high and max (DeepSeek's API).
 #
 # llama-server prints nothing while it reads a model's weights, and Ollama gives
 # up on a load that prints nothing for OLLAMA_LOAD_TIMEOUT, 5 minutes by default
@@ -111,6 +122,8 @@
 #    (which also shows the node reaches the service);
 # 2. it answers a request that offers a tool with a call of that tool, through
 #    the Anthropic API the client speaks (this request also loads an Ollama model);
+#    2b. with a service and EFFORT, the effort check described above, which stops
+#    the job only when the service refuses the level or does not answer;
 # 3. for Ollama, it sits wholly on the GPUs: one partly on the CPUs answers so
 #    slowly that the turn and time limits would grade the hardware;
 # 4. one run of E11 through the client ends with exit 0 and a tool call, under
@@ -137,6 +150,9 @@ CONTEXT=${CONTEXT:-131072}
 LOAD_TIMEOUT=${LOAD_TIMEOUT:-7200}
 [[ "$LOAD_TIMEOUT" =~ ^[0-9]+$ ]] \
     || { echo "LOAD_TIMEOUT is in seconds, not '$LOAD_TIMEOUT'" >&2; exit 1; }
+EFFORT=${EFFORT:-}
+[[ -z "$EFFORT" || "$EFFORT" =~ ^[a-z]+$ ]] \
+    || { echo "EFFORT is a level such as high or max, not '$EFFORT'" >&2; exit 1; }
 OUT=${OUT:-outputs/open-model-cases/$SLURM_JOB_ID}
 mkdir -p "$OUT"
 
@@ -232,6 +248,7 @@ server=
 server_log=
 backend=
 options=(--model "$MODEL")
+[[ -z "$EFFORT" ]] || options+=(--effort "$EFFORT")
 # A port of this job's own: another job may run a server on the same node.
 port=$((20000 + SLURM_JOB_ID % 20000))
 if [[ -n "${API_BASE:-}" ]]; then
@@ -293,6 +310,17 @@ EOF
     ((status == 0)) || { echo "check 1 failed; see above and $OUT/models.json" >&2; exit 1; }
     echo "check 1: $API_BASE lists ${API_MODEL#*/}"
 
+    # 2b, first half: the service at a low effort and at EFFORT (see the header).
+    if [[ -n "$EFFORT" ]]; then
+        status=0
+        python3 scripts/effort_probe.py direct "$API_BASE" "${API_MODEL#*/}" low "$EFFORT" \
+            > "$OUT/effort-direct.json" || status=$?
+        ((status == 0)) || { echo "check 2b: the service did not answer at reasoning_effort" \
+                                  "low and $EFFORT; see above" >&2; exit 1; }
+        # The service counts requests per 60 s, and these two passed no pacer.
+        sleep 60
+    fi
+
     # The proxy: LiteLLM imports the pacer from the config's folder.
     cp scripts/litellm_pacer.py "$OUT/"
     LITELLM_MASTER_KEY=sk-$(python3 -c 'import secrets; print(secrets.token_hex(16))')
@@ -330,9 +358,19 @@ EOF
         || { echo "LiteLLM did not answer within 5 minutes; see $server_log" >&2; exit 1; }
     backend="service $API_BASE, model $API_MODEL, LiteLLM $litellm_version at 127.0.0.1:$port,"
     backend+=" at most $REQUESTS_PER_MINUTE requests a minute, window $CONTEXT tokens"
+    [[ -z "$EFFORT" ]] || backend+=", client effort $EFFORT"
     echo "$backend"
 
     tool_check "127.0.0.1:$port" 900
+    # 2b, second half: the same question through the proxy, as the client asks.
+    if [[ -n "$EFFORT" ]]; then
+        status=0
+        python3 scripts/effort_probe.py proxy "127.0.0.1:$port" "$MODEL" "$EFFORT" \
+            "$OUT/effort-direct.json" > "$OUT/effort-check.txt" || status=$?
+        cat "$OUT/effort-check.txt"
+        ((status == 0)) || { echo "check 2b: no answer through the proxy; see" \
+                                  "$server_log" >&2; exit 1; }
+    fi
     options+=(--base-url "http://127.0.0.1:$port" --context-tokens "$CONTEXT"
               --timeout "${TIMEOUT:-3600}")
     check_run
