@@ -251,6 +251,15 @@ the service's own count of each prompt instead. The batch folder gets
 were held and the largest prompt, and `usage.jsonl` with every answer's counts. The script's header has the install, with a pinned LiteLLM
 release (1.82.7 and 1.82.8 on PyPI stole credentials), and the submit line.
 
+`EFFORT` (such as `max`) is the client's `--effort`. Claude Code sends it to any
+model as `output_config.effort`, `high` when none is given, but whether LiteLLM
+passes it on as the service's `reasoning_effort` is not known. So with a service
+the job first asks one question straight to the service at `low` and at `EFFORT`,
+then through the proxy as the client asks (`scripts/effort_probe.py`), and writes
+the seconds, the completion tokens and the reasoning's length of each answer to
+`effort-check.txt`. Read it before the batch's answers: a proxy line like the `low`
+one means the batch did not run at `EFFORT`.
+
 ## Checks a script can run
 
 Most boxes of a grading sheet can be checked without reading the run by hand:
