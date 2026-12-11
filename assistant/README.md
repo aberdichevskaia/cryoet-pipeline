@@ -241,8 +241,12 @@ or another client can read as well.
      (numpy, pathlib, the pipeline's own), `env`, writes and waits still ask.
      Replayed over the 403 calls that asked in the evaluation runs to
      9 December 2026, 330 now run without a question (249 before awk and
-     Python counted). Codex needs none of this: its read-only sandbox runs
-     readers without asking;
+     Python counted). `rg` counts too, but not with `--pre`, `--hostname-bin`
+     or `-z`, which run other programs, and no reader counts after a variable
+     that changes what it loads (`PATH=`, `LD_PRELOAD=`, `PYTHONPATH=`,
+     `RIPGREP_CONFIG_PATH=`, or set by `read` or `printf -v`). In Codex its
+     read-only sandbox runs readers without asking, and where the sandbox
+     cannot start the guard answers Codex's question the same way (below);
    - guard.py lets the dry runs of `submit_lanes.py`, `submit_recipe.py` and
      `export_relion.py` through in any such line (`... --dry-run 2>&1; echo
      "exit=$?"` asked before), and the run itself, with `--reason`, once you
@@ -322,6 +326,22 @@ what the guard must stop. No session with a real model has run yet.
     sandbox only with `--dry-run` right after the script.
     [codex/instructions.md](codex/instructions.md) tells the model so, and the
     tests check the rules against `settings.json`.
+  - In a Slurm job on max (an `slogin` session) the sandbox cannot start: the
+    job's `/tmp` lies under a root-only folder, and bubblewrap fails with
+    "Can't mkdir parents for /stmp/slurm/<job>/…/codex-daemon-<uid>" (Codex
+    0.167.2 on 9 December 2026, 0.177.1 on 11 December). Every command outside
+    the allow rules then fails, the model asks to run it outside the sandbox,
+    and you were asked about each read ("May I read …? The sandbox could not
+    start."). Codex takes no "allow" from a hook before a command, so
+    `hooks.json` also runs the guard when Codex is about to ask
+    (`PermissionRequest`): it answers allow for a command that only reads, by
+    the same rules as in Claude Code, deny for one it blocks, and nothing for
+    the rest, which still asks you. The assistant's skills in its Codex home
+    read like any file; its login there does not. Checked on the Mac on
+    11 December 2026 against a stand-in model that asked to run `rg --files`,
+    `sed -n` and `touch` outside the sandbox: in Codex 0.175.0 and 0.167.2 the
+    two reads ran without a question and the `touch` asked; with the
+    `hooks.json` of before, the same `rg` asked. Not yet seen on max.
 - **Nothing else acts.** Web search, apps (ChatGPT's connectors), browser and
   computer use, Codex's own skills and plugins are off. A ChatGPT sign-in
   installs the account's plugins (templates, Sites, Visualize, pets and others)
@@ -342,8 +362,12 @@ what the guard must stop. No session with a real model has run yet.
   it would not start (measured 10 December 2026). Seen on the Mac the same day,
   through the launcher against a stand-in model: in Codex 0.173 and 0.175 the
   turn's two commands became one "▸ Worked for <1s" line above the answer,
-  where 0.167.2 shows "Explored", each command and "+ Show details". Not yet
-  seen with a real model or on max.
+  where 0.167.2 shows "Explored", each command and "+ Show details". On
+  11 December, with Codex 0.177.1 on max and a real model, the turn did not
+  fold; on the Mac, 0.175.0 folds a turn with messages between its commands
+  and without the terminal's variables, as over ssh, but not in scrollback
+  mode (`--no-alt-screen`), whose screen looks like max's. Why max did not
+  fold is open.
 - **The journal.** Commands see `CRYOET_ASSISTANT` ("cryoet-assistant; codex
   0.167.2"), `CRYOET_ASSISTANT_MODEL` (`gpt-6.1-sol` unless `--model` says) and
   Codex's own `CODEX_THREAD_ID`. `submit_lanes.py` counts the last one as an
@@ -354,7 +378,8 @@ Not checked yet, and only a real session can show it: how the terminal UI asks
 for a patch or an escalation, signing in to the separate home with a workspace
 account, and whether the guard and the rules act in a restricted session. On max: whether
 Codex's sandbox (bubblewrap) runs on a login node, and whether the Slurm queries
-and dry runs run there through the allow rules.
+and dry runs run there through the allow rules. In an `slogin` job it does not
+run (above).
 
 ## Sessions so far
 

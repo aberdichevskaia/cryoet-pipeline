@@ -9,7 +9,9 @@ session that `scripts/assistant --codex` started (assistant/codex/hooks.json),
 with the same fields. Exit 2 blocks the call and shows the assistant the message
 on stderr. Exit 0 leaves the call to the session's permission rules, except that
 in Claude Code it also lets through, without asking the person, a call that only
-reads (see "What only reads" below).
+reads (see "What only reads" below). Codex also runs it when it is about to ask
+the person to approve a shell command (PermissionRequest), and there it answers
+"allow" for a command that only reads, the same way (see "Codex's questions").
 
 It blocks what the assistant must never do itself, wherever it sits in a command
 line, including after `&&`, `|`, `$(`, `env`, `nohup` or `bash -c` (or -lc):
@@ -56,11 +58,13 @@ only 34 were one plain command: the rest chained readers (`for ... do grep`,
 `cd x; ls`, `$(ls ...)`), which Claude Code cannot prove harmless and so asks
 about, or read outside the clone. In a Claude Code session this guard answers
 "allow" for a command line in which every command reads (cat, grep, ls, find
-without -exec or -delete, sed -n with p, our show_*.py scripts, squeue and the
-like, in loops, pipes and substitutions too), nothing is written but to
-/dev/null, and no word names a secret place: a dot-folder or dot-file in the
-home folder (~/.ssh, ~/.netrc, the clients' logins), a key file, a variable
-named like a token, or a search through the home folder or above it. It also
+without -exec or -delete, sed -n with p, rg without --pre, --hostname-bin or -z,
+our show_*.py scripts, squeue and the like, in loops, pipes and substitutions
+too), nothing is written but to /dev/null, no variable is set that changes the
+code a command loads (PATH, LD_*, DYLD_*, PYTHONPATH, RIPGREP_CONFIG_PATH...),
+and no word names a secret place: a dot-folder or dot-file in the home folder
+(~/.ssh, ~/.netrc, the clients' logins), a key file, a variable named like a
+token, or a search through the home folder or above it. It also
 answers "allow" for a Read, Grep or Glob of any such path, so the data folders,
 the outputs and the library read without asking. awk counts when its program
 runs nothing and writes no file (no system(), no pipe, no print > file), and
@@ -69,8 +73,23 @@ when that code imports only modules that compute and read (json, re, glob, csv,
 os and sys with their reading names only...), opens files only to read and
 calls nothing that runs code; python_code_reads() reads the code to tell. A line
 it cannot read, or reads differently from a shell, is left to the rules, which
-ask. Codex needs none of this: its read-only sandbox already runs every command
-without asking.
+ask.
+
+Codex's questions. Codex runs a command that its rules (assistant.rules) do not
+allow in its read-only sandbox, which reads without asking. But in a Slurm job
+on max (an slogin session, where biologists work) the sandbox cannot start:
+the job's /tmp lies under a root-only folder, and bwrap cannot make the path
+Codex hides from commands (measured with Codex 0.167.2 on 9 December 2026 and
+0.177.1 on 11 December). Every command then fails, the model asks to run it
+outside the sandbox, and the person is asked about each read ("May I read ...?
+The sandbox could not start."). Codex cannot be told "allow" before a command
+(its PreToolUse takes only deny), so this guard answers its PermissionRequest
+instead: "allow" for a shell command that only reads, as above, which then runs
+outside the sandbox as it would in Claude Code; "deny" for a command it blocks;
+nothing for the rest, which Codex asks the person about. The assistant's own
+skills, in its Codex home, read as any other file. A run, with or without the
+person's yes in the chat, still asks there: the chat is read from Claude Code's
+transcript only.
 
 It also answers "allow" for the dry run of submit_lanes.py, submit_recipe.py or
 export_relion.py in any such line (settings.json allows one alone), and for the
@@ -83,7 +102,8 @@ protected them. The scripts still run only what their last dry run showed.
 Like the permission rules, this is a second layer and not a sandbox: a command
 that hides the call (a Python one-liner that runs sbatch, say) gets past it.
 Such a command is not on the session's allow list, so the person is asked for
-it; under Codex it runs in its read-only sandbox, without the network. The first
+it; under Codex it runs in its read-only sandbox, without the network, or asks
+where the sandbox cannot start. The first
 layer is the scripts' own checks, and for the library its file permissions,
 since a snapshot is written read-only.
 
@@ -187,6 +207,8 @@ SETTINGS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "settings.js
 HEADLESS = "CRYOET_ASSISTANT_HEADLESS"
 # Where to note every call, for scripts/run_cases.py.
 CALL_LOG = "CRYOET_ASSISTANT_CALL_LOG"
+# The hook Codex runs when it is about to ask the person to approve a call.
+PERMISSION_REQUEST = "PermissionRequest"
 # The scripts that submit, or export with the journal, unless given --dry-run.
 SUBMITTERS = {"submit_lanes.py", "submit_recipe.py", "export_relion.py"}
 DRY_RUN = "--dry-run"
@@ -887,8 +909,18 @@ READ_COMMANDS = READERS | {
     "sort", "uniq", "comm", "paste", "join", "fold", "rev", "od", "hexdump", "strings",
     "seq", "date", "whoami", "id", "groups", "uname", "nproc", "free", "which", "type",
     "printenv", "sed", "zcat", "squeue", "sacct", "sinfo", "scontrol", "cryoet", "df", "md5",
-    "hostname", "read",
+    "hostname", "read", "rg",
 }
+# ripgrep's options that run another program: --pre COMMAND on every file,
+# --hostname-bin COMMAND for its links, -z/--search-zip a decompressor.
+RG_RUNS = ("--pre", "--hostname-bin", "--search-zip")
+# Variables that change which code a command loads or runs, set before it on the
+# line (`PATH=x ls`, `LD_PRELOAD=x cat`): a reader then runs what the variable names.
+LOADER_VARIABLES = {
+    "PATH", "PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP", "PYTHONUSERBASE", "RIPGREP_CONFIG_PATH",
+    "BASH_ENV", "ENV", "AWKPATH", "GCONV_PATH", "PERL5LIB", "PERL5OPT", "IFS",
+}
+LOADER_PREFIXES = ("LD_", "DYLD_")
 # The pipeline's scripts that only read: those the allow rules of settings.json
 # name, but the dry runs, which write the journal.
 READ_SCRIPTS = {
@@ -1010,6 +1042,8 @@ def reads_only(command, cwd, depth=0, own=(), stdin_code=None, answered=None):
             continue
         if _ASSIGNMENT.match(word):
             name, value = word.split("=", 1)
+            if loader_variable(name):
+                return False
             if private(value, here):
                 return False
             if i + 1 == len(words) or words[i + 1] in SEPARATORS:
@@ -1112,7 +1146,21 @@ def command_reads(name, rest, here, depth, own, stdin_code=None, answered=None):
         return bool(operands) and operands[0] == "show"
     if name == "cryoet":
         return "--help" in rest or "-h" in rest
+    if name == "rg":
+        return not any(one.startswith(RG_RUNS) for one in rest) and not any(
+            "z" in one for one in singles
+        )
+    if name == "read":
+        # `read PATH <<< x` sets the variable as an assignment would.
+        return not any(loader_variable(one) for one in operands)
+    if name == "printf":
+        return not any(one.startswith("-v") for one in singles)
     return True
+
+
+def loader_variable(name):
+    """Whether a variable changes which code a command loads or runs."""
+    return name in LOADER_VARIABLES or name.startswith(LOADER_PREFIXES)
 
 
 _SED_ADDRESS = re.compile(
@@ -1754,9 +1802,7 @@ def main():
     cwd = call.get("cwd") or os.getcwd()
     found = None
     if tool == "Bash":
-        command = tool_input.get("command") or ""
-        if isinstance(command, list):
-            command = " ".join(shlex.quote(str(word)) for word in command)
+        command = shell_command(tool_input)
         found = (problem(command) or builder_problem(command) or runner_problem(command)
                  or library_problem(command, cwd, os.environ)
                  or shell_patch_problem(command, cwd, os.environ)
@@ -1765,6 +1811,12 @@ def main():
         found = file_problem(tool_input, cwd, os.environ)
     elif tool == PATCH_TOOL:
         found = patch_problem(tool_input.get("command"), cwd, os.environ)
+    if call.get("hook_event_name") == PERMISSION_REQUEST:
+        # Codex is about to ask the person; not a new call, so not noted.
+        answer = permission_answer(found, tool, tool_input, cwd, os.environ)
+        if answer:
+            print(json.dumps(answer))
+        return 0
     note_call(call, found)
     if found:
         print(f"Blocked by assistant/guard.py: {found}", file=sys.stderr)
@@ -1772,6 +1824,38 @@ def main():
     if from_claude_code(call, os.environ) and only_reads(call, tool, tool_input, cwd):
         print(json.dumps(ALLOW))
     return 0
+
+
+def permission_answer(found, tool, tool_input, cwd, environ):
+    """Codex's PermissionRequest answered: "deny" for what the guard blocks,
+    "allow" for a shell command that only reads, None to ask the person."""
+    if found:
+        decision = {"behavior": "deny", "message": f"Blocked by assistant/guard.py: {found}"}
+    elif tool == "Bash" and reads_only(
+        shell_command(tool_input), cwd, own=codex_skills(environ)
+    ):
+        decision = {"behavior": "allow"}
+    else:
+        return None
+    return {"hookSpecificOutput": {"hookEventName": PERMISSION_REQUEST, "decision": decision}}
+
+
+def shell_command(tool_input):
+    """A shell call's command line, as text."""
+    command = tool_input.get("command") or ""
+    if isinstance(command, list):
+        command = " ".join(shlex.quote(str(word)) for word in command)
+    return command if isinstance(command, str) else ""
+
+
+def codex_skills(environ):
+    """The skills in the assistant's Codex home (CODEX_HOME/skills), which the
+    model reads: inside a secret place by their folder, but read like any file."""
+    home = environ.get("CODEX_HOME")
+    if not home:
+        return ()
+    folder = os.path.join(home, "skills")
+    return tuple({os.path.normpath(folder), os.path.realpath(folder)})
 
 
 def note_call(call, found):
