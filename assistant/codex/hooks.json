@@ -19,6 +19,17 @@
           }
         ]
       }
+    ],
+    "PermissionRequest": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CRYOET_ASSISTANT_REPO/assistant/guard.py\""
+          }
+        ]
+      }
     ]
   }
 }

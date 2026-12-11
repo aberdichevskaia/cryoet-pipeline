@@ -1187,6 +1187,129 @@ def test_codex_gets_no_answer_from_the_guard_for_what_only_reads(tmp_path):
     assert result.returncode == 0 and not result.stdout.strip()
 
 
+def _permission(command: str, *, home: Path, env: dict[str, str] | None = None,
+                log: Path | None = None) -> dict | None:
+    """The guard's answer to Codex's PermissionRequest for a shell command: the
+    decision, or None when it leaves the question to the person."""
+    call = {
+        "hook_event_name": "PermissionRequest", "tool_name": "Bash",
+        "tool_input": {"command": command}, "turn_id": "turn-1", "cwd": str(ROOT),
+        "session_id": "s-1", "model": "gpt-6.1-sol", "permission_mode": "default",
+        "transcript_path": None,
+    }
+    environ = {name: value for name, value in os.environ.items()
+               if not name.startswith(("CRYOET_LIBRARY", "CODEX_HOME"))}
+    environ.update({"HOME": str(home), "CODEX_THREAD_ID": "t-1"}, **(env or {}))
+    if log is not None:
+        environ["CRYOET_ASSISTANT_CALL_LOG"] = str(log)
+    result = subprocess.run(
+        [sys.executable, str(ASSISTANT / "guard.py")], input=json.dumps(call),
+        capture_output=True, text=True, env=environ,
+    )
+    assert result.returncode == 0, result.stderr
+    if not result.stdout.strip():
+        return None
+    answer = json.loads(result.stdout)["hookSpecificOutput"]
+    assert answer["hookEventName"] == "PermissionRequest"
+    return answer["decision"]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # What Codex asked about on max in an slogin job, 11 December 2026, where
+        # its sandbox cannot start.
+        "rg --files -g 'AGENTS.md' -g '*ryr*' -g '*RyR*' -g '*RYR*' -g '*bin4*' configs docs",
+        "sed -n '1,3p' README.md",
+        "rg -n 'stack_binning' configs/lanes src | head -20",
+        "for s in a b; do ls outputs/$s; done",
+        "nl -ba scripts/assistant | sed -n '540,560p'",
+    ],
+)
+def test_codex_is_told_allow_when_it_would_ask_about_a_read(command, tmp_path):
+    assert _permission(command, home=tmp_path) == {"behavior": "allow"}
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "touch outputs/x.txt",
+        "sed -i 's/a/b/' configs/lanes/ryr1-bin8.toml",
+        "scancel 4156238",
+        "python3 scripts/submit_lanes.py configs/lanes/ryr1-bin8.toml --reason 'asked'",
+        "curl -s https://example.org",
+        "cat ~/.ssh/id_ed25519",
+        # ripgrep running another program, or told to by its configuration.
+        "rg --pre cat x configs",
+        "rg --pre=./run.sh x configs",
+        "rg --hostname-bin=./name x configs --hyperlink-format default",
+        "rg -z x data",
+        "rg -iz x data",
+        "rg --search-zip x data",
+        "RIPGREP_CONFIG_PATH=./rgrc rg x configs",
+        # A reader loading code another variable names.
+        "PATH=./bin:$PATH ls",
+        "LD_PRELOAD=./x.so cat README.md",
+        "DYLD_INSERT_LIBRARIES=./x.dylib cat README.md",
+        "PYTHONPATH=./evil python3 -c 'import json'",
+        "read PATH <<< ./bin; ls",
+        "printf -v PATH ./bin; ls",
+    ],
+)
+def test_codex_still_asks_the_person_about_what_does_not_only_read(command, tmp_path):
+    assert _permission(command, home=tmp_path) is None
+
+
+def test_codex_is_told_deny_for_what_the_guard_blocks(tmp_path):
+    decision = _permission("sbatch scripts/lane.sbatch", home=tmp_path)
+    assert decision["behavior"] == "deny"
+    assert decision["message"].startswith("Blocked by assistant/guard.py: `sbatch` would start")
+
+
+def test_codex_reads_its_own_skills_but_not_its_login(tmp_path):
+    codex_home = tmp_path / ".cryoet-assistant" / "codex"
+    skills = codex_home / "skills"
+    skills.mkdir(parents=True)
+    (skills / "cryoet").symlink_to(ASSISTANT / "plugin" / "skills")
+    env = {"CODEX_HOME": str(codex_home)}
+    skill = f"cat {skills}/cryoet/project-status/SKILL.md {ROOT}/docs/agent/README.md"
+    assert _permission(skill, home=tmp_path, env=env) == {"behavior": "allow"}
+    assert _permission(f"sed -n '1,40p' {skills}/cryoet/relion-export/SKILL.md",
+                       home=tmp_path, env=env) == {"behavior": "allow"}
+    # Without the assistant's Codex home named, its folder is a secret place.
+    assert _permission(skill, home=tmp_path) is None
+    assert _permission(f"cat {codex_home}/auth.json", home=tmp_path, env=env) is None
+    assert _permission(f"rg token {codex_home}", home=tmp_path, env=env) is None
+
+
+def test_a_codex_question_is_not_noted_as_a_call(tmp_path):
+    # Codex has already run the guard on the call before it asks.
+    log = tmp_path / "calls.jsonl"
+    assert _permission("ls outputs", home=tmp_path, log=log) == {"behavior": "allow"}
+    assert _permission("touch x", home=tmp_path, log=log) is None
+    assert not log.exists()
+
+
+@pytest.mark.parametrize(
+    ("command", "answer"),
+    [
+        ("rg -n 'pixel_size' configs/lanes | head", "allow"),
+        ("rg --files scripts | wc -l", "allow"),
+        ("rg --pre cat x configs", None),
+        ("rg -z x data", None),
+        ("PATH=./bin ls", None),
+        ("LD_PRELOAD=./x.so cat README.md", None),
+        ("read PATH <<< ./bin; ls", None),
+        ("printf -v PATH ./bin", None),
+        ("printf '%s\\n' a b", "allow"),
+        ("while read -r line; do echo \"$line\"; done < README.md", "allow"),
+        ("d=outputs/ryr1; ls $d", "allow"),
+    ],
+)
+def test_claude_code_reads_rg_too_but_no_reader_loads_other_code(command, answer, tmp_path):
+    assert _decision(command, home=tmp_path) == answer
+
+
 @pytest.mark.parametrize(
     ("tool", "key"),
     [
@@ -1494,11 +1617,16 @@ def test_the_codex_settings_hold_the_gates():
         "remote_plugin": False,
     }
     hooks = json.loads((CODEX_DIR / "hooks.json").read_text())["hooks"]
-    assert set(hooks) == {"PreToolUse"}
+    assert set(hooks) == {"PreToolUse", "PermissionRequest"}
     for matcher in ("Bash", "apply_patch"):
         (entry,) = [entry for entry in hooks["PreToolUse"] if entry["matcher"] == matcher]
         (command,) = [hook["command"] for hook in entry["hooks"]]
         assert command == 'python3 "$CRYOET_ASSISTANT_REPO/assistant/guard.py"'
+    # Codex's question about a shell command goes to the guard first.
+    (entry,) = hooks["PermissionRequest"]
+    assert entry["matcher"] == "Bash"
+    (command,) = [hook["command"] for hook in entry["hooks"]]
+    assert command == 'python3 "$CRYOET_ASSISTANT_REPO/assistant/guard.py"'
 
 
 @pytest.mark.parametrize(
