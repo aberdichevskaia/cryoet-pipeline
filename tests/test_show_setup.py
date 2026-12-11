@@ -458,6 +458,28 @@ def test_an_environment_without_pytorch(site):
     assert "lacks torch" in text and "every cryoet command imports PyTorch" in text
 
 
+def test_an_environment_without_imagecodecs(site):
+    # Environments installed before 1 December 2026 lack it: the pipeline starts, but
+    # show_tilts.py cannot read compressed TIFF frames.
+    packages = {name: "1.0" for name, _ in show_setup.PACKAGES}
+    packages["imagecodecs"] = None
+    _python(site["env_bin"], {"env": _env_answer(packages=packages)})
+    problems = [text for _, text in _findings(_check(), True) if "lacks" in text]
+    assert len(problems) == 1
+    (text,) = problems
+    assert "lacks imagecodecs" in text and "show_tilts.py" in text
+    assert "needs to start" not in text and "pip install -e" in text
+
+
+def test_an_environment_without_the_pipeline_names_only_the_pipeline(site):
+    packages = {name: "1.0" for name, _ in show_setup.PACKAGES}
+    packages["cryoet-pipeline"] = packages["imagecodecs"] = None
+    _python(site["env_bin"], {"env": _env_answer(packages=packages)})
+    texts = [text for _, text in _findings(_check(), True)]
+    assert any("the pipeline is not installed" in text for text in texts)
+    assert not any("imagecodecs" in text for text in texts)
+
+
 def test_the_pipeline_from_another_clone(site):
     _python(site["env_bin"], {"env": _env_answer(
         pipeline="/elsewhere/cryoet-pipeline/src/cryoet_pipeline/__init__.py")})
