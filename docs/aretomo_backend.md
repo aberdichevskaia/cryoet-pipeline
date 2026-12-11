@@ -104,9 +104,17 @@ what another tilt axis angle would do. The turn is solved exactly, not searched
 squares is least on an eigenvector of a 2×2 matrix). The report gives the
 rotation of each alignment's transforms (mean over the views; for AreTomo it is
 minus the `.aln` ROT), the beads' choice and the residual left after the turn,
-overall and view by view. When an alignment's residual falls to about
-tiltalign's leave-out error after the turn, the tilt axis was what set it apart;
-when it stays, the difference lies elsewhere.
+overall. When an alignment's residual falls to about tiltalign's leave-out
+error after the turn, the tilt axis angle was what set it apart.
+
+The axis is then also moved across the aligned frame, every view by the same
+distance along x, with the turn, both solved exactly (the move by least squares
+for any turn, the turn from what is left once the move is taken out). A tilt
+axis that does not pass through the frame's centre is an error no bead's
+position takes up: after each bead's fit it leaves the most at the highest
+tilts, about half that at 0 deg and nothing near 24 deg (views to 42 deg). A
+move along y changes nothing. The report gives the turn, the move in nm and
+the residual left, overall and view by view.
 
 ```bash
 python scripts/bead_residual.py --project outputs/ryr1-tutorial --series 161
@@ -118,8 +126,10 @@ correlation 0.99 point by point); with the coarse shifts left out it gave 29 nm,
 and turning 161's axis by 0.3 deg raised it from 0.305 to 0.354 nm (10 December
 2026, on a Mac, from the series' files). The turn found the axis turned by +0.3,
 +1.0 and −2.0 deg there to the thousandth of a degree and gave back 0.305 nm each
-time; the bead alignment's own turn was 0.000 deg, its rotation −84.06 deg (11
-December 2026).
+time; the bead alignment's own turn was 0.000 deg, its rotation −84.06 deg. Every
+view moved by +40 or −60 px along x (0.591 and 0.819 nm), or turned 0.7 deg and
+moved 40 px (0.763 nm), was found to the thousandth and gave back 0.305 nm; the
+bead alignment's own move was −0.001 px (11 December 2026).
 
 On max, on 161 in `outputs/ryr1-tutorial` (11 December 2026; 29 views, 49
 beads, 1373 points), the bead alignment left 0.327 nm (tiltalign reported 0.329,
@@ -129,6 +139,16 @@ and 0.008 nm). View by view the three are close near ±20 deg (0.24 to 0.35 nm);
 AreTomo3 is furthest off at 0 deg (0.97 nm) and at the ends (1.69 nm at −42 deg,
 1.51 at +42), AreTomo2 at the same views by less (0.62, 0.91, 1.00). One series
 and one run of each.
+
+The tilt axis angle is not what sets them apart: the best turn was +0.01 deg for
+the bead alignment, −0.22 for AreTomo3 and −0.04 for AreTomo2, the beads' choice
+of rotation −84.04, −84.02 and −84.11 deg, and AreTomo3's rms fell only from
+0.950 to 0.936 nm (its mean rose from 0.776 to 0.781: the turn makes the squares
+least, not the mean), the views as before. What each AreTomo leaves above the
+bead alignment, view by view (taken in quadrature), follows the shape of an axis
+off the centre: correlation 0.97 for AreTomo3 at about 8.7 nm, 0.85 for AreTomo2
+at about 4.5 nm, read from the printed means; the move has not yet been measured
+on max.
 
 ## Lane config
 
