@@ -120,3 +120,32 @@ def test_each_answer_s_prompt_size_is_logged(tmp_path, monkeypatch):
     rows = [json.loads(line) for line in log.read_text().splitlines()]
     assert [(row["prompt_tokens"], row["completion_tokens"]) for row in rows] == [(41234, 310)] * 2
     assert rows[0]["model"] == "hosted_vllm/alias-glm-5.3-flash"
+
+
+def test_each_answer_s_line_names_the_effort_its_request_sent(tmp_path, monkeypatch):
+    """The reasoning_effort of the body LiteLLM sent the service, matched to the answer
+    by call ID, so two calls in flight do not swap levels; None when the body had none
+    or LiteLLM gave the logger no body."""
+    hook = pacer.Pacer(9)
+    log = tmp_path / "usage.jsonl"
+    monkeypatch.setenv("USAGE_LOG", str(log))
+    payload = {"model": "hosted_vllm/deepseek-v4.1-flash-at-hzdr", "prompt_tokens": 10,
+               "completion_tokens": 7}
+
+    def sent(call, body):
+        hook.log_pre_api_call("m", [], {"litellm_call_id": call,
+                                        "additional_args": {"complete_input_dict": body}})
+
+    def answered(call):
+        asyncio.run(hook.async_log_success_event(
+            {"litellm_call_id": call, "standard_logging_object": payload}, None, 0, 1))
+
+    sent("a", {"model": "m", "reasoning_effort": "high"})
+    sent("b", {"model": "m", "reasoning_effort": "max"})
+    sent("c", {"model": "m"})
+    hook.log_pre_api_call("m", [], {"litellm_call_id": "d"})
+    for call in ("b", "a", "c", "d"):
+        answered(call)
+    rows = [json.loads(line) for line in log.read_text().splitlines()]
+    assert [row["reasoning_effort"] for row in rows] == ["max", "high", None, None]
+    assert hook.sent_effort == {}

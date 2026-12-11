@@ -67,6 +67,20 @@ class Pacer(CustomLogger):  # type: ignore[misc,valid-type]
         self.margin = margin
         self.lock = asyncio.Lock()
         self.held = 0
+        # The reasoning_effort each call sent the service, by LiteLLM's call ID.
+        self.sent_effort: dict[str, object] = {}
+
+    def log_pre_api_call(self, model, messages, kwargs):
+        """The reasoning_effort in the body LiteLLM sends the service, kept for the
+        answer's line in USAGE_LOG. It need not be the level the client asked for:
+        LiteLLM 1.106.5 lowers max to high for a model whose model_info does not
+        declare it (normalize_reasoning_effort_value in
+        llms/anthropic/pass_through/utils.py; measured against a stand-in service on
+        11 December 2026). LiteLLM hands its loggers the body as complete_input_dict."""
+        body = (kwargs.get("additional_args") or {}).get("complete_input_dict")
+        call = kwargs.get("litellm_call_id")
+        if call is not None and isinstance(body, dict):
+            self.sent_effort[call] = body.get("reasoning_effort")
 
     async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
         # One at a time, so that two requests never take the same free place.
@@ -93,7 +107,8 @@ class Pacer(CustomLogger):  # type: ignore[misc,valid-type]
             return
         row = {"time": time.time(), "model": payload.get("model"),
                "prompt_tokens": payload.get("prompt_tokens"),
-               "completion_tokens": payload.get("completion_tokens")}
+               "completion_tokens": payload.get("completion_tokens"),
+               "reasoning_effort": self.sent_effort.pop(kwargs.get("litellm_call_id"), None)}
         with open(path, "a") as log:
             log.write(json.dumps(row) + "\n")
 
