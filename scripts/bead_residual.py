@@ -33,7 +33,10 @@ another tilt axis angle would do. When an alignment's residual falls to about
 tiltalign's leave-out error after it, the tilt axis was what set it apart; when
 it stays, the difference lies elsewhere, view by view. The turn is one number
 fitted to every point, so it lowers any residual a little; the bead alignment's
-own turn shows how little.
+own turn shows how little. The axis is then also moved across the aligned
+frame, every view by the same distance along x: a tilt axis that does not pass
+through the centre leaves the most at the highest tilts, about half that at 0
+deg, and nothing near 24 deg (for views to 42 deg), after each bead's fit.
 
 Only views every compared alignment has are counted, and only beads seen on at
 least --min-views of them. Nothing is written; reading the bead model needs
@@ -194,22 +197,64 @@ def best_turn(
     right and y up, and the residual it leaves.
     """
 
+    turn, _, residuals = best_axis(
+        bead, z_values, raw_xy, geometry, raw_size, views=views, min_views=min_views,
+        move=False,
+    )
+    return turn, residuals
+
+
+def best_axis(
+    bead: np.ndarray,
+    z_values: np.ndarray,
+    raw_xy: np.ndarray,
+    geometry: Geometry,
+    raw_size: tuple[int, int],
+    *,
+    views: set[int] | None = None,
+    min_views: int = 3,
+    move: bool = True,
+) -> tuple[float, float, Residuals]:
+    """The tilt axis turned and moved across, the same on every view, as the beads fit best.
+
+    Moving every view by c along x is moving the tilt axis across the aligned
+    frame: a bead is then seen at X cos t + Z sin t + c, which no rigid bead
+    gives, so it is an error, unlike a move along y, which every bead's Y takes
+    up. The residual of a move is c w, w the residual of moving every point by
+    one pixel, so with the turn (see best_turn) it is cos(d) u + sin(d) v + c w;
+    c is solved by least squares for any turn, and what is left of u and v once
+    w is taken out of them gives the turn as before. Both exact. The turn in
+    degrees, the move in raw pixels along x (what is added to every view), and
+    the residual left.
+    """
+
     bead, z_values, aligned, angles = _aligned_points(
         bead, z_values, raw_xy, geometry, raw_size, views
     )
     u = _residual_vectors(bead, z_values, aligned, angles, min_views)
     quarter = aligned @ np.array([[0.0, -1.0], [1.0, 0.0]]).T  # (x, y) -> (-y, x)
     v = _residual_vectors(bead, z_values, quarter, angles, min_views)
-    uu = float(np.sum(u.vectors * u.vectors))
-    uv = float(np.sum(u.vectors * v.vectors))
-    vv = float(np.sum(v.vectors * v.vectors))
+    across = np.column_stack([np.ones(len(aligned)), np.zeros(len(aligned))])
+    w = _residual_vectors(bead, z_values, across, angles, min_views).vectors
+    ww = float(np.sum(w * w))
+    if not move or ww == 0.0:
+        w, ww = np.zeros_like(w), 1.0
+
+    def without_move(vectors: np.ndarray) -> np.ndarray:
+        return vectors - float(np.sum(vectors * w)) / ww * w
+
+    pu, pv = without_move(u.vectors), without_move(v.vectors)
+    uu, uv, vv = float(np.sum(pu * pu)), float(np.sum(pu * pv)), float(np.sum(pv * pv))
     _, eigenvectors = np.linalg.eigh(np.array([[uu, uv], [uv, vv]]))
     cos_d, sin_d = eigenvectors[:, 0]
     if cos_d < 0:
         cos_d, sin_d = -cos_d, -sin_d
+    turned = cos_d * u.vectors + sin_d * v.vectors
+    shift = -float(np.sum(turned * w)) / ww
     return (
         math.degrees(math.atan2(sin_d, cos_d)),
-        Residuals(u.bead, u.z, cos_d * u.vectors + sin_d * v.vectors),
+        shift,
+        Residuals(u.bead, u.z, turned + shift * w),
     )
 
 
@@ -476,6 +521,10 @@ def run(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             views=common, min_views=args.min_views,
         )
         rotation = transform_rotation_deg(geometry, common)
+        axis_turn, axis_move, moved = best_axis(
+            track.bead, z_values, raw_xy, geometry, frame.raw_size,
+            views=common, min_views=args.min_views,
+        )
         rows.append({
             "alignment": label_of(artifact, series),
             "program": program_of(artifact, alignment),
@@ -487,6 +536,11 @@ def run(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 "rotation_deg": rotation,
                 "rotation_after_deg": _wrapped(rotation + turn),
                 **summary(after, pixel_nm),
+            },
+            "axis": {
+                "turn_deg": axis_turn,
+                "move_nm": axis_move * pixel_nm,
+                **summary(moved, pixel_nm),
             },
         })
 
@@ -578,11 +632,20 @@ def print_report(report: dict[str, Any]) -> None:
               f"{t['rotation_after_deg']:13.2f}  {t['degrees']:+6.2f}  "
               f"{t['mean_nm']:6.3f} {t['rms_nm']:6.3f}")
     print()
+    print("  And with the axis also moved across the aligned frame, every view by the same")
+    print("  distance along x, as the beads fit best (the move is what is added to the views):")
+    print(f"  {'alignment':<{width}}     turn  move (nm)    mean    rms  (deg, nm)")
+    for r in rows:
+        a = r["axis"]
+        print(f"  {r['alignment']:<{width}}  {a['turn_deg']:+7.2f}  {a['move_nm']:+9.2f}  "
+              f"{a['mean_nm']:6.3f} {a['rms_nm']:6.3f}")
+    print()
     _print_per_view(report, rows, "Mean residual per view (nm):",
                     lambda r: r["per_view_mean_nm"])
     print()
-    _print_per_view(report, rows, "Mean residual per view after each alignment's turn (nm):",
-                    lambda r: r["turn"]["per_view_mean_nm"])
+    _print_per_view(report, rows,
+                    "Mean residual per view after each alignment's axis is turned and moved (nm):",
+                    lambda r: r["axis"]["per_view_mean_nm"])
 
 
 def _print_per_view(report: dict[str, Any], rows: list[dict[str, Any]], title: str,

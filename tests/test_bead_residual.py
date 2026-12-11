@@ -224,6 +224,71 @@ def test_the_rotation_of_the_transforms_is_read_in_degrees() -> None:
     assert bead_residual._wrapped(-179.0 - 3.0) == pytest.approx(178.0)
 
 
+def _moved(geometry: bead_residual.Geometry, x: float, y: float = 0.0) -> bead_residual.Geometry:
+    """Every view moved by the same (x, y) in the aligned frame."""
+
+    return bead_residual.Geometry(
+        {z: (m, s + np.array([x, y]), a) for z, (m, s, a) in geometry.transforms.items()}
+    )
+
+
+def _best_axis(track, frame, geometry, **kwargs):
+    z, raw = bead_residual.raw_positions(track, frame)
+    return bead_residual.best_axis(track.bead, z, raw, geometry, RAW, **kwargs)
+
+
+def test_a_tilt_axis_off_the_centre_is_found_and_moved_back() -> None:
+    rng = np.random.default_rng(11)
+    geometry = _true_geometry(rng)
+    track, frame = _series(rng, geometry)
+    off = _moved(geometry, 40.0)
+    per_view = _mean_nm(track, frame, off)["per_view_mean_nm"]
+    # nothing near 24 deg, the most at the ends, about half that at 0 deg
+    at = {round(a): per_view[z] for z, a in zip(Z_VALUES, ANGLES, strict=True)}
+    assert at[24] < 0.3 * at[0] and at[-24] < 0.3 * at[0]
+    assert 1.6 * at[0] < at[42] < 2.8 * at[0]
+    turn, move, after = _best_axis(track, frame, off)
+    assert turn == pytest.approx(0.0, abs=1e-6)
+    assert move == pytest.approx(-40.0, abs=1e-6)
+    assert bead_residual.summary(after, PIXEL_NM)["max_nm"] < 1e-6
+    # the turn alone cannot take it back
+    _, turned_only = _best_turn(track, frame, off)
+    assert bead_residual.summary(turned_only, PIXEL_NM)["mean_nm"] > 0.5 * _mean_nm(
+        track, frame, off)["mean_nm"]
+
+
+def test_a_move_along_the_axis_changes_nothing() -> None:
+    rng = np.random.default_rng(12)
+    geometry = _true_geometry(rng)
+    track, frame = _series(rng, geometry)
+    along = _moved(geometry, 0.0, 40.0)
+    assert _mean_nm(track, frame, along)["max_nm"] < 1e-6
+    _, move, _ = _best_axis(track, frame, along)
+    assert move == pytest.approx(0.0, abs=1e-6)
+
+
+def test_a_turned_and_moved_axis_is_found_together() -> None:
+    rng = np.random.default_rng(13)
+    geometry = _true_geometry(rng)
+    track, frame = _series(rng, geometry)
+    off = _moved(_turned(geometry, 0.7), 40.0)
+    turn, move, after = _best_axis(track, frame, off)
+    assert turn == pytest.approx(-0.7, abs=1e-6)
+    # turning back by 0.7 deg turns the 40 px move too; its part along y is taken up
+    assert move == pytest.approx(-40.0 * math.cos(math.radians(0.7)), abs=1e-6)
+    assert bead_residual.summary(after, PIXEL_NM)["max_nm"] < 1e-6
+
+
+def test_the_alignment_that_made_the_views_needs_no_move() -> None:
+    rng = np.random.default_rng(14)
+    geometry = _true_geometry(rng)
+    track, frame = _series(rng, geometry, beads=60, noise_px=0.3)
+    turn, move, after = _best_axis(track, frame, geometry)
+    assert abs(turn) < 0.02 and abs(move) < 0.5
+    before = _mean_nm(track, frame, geometry)["mean_nm"]
+    assert bead_residual.summary(after, PIXEL_NM)["mean_nm"] == pytest.approx(before, rel=0.01)
+
+
 def test_only_views_and_beads_named_are_counted() -> None:
     rng = np.random.default_rng(6)
     geometry = _true_geometry(rng)
@@ -253,13 +318,15 @@ def _alignment(geometry: bead_residual.Geometry, backend: str, stack_id: str) ->
 
 
 def _project(tmp_path: Path, monkeypatch, *, reported_nm: float | None,
-             model_backend: str = "imod-beadtrack", other_stack: bool = False):
+             model_backend: str = "imod-beadtrack", other_stack: bool = False,
+             move_px: float = 0.0):
     rng = np.random.default_rng(7)
     beads_geometry = _true_geometry(rng)
     track, frame = _series(rng, beads_geometry, noise_px=0.3)
     r = _rotation(0.5)
     turned = bead_residual.Geometry(
-        {z: (r @ m, r @ s, a) for z, (m, s, a) in beads_geometry.transforms.items()}
+        {z: (r @ m, r @ s + np.array([move_px, 0.0]), a)
+         for z, (m, s, a) in beads_geometry.transforms.items()}
     )
     project = tmp_path / "project"
     fine = project / "alignments" / "S" / "fine"
@@ -368,7 +435,14 @@ def test_the_printed_report_shows_the_turn(tmp_path, monkeypatch, capsys) -> Non
     rotation, choice, turn, *_ = table["fine:aretomo3"]
     assert float(turn) == pytest.approx(-0.5, abs=0.05)
     assert float(choice) == pytest.approx(float(rotation) + float(turn), abs=0.011)
-    assert "after each alignment's turn" in out
+    assert "after each alignment's axis is turned and moved" in out
+
+    def column(title: str) -> float:
+        start = next(i for i, row in enumerate(lines) if title in row) + 2
+        return sum(float(row.split()[3]) for row in lines[start:start + len(Z_VALUES)])
+
+    # fine:aretomo3 is the fourth column; turned back, it comes down to the beads' floor
+    assert column("after each alignment's axis") < 0.8 * column("Mean residual per view (nm)")
 
 
 def test_a_check_more_than_ten_percent_off_fails(tmp_path, monkeypatch, capsys) -> None:
@@ -406,3 +480,16 @@ def test_an_alignment_of_another_tilt_stack_is_refused(tmp_path, monkeypatch, ca
     status = bead_residual.main(["--project", str(project), "--series", "S"])
     assert status == 2
     assert "another tilt stack" in capsys.readouterr().err
+
+
+def test_an_axis_off_the_centre_is_found_on_a_project(tmp_path, monkeypatch, capsys) -> None:
+    project, *_ = _project(tmp_path, monkeypatch, reported_nm=1.0, move_px=30.0)
+    _, report = _run(project, capsys)
+    rows = {row["alignment"]: row for row in report["alignments"]}
+    fine, aretomo3 = rows["fine"], rows["fine:aretomo3"]
+    assert abs(fine["axis"]["turn_deg"]) < 0.05 and abs(fine["axis"]["move_nm"]) < 0.1
+    assert aretomo3["axis"]["turn_deg"] == pytest.approx(-0.5, abs=0.05)
+    assert aretomo3["axis"]["move_nm"] == pytest.approx(-30.0 * PIXEL_NM, abs=0.1)
+    assert aretomo3["axis"]["mean_nm"] == pytest.approx(fine["mean_nm"], rel=0.05)
+    # the turn alone leaves the move
+    assert aretomo3["turn"]["mean_nm"] > 1.5 * fine["mean_nm"]
