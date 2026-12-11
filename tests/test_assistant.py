@@ -2035,9 +2035,15 @@ def _patch_cell(n: int, patch: str) -> list[dict]:
 
 
 @needs_codex
-def test_codex_runs_the_guard_before_its_commands_and_patches(codex, tmp_path):
+def test_codex_runs_the_guard_before_its_commands_and_patches(codex, tmp_path, monkeypatch):
     # The home and the options are the launcher's own, from a start with the
     # stand-in codex; the real Codex then runs headless, against a stand-in model.
+    # The stand-in gives the real one's version, so the options are those the
+    # launcher gives that Codex: 0.167.2 does not start on the [tui] keys of 0.169.
+    real_version = subprocess.run(
+        [REAL_CODEX, "--version"], capture_output=True, text=True, check=True
+    ).stdout.split()[-1]
+    monkeypatch.setenv("CODEX_STUB_VERSION", real_version)
     assert _launch("--codex", cwd=ROOT).returncode == 0
     fields, args = _noted(codex["calls"])
     options = [arg for arg in args if arg not in ("--no-daemon", "-a", "on-request")]
@@ -2106,5 +2112,7 @@ def test_codex_runs_the_guard_before_its_commands_and_patches(codex, tmp_path):
     assert "CRYOET_ASSISTANT_MODEL=gpt-6.1-sol" in variables
     assert "CODEX_THREAD_ID=" in variables
     # A lane config is the person's to approve: the guard lets the patch through,
-    # and Codex asks, which a headless run cannot (and refuses).
-    assert "Blocked by assistant/guard.py" not in lane and "rejected" in lane
+    # and Codex asks, which a headless run cannot (and refuses): "rejected" in
+    # Codex 0.167.2, "approval request failed" in 0.175.0.
+    assert "Blocked by assistant/guard.py" not in lane
+    assert "rejected" in lane or "approval request failed" in lane

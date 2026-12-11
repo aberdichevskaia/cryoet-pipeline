@@ -338,8 +338,12 @@ what the guard must stop. No session with a real model has run yet.
   turn runs its commands show, and a question before a command shows the whole
   command, since that is what you approve. An older Codex shows every command,
   as before. The keys are not in `config.toml`: Codex 0.167.2 does not know
-  `collapse_turn_details`, so with `--strict-config` it would not start
-  (measured 10 December 2026). Not yet seen in a live session.
+  `collapse_turn_details`, in config.toml or as `-c`, so with `--strict-config`
+  it would not start (measured 10 December 2026). Seen on the Mac the same day,
+  through the launcher against a stand-in model: in Codex 0.173 and 0.175 the
+  turn's two commands became one "▸ Worked for <1s" line above the answer,
+  where 0.167.2 shows "Explored", each command and "+ Show details". Not yet
+  seen with a real model or on max.
 - **The journal.** Commands see `CRYOET_ASSISTANT` ("cryoet-assistant; codex
   0.167.2"), `CRYOET_ASSISTANT_MODEL` (`gpt-6.1-sol` unless `--model` says) and
   Codex's own `CODEX_THREAD_ID`. `submit_lanes.py` counts the last one as an
