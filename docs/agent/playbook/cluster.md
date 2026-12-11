@@ -321,9 +321,20 @@ step.
 **What not to do:** rerun a lane stage unchanged with the same time. A step
 starts again from its beginning.
 
-**Source:** general for lane jobs. A Dynamo MRA project is the exception: it
-goes on from where it stopped, so its job is submitted again unchanged
+**An MRA is the exception.** A lane's `mra` stage, like
+`scripts/mra_port_run.sbatch` run by hand, carries its run on from the last
+finished iteration: only the iteration the limit stopped is computed again, from
+its start, under the same name. Submit the lane again from that stage, unchanged
+(`--from-stage mra`, after a dry run, which says the run is carried on). It needs
+no `--overwrite`, which the MRA job does not read. Whether its time is enough:
+`python3 scripts/show_mra.py <lane config>` gives the iterations left and about
+how long they take at the run's own pace; give the stage more time only when
+that is more than its `time`. A Dynamo MRA project also goes on from where it
+stopped, so its job is submitted again unchanged
 ([dynamo_classification.md](../../dynamo_classification.md)).
+
+**Source:** general for lane jobs. The MRA: `run_plan` computes only the nodes
+not done before ([mra_in_lanes.md](../../mra_in_lanes.md)), 9 December 2026.
 
 ## Looks wrong, is fine
 
