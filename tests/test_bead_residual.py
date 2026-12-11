@@ -4,7 +4,8 @@ Synthetic series stand in for real ones: beads at known places, views made by a
 known alignment, tracked positions written as the tracking stack holds them
 (binned, then moved by coarse transforms). The true alignment must leave
 nothing; a turned axis or a shifted view must leave something, where it is; a
-tilt-angle offset common to all views must change nothing. On real data the
+tilt-angle offset common to all views must change nothing; the best common turn
+must find a turned axis and take it back, and leave a shifted view where it is. On real data the
 measure gave back tiltalign's own mean residual within 1% on five RyR1 series
 (10 December 2026), which these tests cannot hold: they hold the arithmetic.
 """
@@ -145,6 +146,84 @@ def test_tracking_noise_comes_back_at_its_size() -> None:
     assert _mean_nm(track, frame, geometry)["mean_nm"] == pytest.approx(expected, rel=0.08)
 
 
+def _turned(geometry: bead_residual.Geometry, deg: float) -> bead_residual.Geometry:
+    """The aligned frame turned about its centre, counter-clockwise: another tilt axis angle."""
+
+    r = _rotation(deg)
+    return bead_residual.Geometry(
+        {z: (r @ m, r @ s, a) for z, (m, s, a) in geometry.transforms.items()}
+    )
+
+
+def _best_turn(track, frame, geometry, **kwargs):
+    z, raw = bead_residual.raw_positions(track, frame)
+    return bead_residual.best_turn(track.bead, z, raw, geometry, RAW, **kwargs)
+
+
+@pytest.mark.parametrize("deg", [0.7, -2.5])
+def test_the_best_turn_finds_a_turned_axis_and_takes_it_back(deg: float) -> None:
+    rng = np.random.default_rng(8)
+    geometry = _true_geometry(rng)
+    track, frame = _series(rng, geometry)
+    turn, after = _best_turn(track, frame, _turned(geometry, deg))
+    assert turn == pytest.approx(-deg, abs=1e-6)
+    assert bead_residual.summary(after, PIXEL_NM)["max_nm"] < 1e-6
+
+
+def test_the_turn_found_is_the_turn_applied_and_the_least() -> None:
+    rng = np.random.default_rng(9)
+    geometry = _turned(_true_geometry(rng), 0.4)
+    track, frame = _series(rng, _true_geometry(rng), noise_px=0.3)
+    turn, after = _best_turn(track, frame, geometry)
+
+    def squares(residuals) -> float:
+        return float(np.sum(residuals.vectors**2))
+
+    z, raw = bead_residual.raw_positions(track, frame)
+    applied = bead_residual.bead_residuals(track.bead, z, raw, _turned(geometry, turn), RAW)
+    assert squares(after) == pytest.approx(squares(applied), rel=1e-9)
+    for step in (-0.05, 0.05):
+        nearby = bead_residual.bead_residuals(
+            track.bead, z, raw, _turned(geometry, turn + step), RAW
+        )
+        assert squares(nearby) > squares(after)
+
+
+def test_the_alignment_that_made_the_views_needs_no_turn() -> None:
+    rng = np.random.default_rng(10)
+    geometry = _true_geometry(rng)
+    track, frame = _series(rng, geometry, beads=60, noise_px=0.3)
+    turn, after = _best_turn(track, frame, geometry)
+    before = _mean_nm(track, frame, geometry)["mean_nm"]
+    assert abs(turn) < 0.02
+    assert bead_residual.summary(after, PIXEL_NM)["mean_nm"] == pytest.approx(before, rel=0.01)
+
+
+def test_a_turn_cannot_take_back_a_shifted_view() -> None:
+    rng = np.random.default_rng(4)
+    geometry = _true_geometry(rng)
+    track, frame = _series(rng, geometry)
+    moved = dict(geometry.transforms)
+    matrix, shift, angle = moved[20]
+    moved[20] = (matrix, shift + np.array([3.0, -2.0]), angle)
+    _, after = _best_turn(track, frame, bead_residual.Geometry(moved))
+    per_view = bead_residual.summary(after, PIXEL_NM)["per_view_mean_nm"]
+    assert max(per_view, key=per_view.get) == 20
+    assert per_view[20] > 3 * max(v for z, v in per_view.items() if z != 20)
+
+
+def test_the_rotation_of_the_transforms_is_read_in_degrees() -> None:
+    geometry = bead_residual.Geometry({
+        0: (_rotation(-84.2) * 1.01, np.zeros(2), -3.0),
+        1: (_rotation(-83.8) * 0.99, np.zeros(2), 0.0),
+        2: (_rotation(170.0), np.zeros(2), 3.0),
+    })
+    assert bead_residual.transform_rotation_deg(geometry, {0, 1}) == pytest.approx(-84.0)
+    assert bead_residual._wrapped(-84.0 + 0.5) == pytest.approx(-83.5)
+    assert bead_residual._wrapped(179.0 + 3.0) == pytest.approx(-178.0)
+    assert bead_residual._wrapped(-179.0 - 3.0) == pytest.approx(178.0)
+
+
 def test_only_views_and_beads_named_are_counted() -> None:
     rng = np.random.default_rng(6)
     geometry = _true_geometry(rng)
@@ -267,6 +346,29 @@ def test_the_script_measures_each_alignment_and_checks_itself_against_tiltalign(
     assert rows["fine:aretomo3"]["program"] == "AreTomo3 2.3.0"
     assert report["check_against_tiltalign"]["agrees"] is True
     assert report["views_compared"] == Z_VALUES
+
+    # turned back by the beads, it lands on the bead alignment's rotation and residual
+    fine, aretomo3 = rows["fine"]["turn"], rows["fine:aretomo3"]["turn"]
+    assert abs(fine["degrees"]) < 0.05
+    assert aretomo3["degrees"] == pytest.approx(-0.5, abs=0.05)
+    assert fine["rotation_deg"] == pytest.approx(-84.0, abs=0.2)
+    assert aretomo3["rotation_deg"] == pytest.approx(fine["rotation_deg"] + 0.5, abs=1e-6)
+    assert aretomo3["rotation_after_deg"] == pytest.approx(fine["rotation_after_deg"], abs=0.05)
+    assert aretomo3["mean_nm"] == pytest.approx(rows["fine"]["mean_nm"], rel=0.05)
+
+
+def test_the_printed_report_shows_the_turn(tmp_path, monkeypatch, capsys) -> None:
+    project, *_ = _project(tmp_path, monkeypatch, reported_nm=None)
+    assert bead_residual.main(["--project", str(project), "--series", "S"]) == 0
+    out = capsys.readouterr().out
+    lines = out.splitlines()
+    header = next(i for i, row in enumerate(lines)
+                  if row.split()[:2] == ["alignment", "rotation"])
+    table = {row.split()[0]: row.split()[1:] for row in lines[header + 1:header + 3]}
+    rotation, choice, turn, *_ = table["fine:aretomo3"]
+    assert float(turn) == pytest.approx(-0.5, abs=0.05)
+    assert float(choice) == pytest.approx(float(rotation) + float(turn), abs=0.011)
+    assert "after each alignment's turn" in out
 
 
 def test_a_check_more_than_ten_percent_off_fails(tmp_path, monkeypatch, capsys) -> None:

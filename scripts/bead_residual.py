@@ -27,6 +27,14 @@ measure is checked against tiltalign: on the model tiltalign was given, the bead
 alignment's residual here must come within 10% of the mean residual tiltalign
 reported, or the numbers are not to be trusted.
 
+Each alignment is then turned by the one angle, the same on every view, that
+fits the beads best: a turn of the aligned frame about its centre, which is what
+another tilt axis angle would do. When an alignment's residual falls to about
+tiltalign's leave-out error after it, the tilt axis was what set it apart; when
+it stays, the difference lies elsewhere, view by view. The turn is one number
+fitted to every point, so it lowers any residual a little; the bead alignment's
+own turn shows how little.
+
 Only views every compared alignment has are counted, and only beads seen on at
 least --min-views of them. Nothing is written; reading the bead model needs
 IMOD's model2point.
@@ -46,7 +54,7 @@ import json
 import math
 import sys
 import tempfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -123,17 +131,15 @@ def raw_positions(track: BeadTrack, frame: TrackingFrame) -> tuple[np.ndarray, n
     return z_values, raw
 
 
-def bead_residuals(
+def _aligned_points(
     bead: np.ndarray,
     z_values: np.ndarray,
     raw_xy: np.ndarray,
     geometry: Geometry,
     raw_size: tuple[int, int],
-    *,
-    views: set[int] | None = None,
-    min_views: int = 3,
-) -> Residuals:
-    """Each point's distance, in the aligned frame, from where its rigid bead would be seen."""
+    views: set[int] | None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """The points on the views wanted, in the aligned frame about its centre, and their angles."""
 
     wanted = set(geometry.transforms) if views is None else views & set(geometry.transforms)
     keep = np.isin(z_values, sorted(wanted))
@@ -146,7 +152,88 @@ def bead_residuals(
         matrix, shift, angle = geometry.transforms[int(z)]
         aligned[rows] = (raw_xy[rows] - centre) @ matrix.T + shift
         angles[rows] = math.radians(angle)
+    return bead, z_values, aligned, angles
 
+
+def bead_residuals(
+    bead: np.ndarray,
+    z_values: np.ndarray,
+    raw_xy: np.ndarray,
+    geometry: Geometry,
+    raw_size: tuple[int, int],
+    *,
+    views: set[int] | None = None,
+    min_views: int = 3,
+) -> Residuals:
+    """Each point's distance, in the aligned frame, from where its rigid bead would be seen."""
+
+    return _residual_vectors(
+        *_aligned_points(bead, z_values, raw_xy, geometry, raw_size, views), min_views
+    )
+
+
+def best_turn(
+    bead: np.ndarray,
+    z_values: np.ndarray,
+    raw_xy: np.ndarray,
+    geometry: Geometry,
+    raw_size: tuple[int, int],
+    *,
+    views: set[int] | None = None,
+    min_views: int = 3,
+) -> tuple[float, Residuals]:
+    """The one turn of the aligned frame, the same on every view, that fits the beads best.
+
+    Turning the aligned frame about its centre turns the tilt axis an alignment
+    gives every view. A point p turned by d is cos(d) p + sin(d) Jp, with Jp = p
+    turned a quarter, and the residual is linear in the points, so it is
+    cos(d) u + sin(d) v, u and v the residuals of the points and of the points
+    turned a quarter. Its sum of squares is a quadratic form in (cos d, sin d),
+    least on the eigenvector of the smaller eigenvalue: the turn is solved
+    exactly, with no search and no limit. Degrees, counter-clockwise with x to the
+    right and y up, and the residual it leaves.
+    """
+
+    bead, z_values, aligned, angles = _aligned_points(
+        bead, z_values, raw_xy, geometry, raw_size, views
+    )
+    u = _residual_vectors(bead, z_values, aligned, angles, min_views)
+    quarter = aligned @ np.array([[0.0, -1.0], [1.0, 0.0]]).T  # (x, y) -> (-y, x)
+    v = _residual_vectors(bead, z_values, quarter, angles, min_views)
+    uu = float(np.sum(u.vectors * u.vectors))
+    uv = float(np.sum(u.vectors * v.vectors))
+    vv = float(np.sum(v.vectors * v.vectors))
+    _, eigenvectors = np.linalg.eigh(np.array([[uu, uv], [uv, vv]]))
+    cos_d, sin_d = eigenvectors[:, 0]
+    if cos_d < 0:
+        cos_d, sin_d = -cos_d, -sin_d
+    return (
+        math.degrees(math.atan2(sin_d, cos_d)),
+        Residuals(u.bead, u.z, cos_d * u.vectors + sin_d * v.vectors),
+    )
+
+
+def transform_rotation_deg(geometry: Geometry, views: set[int]) -> float:
+    """How far an alignment's transforms turn the views, averaged over the views compared."""
+
+    turns = [
+        math.atan2(m[1, 0] - m[0, 1], m[0, 0] + m[1, 1])
+        for z, (m, _, _) in geometry.transforms.items() if z in views
+    ]
+    return math.degrees(math.atan2(np.mean(np.sin(turns)), np.mean(np.cos(turns))))
+
+
+def _wrapped(degrees: float) -> float:
+    return (degrees + 180.0) % 360.0 - 180.0
+
+
+def _residual_vectors(
+    bead: np.ndarray,
+    z_values: np.ndarray,
+    aligned: np.ndarray,
+    angles: np.ndarray,
+    min_views: int,
+) -> Residuals:
     beads_out, z_out, vectors = [], [], []
     for number in np.unique(bead):
         rows = np.flatnonzero(bead == number)
@@ -379,16 +466,28 @@ def run(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
 
     rows = []
     for artifact, alignment in alignments:
+        geometry = geometry_of(alignment)
         result = bead_residuals(
-            track.bead, z_values, raw_xy, geometry_of(alignment), frame.raw_size,
+            track.bead, z_values, raw_xy, geometry, frame.raw_size,
             views=common, min_views=args.min_views,
         )
+        turn, after = best_turn(
+            track.bead, z_values, raw_xy, geometry, frame.raw_size,
+            views=common, min_views=args.min_views,
+        )
+        rotation = transform_rotation_deg(geometry, common)
         rows.append({
             "alignment": label_of(artifact, series),
             "program": program_of(artifact, alignment),
             "backend": alignment.backend,
             "qc": qc_of(artifact.path),
             **summary(result, pixel_nm),
+            "turn": {
+                "degrees": turn,
+                "rotation_deg": rotation,
+                "rotation_after_deg": _wrapped(rotation + turn),
+                **summary(after, pixel_nm),
+            },
         })
 
     check = None
@@ -469,7 +568,26 @@ def print_report(report: dict[str, Any]) -> None:
               f"{check['ours_mean_nm']:.3f} nm here and tiltalign reported "
               f"{check['tiltalign_mean_nm']:.3f} nm ({check['difference']:+.1%}): {verdict}.")
     print()
-    print("  Mean residual per view (nm):")
+    print("  Each alignment with its tilt axis turned by the one angle, the same on every view,")
+    print("  that fits the beads best. Rotation is how far its transforms turn the views (mean")
+    print("  over the views); the turn takes it to the beads' choice:")
+    print(f"  {'alignment':<{width}}  rotation  beads' choice    turn    mean    rms  (deg, nm)")
+    for r in rows:
+        t = r["turn"]
+        print(f"  {r['alignment']:<{width}}  {t['rotation_deg']:8.2f}  "
+              f"{t['rotation_after_deg']:13.2f}  {t['degrees']:+6.2f}  "
+              f"{t['mean_nm']:6.3f} {t['rms_nm']:6.3f}")
+    print()
+    _print_per_view(report, rows, "Mean residual per view (nm):",
+                    lambda r: r["per_view_mean_nm"])
+    print()
+    _print_per_view(report, rows, "Mean residual per view after each alignment's turn (nm):",
+                    lambda r: r["turn"]["per_view_mean_nm"])
+
+
+def _print_per_view(report: dict[str, Any], rows: list[dict[str, Any]], title: str,
+                    values_of: Callable[[dict[str, Any]], Mapping[int, float]]) -> None:
+    print(f"  {title}")
     names = [r["alignment"] for r in rows]
     print("    z   tilt  " + "  ".join(f"{n:>{max(len(n), 6)}}" for n in names))
     for z in report["views_compared"]:
@@ -477,7 +595,7 @@ def print_report(report: dict[str, Any]) -> None:
         tilt_text = f"{tilt:6.1f}" if tilt is not None else "      "
         values = []
         for r, n in zip(rows, names, strict=True):
-            value = r["per_view_mean_nm"].get(z)
+            value = values_of(r).get(z)
             cell = max(len(n), 6)
             values.append(f"{value:>{cell}.3f}" if value is not None else " " * cell)
         print(f"  {z:3d} {tilt_text}  " + "  ".join(values))
