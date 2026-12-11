@@ -4,14 +4,16 @@
 Claude Code asks every model, a non-Claude one behind ANTHROPIC_BASE_URL too,
 with thinking {"type": "adaptive"} and output_config {"effort": LEVEL}, LEVEL
 being --effort's, high when none is given (measured with Claude Code 2.1.339
-against a server that logs requests, 10 December 2026). Whether LiteLLM turns
-that into the reasoning_effort of an OpenAI-compatible service is not known, so
-open_model_cases.sbatch measures it: the same question, once straight to the
-service's chat/completions at a low effort and once at the batch's, then once
-through the job's proxy on /v1/messages, asked as the client asks. Each line
-gives the seconds the answer took, the completion tokens (the reasoning's
-included) and the characters of the reasoning the answer carried. One answer
-each: read a difference of several times, not a small one.
+against a server that logs requests, 10 December 2026). LiteLLM 1.106.5 turns it
+into the service's reasoning_effort, lowering max to high unless the model's
+model_info declares it (measured 11 December 2026), so open_model_cases.sbatch
+asks the same question once straight to the service's chat/completions at a low
+effort and once at the batch's, which shows the service takes it, then once
+through the job's proxy on /v1/messages, asked as the client asks; the job then
+reads the level the proxy sent from the pacer's USAGE_LOG. Each line here gives
+the seconds the answer took, the completion tokens (the reasoning's included)
+and the characters of the reasoning the answer carried. One answer each: read a
+difference of several times, not a small one.
 
     API_KEY=... effort_probe.py direct BASE MODEL LOW HIGH > direct.json
     ANTHROPIC_AUTH_TOKEN=... effort_probe.py proxy HOST MODEL EFFORT direct.json

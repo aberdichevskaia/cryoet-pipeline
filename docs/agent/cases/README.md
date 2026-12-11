@@ -252,13 +252,18 @@ were held and the largest prompt, and `usage.jsonl` with every answer's counts. 
 release (1.82.7 and 1.82.8 on PyPI stole credentials), and the submit line.
 
 `EFFORT` (such as `max`) is the client's `--effort`. Claude Code sends it to any
-model as `output_config.effort`, `high` when none is given, but whether LiteLLM
-passes it on as the service's `reasoning_effort` is not known. So with a service
-the job first asks one question straight to the service at `low` and at `EFFORT`,
-then through the proxy as the client asks (`scripts/effort_probe.py`), and writes
-the seconds, the completion tokens and the reasoning's length of each answer to
-`effort-check.txt`. Read it before the batch's answers: a proxy line like the `low`
-one means the batch did not run at `EFFORT`.
+model as `output_config.effort`, `high` when none is given, and LiteLLM 1.106.5
+passes it on as the service's `reasoning_effort`, but lowers `max` to `high` for a
+model whose `model_info` does not declare it: the first DeepSeek batch (job
+4145706, 10 December 2026) asked for `max` and sent `high`. So with a service and
+`EFFORT` the job declares the level (`supports_reasoning` and
+`reasoning_effort_levels` in the proxy's config), once the service has answered
+one question straight at `low` and at `EFFORT`. It asks the question again through
+the proxy as the client asks (`scripts/effort_probe.py`; the seconds, completion
+tokens and reasoning length of each answer go to `effort-check.txt`) and stops
+unless LiteLLM sent the service `EFFORT`: the pacer writes the `reasoning_effort`
+of every request it saw go out to `usage.jsonl`, and `backend.txt` counts them for
+the batch.
 
 ## Checks a script can run
 

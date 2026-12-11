@@ -97,14 +97,22 @@
 #
 # EFFORT is the client's --effort (run_cases.py --effort), such as max. Claude
 # Code sends it to any model as output_config.effort, high when none is given
-# (measured with Claude Code 2.1.339, 10 December 2026); whether LiteLLM passes
-# it on to a service as reasoning_effort is not known. So with a service and
-# EFFORT the job first asks the service one question straight, at reasoning_effort
-# low and at EFFORT, waits a minute (those two requests pass no pacer), and asks
-# it again through the proxy as the client asks (scripts/effort_probe.py, check
-# 2b, in OUT/effort-check.txt). The job goes on whatever the numbers say: read
-# them before the batch's answers. A service that refuses the level stops it.
-# DeepSeek V4.1 Flash on Blablador takes low, high and max (DeepSeek's API).
+# (measured with Claude Code 2.1.339, 10 December 2026), and LiteLLM 1.106.5
+# turns that into the service's reasoning_effort, but lowers max to high (xhigh
+# too) for a model whose model_info does not say it takes the level
+# (normalize_reasoning_effort_value in llms/anthropic/pass_through/utils.py): the
+# first DeepSeek batch, job 4145706, asked for max and sent high. Measured against
+# a stand-in service on 11 December 2026: with supports_reasoning and the level
+# in reasoning_effort_levels under the model's model_info the service gets max,
+# streamed or not; with the levels alone, high. So with a service and EFFORT the
+# job declares both, after it has asked the service one question straight at
+# reasoning_effort low and at EFFORT, which also shows the service takes EFFORT
+# (it stops if not). It waits a minute (those two requests pass no pacer), asks
+# again through the proxy as the client asks (scripts/effort_probe.py, check 2b,
+# OUT/effort-check.txt), and stops unless the body LiteLLM sent carried EFFORT:
+# the pacer writes each request's reasoning_effort to USAGE_LOG
+# (scripts/litellm_pacer.py), and backend.txt counts them for the whole batch.
+# DeepSeek V4.1 Flash on Blablador takes low and max (job 4145706).
 #
 # llama-server prints nothing while it reads a model's weights, and Ollama gives
 # up on a load that prints nothing for OLLAMA_LOAD_TIMEOUT, 5 minutes by default
@@ -122,8 +130,8 @@
 #    (which also shows the node reaches the service);
 # 2. it answers a request that offers a tool with a call of that tool, through
 #    the Anthropic API the client speaks (this request also loads an Ollama model);
-#    2b. with a service and EFFORT, the effort check described above, which stops
-#    the job only when the service refuses the level or does not answer;
+#    2b. with a service and EFFORT, the effort check described above: the service
+#    takes EFFORT, and the proxy sends it;
 # 3. for Ollama, it sits wholly on the GPUs: one partly on the CPUs answers so
 #    slowly that the turn and time limits would grade the hardware;
 # 4. one run of E11 through the client ends with exit 0 and a tool call, under
@@ -328,6 +336,12 @@ EOF
     export LITELLM_MASTER_KEY ANTHROPIC_AUTH_TOKEN=$LITELLM_MASTER_KEY
     # The model price list from the install, not from GitHub at each start.
     export LITELLM_LOCAL_MODEL_COST_MAP=True
+    # The level the client asks for, declared, so that LiteLLM does not lower it
+    # (see the header); the service took it in check 2b's first half.
+    model_info=
+    [[ -z "$EFFORT" ]] || model_info="    model_info:
+      supports_reasoning: true
+      reasoning_effort_levels: [\"$EFFORT\"]"
     cat > "$OUT/litellm.yaml" <<EOF
 model_list:
   - model_name: $MODEL
@@ -336,6 +350,7 @@ model_list:
       api_base: $API_BASE
       api_key: os.environ/API_KEY
       num_retries: 0
+$model_info
 litellm_settings:
   callbacks: litellm_pacer.pacer
   drop_params: true
@@ -370,6 +385,14 @@ EOF
         cat "$OUT/effort-check.txt"
         ((status == 0)) || { echo "check 2b: no answer through the proxy; see" \
                                   "$server_log" >&2; exit 1; }
+        # The level in the body LiteLLM sent for that question, the last answer logged.
+        sent=$(python3 -c 'import json, sys
+rows = [json.loads(line) for line in open(sys.argv[1])]
+print(rows[-1].get("reasoning_effort") if rows else "")' "$USAGE_LOG" 2> /dev/null || true)
+        [[ "$sent" == "$EFFORT" ]] \
+            || { echo "check 2b: the client asked for $EFFORT and LiteLLM sent the service" \
+                      "reasoning_effort '$sent'; see $USAGE_LOG" >&2; exit 1; }
+        echo "check 2b: LiteLLM sent the service reasoning_effort $sent"
     fi
     options+=(--base-url "http://127.0.0.1:$port" --context-tokens "$CONTEXT"
               --timeout "${TIMEOUT:-3600}")
@@ -456,7 +479,11 @@ if [[ -n "$batch" ]]; then
         largest=$(python3 -c 'import json, sys
 rows = [json.loads(line) for line in open(sys.argv[1])]
 top = max((row.get("prompt_tokens") or 0 for row in rows), default=0)
-print(f"{len(rows)} answers, largest prompt {top:,} tokens")' \
+sent = {}
+for row in rows:
+    sent[str(row.get("reasoning_effort"))] = sent.get(str(row.get("reasoning_effort")), 0) + 1
+levels = ", ".join(f"{level} {count}" for level, count in sorted(sent.items()))
+print(f"{len(rows)} answers, largest prompt {top:,} tokens; reasoning_effort sent: {levels}")' \
             "$USAGE_LOG" 2> /dev/null || echo "no answers logged")
         cp "$USAGE_LOG" "$batch/usage.jsonl" 2> /dev/null || true
         echo "$backend; $held requests held, $refused log lines with RateLimitError; $largest" \
