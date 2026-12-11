@@ -82,6 +82,32 @@ the summary table puts the last pass's mean in the residual column, marked
 with an asterisk. Before 2026-11-10 the page said only that tiltalign's files
 could not be read.
 
+### Comparing alignments on the beads
+
+Where the series has gold beads that beadtrack followed (a lane with
+`[fiducials]` run through `fine-align-tilt-series`), `scripts/bead_residual.py`
+measures every fine alignment of the series on them, the same way for all: the
+tracked positions are taken back to the tilt stack, each alignment's transforms
+bring them into its aligned frame, and the residual is what remains after the
+best rigid 3D position of each bead is fitted under that alignment's tilt axis
+and angles. A tilt-angle offset common to all views changes nothing in it, a
+turned axis or a shifted view does. The bead alignment was fitted to these
+beads, so its residual is a floor; tiltalign's leave-out error is the number to
+set beside the others. The script first checks itself: on the model tiltalign
+was given, its residual for the bead alignment must come within 10% of the mean
+tiltalign reported (exit status 1 otherwise).
+
+```bash
+python scripts/bead_residual.py --project outputs/ryr1-tutorial --series 161
+```
+
+On the five RyR1 series aligned by beads at MDC it gave back tiltalign's mean
+residual within 1% (0.305 against 0.304 nm on 161, every point matched,
+correlation 0.99 point by point); with the coarse shifts left out it gave 29 nm,
+and turning 161's axis by 0.3 deg raised it from 0.305 to 0.354 nm (10 December
+2026, on a Mac, from the series' files). It has not yet measured an AreTomo
+alignment.
+
 ## Lane config
 
 ```toml
