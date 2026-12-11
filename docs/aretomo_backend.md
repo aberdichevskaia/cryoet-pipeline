@@ -97,6 +97,17 @@ set beside the others. The script first checks itself: on the model tiltalign
 was given, its residual for the bead alignment must come within 10% of the mean
 tiltalign reported (exit status 1 otherwise).
 
+Each alignment is then also turned by the one angle, the same on every view,
+that fits the beads best: a turn of the aligned frame about its centre, which is
+what another tilt axis angle would do. The turn is solved exactly, not searched
+(the residual is linear in the cosine and sine of the turn, so its sum of
+squares is least on an eigenvector of a 2×2 matrix). The report gives the
+rotation of each alignment's transforms (mean over the views; for AreTomo it is
+minus the `.aln` ROT), the beads' choice and the residual left after the turn,
+overall and view by view. When an alignment's residual falls to about
+tiltalign's leave-out error after the turn, the tilt axis was what set it apart;
+when it stays, the difference lies elsewhere.
+
 ```bash
 python scripts/bead_residual.py --project outputs/ryr1-tutorial --series 161
 ```
@@ -105,8 +116,19 @@ On the five RyR1 series aligned by beads at MDC it gave back tiltalign's mean
 residual within 1% (0.305 against 0.304 nm on 161, every point matched,
 correlation 0.99 point by point); with the coarse shifts left out it gave 29 nm,
 and turning 161's axis by 0.3 deg raised it from 0.305 to 0.354 nm (10 December
-2026, on a Mac, from the series' files). It has not yet measured an AreTomo
-alignment.
+2026, on a Mac, from the series' files). The turn found the axis turned by +0.3,
++1.0 and −2.0 deg there to the thousandth of a degree and gave back 0.305 nm each
+time; the bead alignment's own turn was 0.000 deg, its rotation −84.06 deg (11
+December 2026).
+
+On max, on 161 in `outputs/ryr1-tutorial` (11 December 2026; 29 views, 49
+beads, 1373 points), the bead alignment left 0.327 nm (tiltalign reported 0.329,
+leave-out error 0.424), AreTomo2 1.1.3 0.504 nm and AreTomo3 2.3.0 0.776 nm, the
+opposite order from the two programs' own last projection-matching passes (0.013
+and 0.008 nm). View by view the three are close near ±20 deg (0.24 to 0.35 nm);
+AreTomo3 is furthest off at 0 deg (0.97 nm) and at the ends (1.69 nm at −42 deg,
+1.51 at +42), AreTomo2 at the same views by less (0.62, 0.91, 1.00). One series
+and one run of each.
 
 ## Lane config
 
