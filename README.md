@@ -124,7 +124,30 @@ What is not supported yet:
 **At MDC (max)** each person has their own clone and their own environments.
 Only the tools in the group folder are shared.
 
-1. Your clone, and its `cryoet-pipeline` environment, with micromamba. `gpu`
+1. Your folder on `/fast`, named once. Home is almost always too small for the
+   environments (PyTorch and its CUDA libraries) and the downloads pip and
+   micromamba keep, so they go into a folder of yours on `/fast`, with the
+   clone. Put these lines at the end of your `~/.bashrc`, after micromamba's own
+   block (which sets `MAMBA_ROOT_PREFIX` to your home) and outside any check for
+   the host:
+
+   ```bash
+   export CRYOET_WORK=/fast/AG_Kudryashev/<your folder>
+   export MAMBA_ROOT_PREFIX=$CRYOET_WORK/micromamba
+   export PIP_CACHE_DIR=$CRYOET_WORK/cache/pip
+   export ENV_MANAGER=micromamba
+   source /fast/AG_Kudryashev/software/cryoet-tools.sh
+   export PYTOMO_MP_DIR=$MAMBA_ROOT_PREFIX/envs/pytom_tm/bin
+   ```
+
+   `ENV_MANAGER` keeps the jobs off a system conda that some nodes have
+   (`scripts/activate_env.sh` would try it first). `cryoet-tools.sh` names the
+   group's tools. A lane's jobs take these variables
+   from the shell you submit from, and that shell is on a login node. In a new
+   terminal, `echo "$MAMBA_ROOT_PREFIX"` must print your folder followed by
+   `/micromamba`; then `cd "$CRYOET_WORK"` and clone there.
+
+2. Your clone, and its `cryoet-pipeline` environment, with micromamba. `gpu`
    brings PyTorch, which the MRA stage runs on; `viz` brings matplotlib, which
    the reports need; `library` brings pypdf, which reads AreTomo2's manual into
    the assistant's reference library:
@@ -145,25 +168,13 @@ Only the tools in the group folder are shared.
    python -m pip install --resume-retries 10 -e ".[io,viz,gpu,library]"
    ```
 
-2. Your pytom-match-pick environment, at 0.14.0. That is the version the group's
+3. Your pytom-match-pick environment, at 0.14.0. That is the version the group's
    runs and the assistant's reference library use:
 
    ```bash
    micromamba create -n pytom_tm -c conda-forge python=3.12 cupy "cuda-version=12.*"
    micromamba run -n pytom_tm python -m pip install "pytom-match-pick[plotting]==0.14.0"
    ```
-
-3. The other tools are the group's, and
-   `/fast/AG_Kudryashev/software/cryoet-tools.sh` names them. Put these two
-   lines in your `~/.bashrc`, outside any check for the host:
-
-   ```bash
-   source /fast/AG_Kudryashev/software/cryoet-tools.sh
-   export PYTOMO_MP_DIR=$MAMBA_ROOT_PREFIX/envs/pytom_tm/bin
-   ```
-
-   A lane's jobs take these variables from the shell you submit from, and that
-   shell is on a login node.
 
 4. Check what your shell finds. This writes nothing:
 
@@ -233,7 +244,7 @@ python3 scripts/run_series.py --project outputs/<project> --config configs/lanes
 First see what would be submitted and whether anything is missing:
 
 ```bash
-python3 scripts/submit_lanes.py configs/lanes/<name>-bin8.toml --dry-run
+python3 scripts/submit_lanes.py --dry-run configs/lanes/<name>-bin8.toml
 ```
 
 Everything in the config is checked before anything is submitted: unknown
@@ -341,7 +352,7 @@ The plots suggest where to look, not where to cut.
 ### 5. Submission 2: average and resolution
 
 ```bash
-python3 scripts/submit_recipe.py average configs/lanes/<name>-bin8.toml --overwrite --set THRESHOLDS=outputs/<project>/dynamo/pick-qc/thresholds.json --set MASK=380 --dry-run
+python3 scripts/submit_recipe.py --dry-run average configs/lanes/<name>-bin8.toml --overwrite --set THRESHOLDS=outputs/<project>/dynamo/pick-qc/thresholds.json --set MASK=380
 ```
 
 This re-extracts each tilt-series with its threshold, then refines all of them
