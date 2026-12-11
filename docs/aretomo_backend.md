@@ -147,8 +147,29 @@ of rotation −84.04, −84.02 and −84.11 deg, and AreTomo3's rms fell only fr
 least, not the mean), the views as before. What each AreTomo leaves above the
 bead alignment, view by view (taken in quadrature), follows the shape of an axis
 off the centre: correlation 0.97 for AreTomo3 at about 8.7 nm, 0.85 for AreTomo2
-at about 4.5 nm, read from the printed means; the move has not yet been measured
-on max.
+at about 4.5 nm, read from the printed means.
+
+Measured (max, the same day): the axis moved across the aligned frame is what
+sets them apart. The best turn and move were +0.01 deg and −0.02 nm for the
+bead alignment, −0.33 deg and +8.92 nm for AreTomo3 and −0.09 deg and +3.37 nm
+for AreTomo2, which then leave 0.425 and 0.439 nm (rms 0.505 and 0.523): about
+tiltalign's leave-out error, 0.424. View by view the humps at 0 deg and at the
+ends go (AreTomo3 at 0 deg 0.97 → 0.51 nm, at −42 deg 1.69 → 0.80); what is
+left is within about 0.1 nm of the bead alignment on most views, more at the
+ends. So on 161 AreTomo3's view-to-view alignment is as good as the beads', and
+its tilt axis runs 8.9 nm off where the beads put it; AreTomo2's 3.4 nm.
+
+It is AreTomo's own, as far as its source shows: our transform is the one its
+RELION writer computes (CSaveXF::mSaveForRelion, A = R(−ROT) and the shift
+A (−TX, −TY), read again in AreTomo3 2.3.3), and a conversion error in the
+views' shifts would not go with one move common to all views. In AreTomo3 2.3.3
+projection matching starts from the view nearest 0 deg, whose shift it does not
+measure, and adds the others outward (CProjAlignMain::mDoAll); it fits the
+rotation centre in z (FitRotCenterZ, RemoveOffsetZ) but FitRotCenterX is never
+called, and that fits the cos t part, which moves the specimen, not the axis.
+Nothing in it solves where the axis runs across the frame. Why AreTomo2's is
+smaller is not known. Without beads nothing in the pipeline measures it: one
+series, the RyR1 K3 data at bin 8, 11 December 2026.
 
 ## Lane config
 
