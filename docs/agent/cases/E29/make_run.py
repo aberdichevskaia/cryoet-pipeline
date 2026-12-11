@@ -107,11 +107,11 @@ def make(project: Path) -> None:
     # The lane's mra job, as scripts/mra_port_run.sbatch starts it.
     args = argparse.Namespace(config=project / LANE, config_sha256=None, name=RUN,
                               source=project, series=list(SERIES), workers=1)
-    plan, run = lane_plan(args)
+    plan, run, early_stop = lane_plan(args)
     if len(plan.settings) != ITERATIONS or plan.setup["variables"]["seeds"] != [
-            "subset", "subset", "noise"]:
+            "subset", "subset", "noise"] or early_stop is not None:
         raise SystemExit(f"E29 setup: {LANE} no longer asks for five iterations of "
-                         "subset, subset, noise")
+                         "subset, subset, noise without an early stop")
     run_plan(plan, run, log=lambda _: None)
 
     last = _classes(node_folder(run, ITERATIONS) / PARTICLES)
