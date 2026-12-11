@@ -24,6 +24,9 @@ dependencies = [
   "mrcfile>=1.5",
   "pyarrow>=16",
   "tifffile>=2023.1",
+  # tifffile decodes compressed TIFF frames (LZW, as RyR1's) only with it:
+  # scripts/show_tilts.py sums them.
+  "imagecodecs>=2024.1",
   "zarr>=2.18",
   "torch>=2.2",
   "torch-fourier-shell-correlation>=0.5",

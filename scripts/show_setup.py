@@ -107,6 +107,7 @@ PACKAGES = (
     ("mrcfile", "core"),
     ("pyarrow", "core"),
     ("tifffile", "core"),
+    ("imagecodecs", "core"),
     ("zarr", "core"),
     ("torch", "core"),
     ("torch-fourier-shell-correlation", "core"),
@@ -117,6 +118,12 @@ PACKAGES = (
 # command imports torch, mrcfile, zarr and matplotlib. pypdf only reads a manual
 # into the library. The io, gpu and viz extras are empty since 22 November 2026,
 # their packages being core; installs that name them still work.
+# Core packages the pipeline starts without, and what needs each. imagecodecs
+# became core on 1 December 2026, so environments installed before lack it.
+NOT_FOR_STARTING = {
+    "imagecodecs": "show_tilts.py needs it to read compressed TIFF frames (the RyR1 "
+                   "TIFFs are LZW)",
+}
 REQUIRED_EXTRAS = ("the pipeline", "core")
 PYTHON_NEEDED = (3, 11)  # pyproject.toml, requires-python
 ENV_NAME = "cryoet-pipeline"
@@ -856,7 +863,8 @@ def environment(report: Report, given: str | None) -> dict[str, Any]:
                        f"{'.'.join(map(str, PYTHON_NEEDED))} or later (pyproject.toml)")
     packages = found.get("packages", {})
     missing = [(name, extra) for name, extra in PACKAGES if not packages.get(name)]
-    hard = [name for name, extra in missing if extra in REQUIRED_EXTRAS]
+    hard = [name for name, extra in missing
+            if extra in REQUIRED_EXTRAS and name not in NOT_FOR_STARTING]
     if "cryoet-pipeline" in hard:
         report.problem(f"the pipeline is not installed in {env}: from this clone, "
                        "python -m pip install -e \".[io,viz,gpu,library]\"", "I-1")
@@ -867,7 +875,12 @@ def environment(report: Report, given: str | None) -> dict[str, Any]:
             + ": install the extras again, python -m pip install -e \".[io,viz,gpu,library]\"",
             "I-1" if "torch" in hard else "")
     for name, extra in missing:
-        if extra not in REQUIRED_EXTRAS:
+        if name in NOT_FOR_STARTING:
+            if "cryoet-pipeline" not in hard:
+                report.problem(f"{env} lacks {name}: {NOT_FOR_STARTING[name]}. The pipeline "
+                               "starts without it; install the extras again, python -m pip "
+                               "install -e \".[io,viz,gpu,library]\"")
+        elif extra not in REQUIRED_EXTRAS:
             report.note(f"{name} is missing ({extra} extra): only building the reference "
                         "library needs it")
     origin = found.get("pipeline")
