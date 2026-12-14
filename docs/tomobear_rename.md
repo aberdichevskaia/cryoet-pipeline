@@ -73,7 +73,7 @@ alone. Ending the transition is one commit that removes them, `git grep -n
 Before it:
 
 - main is tested; the branches still in use are merged, or will be put through the
-  same script (working_branch, with the dashboard);
+  same script, as working_branch, with the dashboard, is in step 3; each is pushed;
 - in peng-lab, Settings → Third-party access allows `gh`, Codex and Claude, and
   Authentication security shows whether SSO is on; the name TomoBEAR2 is free;
 - no site has a `tomobear` command or module of its own: `type tomobear` and
@@ -101,14 +101,34 @@ Then:
 
    Decide by hand each line it lists as still saying cryoet, commit, put the
    second commit's hash in `.git-blame-ignore-revs`, and run the tests.
-3. On GitHub: Settings → Transfer ownership to peng-lab, then rename to
+3. working_branch, where the dashboard is built, goes through the same script, so
+   that the dashboard's work goes on under the new names. First it takes main's
+   commits that it lacks, up to `pre-tomobear`, one by one: a merge of main would
+   also bring 4895cd2, which takes the dashboard out of main. List them with
+
+   ```bash
+   git cherry -v working_branch pre-tomobear
+   ```
+
+   and on working_branch `git cherry-pick`, in the order listed, each line marked
+   `+` except 4895cd2.
+   Then step 2's two commits on working_branch, its own text commit in its
+   `.git-blame-ignore-revs`, and the tests. On 14 December 2026 main's six such
+   commits (bdd8d08 to a9a5c2b) went onto working_branch (7c787d3) without a
+   conflict. The script then renamed 2026 names in 342 files and left no line for
+   a hand. The dashboard's pages (JavaScript, HTML, CSS) hold no old name. Its
+   Python changes its imports, the cookie `cryoet_results_<port>`, whose token
+   is new at every start of the server anyway, and the variable `CRYOET_SSH_LOGIN`,
+   which is not read under its old name (step 5). The dashboard's tests,
+   show_failure's and the script's, run in that renamed copy, passed: 103.
+4. On GitHub: Settings → Transfer ownership to peng-lab, then rename to
    TomoBEAR2. The old addresses redirect, but every clone gets the new one:
 
    ```bash
    git remote set-url origin git@github.com:peng-lab/TomoBEAR2.git
    ```
 
-4. On each site (Munich, MDC), with no job of the clone queued or
+5. On each site (Munich, MDC), with no job of the clone queued or
    running. Registries hold absolute paths into the clone, so the old folder name
    stays as a link:
 
@@ -133,13 +153,22 @@ Then:
    ```
 
    The environment can keep its old name until it is next installed. In
-   `~/.bashrc`, `CRYOET_WORK` becomes `TOMOBEAR_WORK`; the old name is still read.
-5. On the Mac: rename `~/Developer/cryoet-pipeline` to `~/Developer/tomobear`, then
+   `~/.bashrc` every `CRYOET_` becomes `TOMOBEAR_`, in the lines that use a
+   variable too, such as `MAMBA_ROOT_PREFIX=$CRYOET_WORK/micromamba` from
+   `show_setup.py --setup-file` (`-i.pre-tomobear` keeps a copy):
+
+   ```bash
+   sed -i.pre-tomobear 's/CRYOET_/TOMOBEAR_/g' ~/.bashrc
+   ```
+
+   Until then the assistant reads every old name, and show_setup.py and the
+   library's scripts read theirs; the dashboard reads only `TOMOBEAR_SSH_LOGIN`.
+6. On the Mac: rename `~/Developer/cryoet-pipeline` to `~/Developer/tomobear`, then
    `git worktree repair`. Claude's memory for this project is kept under the
    folder's path and moves with it; `.claude/settings.local.json` and Codex's
    trust entry in `~/.codex/config.toml` name the old path.
-6. One message to the colleagues: the new address, the commands of step 4, and
+7. One message to the colleagues: the new address, the commands of step 5, and
    that the old names keep working for now.
-7. The benchmarking repository: a README line naming the pipeline commits its
+8. The benchmarking repository: a README line naming the pipeline commits its
    records ran against, transfer to peng-lab under its own name, Archive. Main
    links to it in `docs/entry_and_exit.md` and `docs/roadmap.md`.
