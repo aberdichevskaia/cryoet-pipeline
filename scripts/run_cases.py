@@ -632,7 +632,9 @@ def command_for(sandbox: Path, prompt: str, args: argparse.Namespace,
 def codex_home() -> Path:
     """The assistant's Codex home, as scripts/assistant chooses it."""
     named = os.environ.get("CRYOET_ASSISTANT_CODEX_HOME")
-    return Path(named) if named else Path.home() / ".cryoet-assistant" / "codex"
+    home = Path(named) if named else Path.home() / ".cryoet-assistant" / "codex"
+    old = Path.home() / ".cryoet-assistant" / "codex"  # rename: keep
+    return old if not named and not home.exists() and old.is_dir() else home
 
 
 def run_codex_turn(command: list[str], sandbox: Path, env: dict[str, str], events: Any,

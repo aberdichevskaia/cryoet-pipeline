@@ -8,6 +8,9 @@
 # MAMBA_EXE, which that init exports and --export=ALL carries into the job.
 # ENV_MANAGER=conda|micromamba picks one on a machine that has both.
 #
+# The environment is tomobear, else its name before TomoBEAR 2.0, until it is
+# installed again: cryoet-pipeline (docs/tomobear_rename.md). rename: keep
+#
 # `set -u` is for our code, not for hooks that were not written for it: it is
 # off while they run and on again after, as the job scripts run with it.
 
@@ -26,12 +29,13 @@ set +u
 case "$ENV_MANAGER" in
     conda)
         source "$(conda info --base)/etc/profile.d/conda.sh"
-        conda activate cryoet-pipeline
+        conda activate tomobear 2>/dev/null || conda activate cryoet-pipeline  # rename: keep
         ;;
     micromamba)
         micromamba_exe=$(command -v micromamba || echo "$MAMBA_EXE")
         eval "$("$micromamba_exe" shell hook --shell bash)"
-        micromamba activate cryoet-pipeline
+        micromamba activate tomobear 2>/dev/null \
+            || micromamba activate cryoet-pipeline  # rename: keep
         ;;
     *)
         echo "ENV_MANAGER must be conda or micromamba, not '$ENV_MANAGER'" >&2

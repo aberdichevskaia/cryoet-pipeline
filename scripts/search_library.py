@@ -36,9 +36,11 @@ LONGEST = 200
 def snapshot_from(given: str | None) -> Path | None:
     if given:
         return Path(given)
-    if snapshot := os.environ.get("CRYOET_LIBRARY_SNAPSHOT"):
+    if snapshot := (os.environ.get("TOMOBEAR_LIBRARY_SNAPSHOT")  # rename: keep
+                    or os.environ.get("CRYOET_LIBRARY_SNAPSHOT")):  # rename: keep
         return Path(snapshot)
-    library = os.environ.get("CRYOET_LIBRARY")
+    library = (os.environ.get("TOMOBEAR_LIBRARY")  # rename: keep
+               or os.environ.get("CRYOET_LIBRARY"))  # rename: keep
     if library and library != "none":
         return Path(library) / "current"
     return None

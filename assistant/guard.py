@@ -941,8 +941,10 @@ _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 # What holds a login, a key or a token, wherever it is, and variables named so.
 SECRET_NAMES = {
     ".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".netrc", ".git-credentials",
-    ".pgpass", ".password-store", ".cryoet-assistant", ".codex", ".claude", ".claude.json",
+    ".pgpass", ".password-store", ".codex", ".claude", ".claude.json",
     "auth.json", ".credentials.json", "environ",
+    # The assistant's own home under both names (docs/tomobear_rename.md). rename: keep
+    ".tomobear-assistant", ".cryoet-assistant",  # rename: keep
 }
 _SECRET_FILE = re.compile(r"^(id_(rsa|dsa|ecdsa|ed25519)\b.*|.*\.(pem|key|p12|pfx|kdbx))$")
 _SECRET_WORD = r"[A-Za-z0-9_]*(KEY|TOKEN|SECRET|PASSW|CREDENTIAL|COOKIE|AUTH)"

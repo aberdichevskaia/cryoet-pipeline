@@ -115,6 +115,9 @@ _FAILED =re.compile(r"^# FAILED at (?P<step>\S+) \(exit (?P<code>-?\d+)\) for (?
 # run_series prints each step's name, then its command, before running it.
 _STEP = re.compile(r"^# (?P<step>[a-z][a-z0-9-]*)$")
 _LABEL = re.compile(r"\s--variant\s+(?P<label>\S+)")
+# A step's command line in its job's log: under its name before TomoBEAR 2.0 too,
+# which the logs written then keep. rename: keep
+COMMANDS = ("tomobear ", "cryoet ")  # rename: keep
 
 
 def _load_json(path: Path) -> Any:
@@ -337,7 +340,7 @@ def read_job_log(path: Path, root: Path) -> dict[str, Any] | None:
         if match := _STEP.match(line):
             named = match["step"]
             continue
-        if named is not None and line.startswith("cryoet "):
+        if named is not None and line.startswith(COMMANDS):
             label = _LABEL.search(line)
             labels[named] = label["label"] if label else None
         named = None

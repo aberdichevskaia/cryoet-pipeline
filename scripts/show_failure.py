@@ -182,7 +182,8 @@ def slurm_excerpt(lines: list[str], window: tuple[int, int]) -> list[dict[str, A
     """The step's header and command, its error lines, and its last lines."""
     start, end = window
     keep = {start}
-    if start + 1 < end and lines[start + 1].startswith("cryoet "):
+    # Logs written before TomoBEAR 2.0 name the command cryoet. rename: keep
+    if start + 1 < end and lines[start + 1].startswith(show_project.COMMANDS):
         keep.add(start + 1)
     keep.update(_errors(lines, range(start + 2, end)))
     keep.update(range(max(start + 2, end - TAIL), end))

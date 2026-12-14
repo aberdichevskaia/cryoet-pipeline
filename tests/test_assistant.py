@@ -1006,6 +1006,8 @@ def test_the_guard_lets_a_line_that_only_reads_run_without_asking(command, tmp_p
         "cat ~/.ssh/id_rsa",
         "cat $HOME/.netrc",
         "ls ~/.cryoet-assistant/codex",
+        # The home under its name before TomoBEAR 2.0 too. rename: keep
+        "ls ~/.cryoet-assistant/codex ~/.tomobear-assistant/codex",  # rename: keep
         "grep -r token ~",
         "grep -rn x /",
         "cd ~ && cat .bashrc",
@@ -2190,7 +2192,8 @@ def test_codex_runs_the_guard_before_its_commands_and_patches(codex, tmp_path, m
             _patch_cell(6, _patch("*** Add File: configs/lanes/_codex_guard_check.toml", "+x")),
         ]
     )
-    env = {name: value for name, value in os.environ.items() if not name.startswith("CRYOET")}
+    env = {name: value for name, value in os.environ.items()
+           if not name.startswith(("TOMOBEAR", "CRYOET"))}  # rename: keep
     env.update({name: value for name, value in fields.items() if name != "cwd" and value})
     env["STANDIN_KEY"] = "stand-in"
     provider = (

@@ -140,6 +140,13 @@
 
 set -euo pipefail
 
+# Variables under their names before TomoBEAR 2.0, CRYOET_*, still work. rename: keep
+# Each sets its TOMOBEAR_* name when that is not set (docs/tomobear_rename.md).
+for old in ${!CRYOET_@}; do  # rename: keep
+    new=TOMOBEAR_${old#CRYOET_}  # rename: keep
+    [[ -n ${!new+x} ]] || export "$new=${!old}"
+done
+
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 client=${CRYOET_ASSISTANT_BACKEND:-claude}
 chosen=
@@ -509,6 +516,11 @@ fi
 # --- Codex ------------------------------------------------------------------------
 
 home=${CRYOET_ASSISTANT_CODEX_HOME:-$HOME/.cryoet-assistant/codex}
+# A home made before TomoBEAR 2.0 keeps its sign-in. rename: keep
+if [[ -z ${TOMOBEAR_ASSISTANT_CODEX_HOME:-} && ! -e $home \
+      && -d $HOME/.cryoet-assistant/codex ]]; then  # rename: keep
+    home=$HOME/.cryoet-assistant/codex  # rename: keep
+fi
 prompt+=$'\n\n'"$(cat "$REPO/assistant/codex/instructions.md")"
 if ((headless)); then
     # `codex exec` has no daemon and takes no -a, and whatever would ask is
@@ -616,6 +628,14 @@ mv -f "$home/hooks.json.$$" "$home/hooks.json"
 find "$home/rules" -mindepth 1 -maxdepth 1 ! -name assistant.rules -exec rm -rf {} +
 cp "$REPO/assistant/codex/assistant.rules" "$home/rules/assistant.rules.$$"
 mv -f "$home/rules/assistant.rules.$$" "$home/rules/assistant.rules"
+# A link to the skills under another name, as before TomoBEAR 2.0, would list
+# each skill twice.
+for link in "$home"/skills/*; do
+    if [[ -L $link && $link != "$home/skills/cryoet" \
+          && $(readlink "$link") == */assistant/plugin/skills ]]; then
+        rm -f "$link"
+    fi
+done
 ln -sfn "$REPO/assistant/plugin/skills" "$home/skills/cryoet"
 export CODEX_HOME=$home CRYOET_ASSISTANT_REPO=$REPO
 

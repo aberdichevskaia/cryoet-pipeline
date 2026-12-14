@@ -518,6 +518,16 @@ def test_an_environment_without_the_pipeline_names_only_the_pipeline(site):
     assert not any("imagecodecs" in text for text in texts)
 
 
+def test_an_install_under_the_other_name_is_a_problem(site):
+    # The names before and after TomoBEAR 2.0 (docs/tomobear_rename.md).
+    (other,) = [name for name in show_setup.DISTRIBUTIONS if name != "cryoet-pipeline"]
+    packages = {name: "1.0" for name, _ in show_setup.PACKAGES}
+    packages[other] = "0.9"
+    _python(site["env_bin"], {"env": _env_answer(packages=packages)})
+    (text,) = [text for _, text in _findings(_check(), True) if f"also as {other}" in text]
+    assert f"pip uninstall -y {other}" in text and "pip install -e" in text
+
+
 def test_the_pipeline_from_another_clone(site):
     _python(site["env_bin"], {"env": _env_answer(
         pipeline="/elsewhere/cryoet-pipeline/src/cryoet_pipeline/__init__.py")})
