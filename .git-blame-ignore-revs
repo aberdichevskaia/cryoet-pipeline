@@ -1,0 +1,8 @@
+# Commits that git blame passes over, to show who wrote a line rather than who
+# renamed it. GitHub reads this file by itself; a clone reads it after
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# The rename to TomoBEAR 2.0 inside the text, by scripts/rename_to_tomobear.py
+# --apply text (docs/tomobear_rename.md). The move before it, d727f44, needs no
+# line here: git blame follows a file through a rename.
+ba727f9f732d9e2d3d4e24be655b85129282fc71
