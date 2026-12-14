@@ -1761,6 +1761,14 @@ def report(snapshot: Snapshot, tools_shown: bool = False) -> None:
 
 # --- main ---------------------------------------------------------------------------
 
+def library_from_environment() -> Path | None:
+    """$TOMOBEAR_LIBRARY, or $CRYOET_LIBRARY from before TomoBEAR 2.0 (rename: keep)
+    (docs/tomobear_rename.md)."""
+    named = (os.environ.get("TOMOBEAR_LIBRARY")  # rename: keep
+             or os.environ.get("CRYOET_LIBRARY"))  # rename: keep
+    return Path(named) if named else None
+
+
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Build a snapshot of the assistant's reference library on this site "
@@ -1768,7 +1776,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--site", required=True,
                         help="the site's short name, such as mdc or munich; it starts the snapshot's name")
     parser.add_argument("--root", type=Path,
-                        default=Path(os.environ["CRYOET_LIBRARY"]) if os.environ.get("CRYOET_LIBRARY") else None,
+                        default=library_from_environment(),
                         help="the library folder that holds the snapshots (default: $CRYOET_LIBRARY)")
     parser.add_argument("--config", type=Path, action="append", default=[],
                         help="a lane config whose executables to document; may be repeated")

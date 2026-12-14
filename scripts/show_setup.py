@@ -127,6 +127,13 @@ NOT_FOR_STARTING = {
 REQUIRED_EXTRAS = ("the pipeline", "core")
 PYTHON_NEEDED = (3, 11)  # pyproject.toml, requires-python
 ENV_NAME = "cryoet-pipeline"
+# The environment's names after and before TomoBEAR 2.0, in the order
+# scripts/activate_env.sh tries them (docs/tomobear_rename.md). rename: keep
+ENV_NAMES = ("tomobear", "cryoet-pipeline")  # rename: keep
+# The pipeline's distribution under the same two names. An install under the other
+# name keeps the command it made, which runs code this clone no longer has, until
+# it is uninstalled.
+DISTRIBUTIONS = ("tomobear", "cryoet-pipeline")  # rename: keep
 
 # How the lanes name each tool, as scripts/build_library.py finds them: a lane
 # config's key first, then the variable the lane configs name it by, then its
@@ -561,6 +568,13 @@ def free_space(path: Path) -> tuple[int, int] | None:
     return stat.f_bavail * stat.f_frsize, stat.f_blocks * stat.f_frsize
 
 
+def work_folder() -> str | None:
+    """$TOMOBEAR_WORK, or $CRYOET_WORK in ~/.bashrc from before TomoBEAR 2.0 (rename: keep)
+    (docs/tomobear_rename.md)."""
+    return (os.environ.get("TOMOBEAR_WORK")  # rename: keep
+            or os.environ.get("CRYOET_WORK"))  # rename: keep
+
+
 def temp_folder() -> tuple[str, str]:
     """The folder Python, and with it pip, keeps temporary files in, and why.
 
@@ -611,7 +625,7 @@ def places(report: Report, folders: list[Path], sizes: bool) -> None:
         ("home", home, "your home folder"),
         ("this clone", ROOT, "the outputs of its lanes, unless a lane names another folder"),
     ]
-    if work := os.environ.get("CRYOET_WORK"):
+    if work := work_folder():
         wanted.append(("$CRYOET_WORK", Path(work), "your folder for the clone and the environments"))
     wanted.append(("temporary files", Path(temp), f"{temp_how}: pip unpacks downloads here"))
     if root is not None:
@@ -755,8 +769,8 @@ def env_python(env: Path) -> Path:
 
 
 def choose_env(given: str | None) -> tuple[Path | None, str]:
-    """The environment to ask: --env; else the one named cryoet-pipeline, which
-    a job activates by that name (scripts/activate_env.sh); else the active one."""
+    """The environment to ask: --env; else the one a job activates by name
+    (scripts/activate_env.sh, ENV_NAMES); else the active one."""
 
     if given:
         path = Path(given).expanduser()
@@ -767,9 +781,11 @@ def choose_env(given: str | None) -> tuple[Path | None, str]:
                 return folder / given, f"named with --env, found under {folder} ({how})"
         return None, f"--env {given}: no environment of that name or folder"
     active = os.environ.get("CONDA_PREFIX")
-    for folder, how in env_folders():
-        if env_python(folder / ENV_NAME).exists():
-            env = folder / ENV_NAME
+    for name in ENV_NAMES:
+        for folder, how in env_folders():
+            if not env_python(folder / name).exists():
+                continue
+            env = folder / name
             if active and os.path.realpath(active) == os.path.realpath(env):
                 return env, "active in this shell"
             return env, (f"found under {folder} ({how}); not active in this shell"
@@ -858,6 +874,7 @@ def environment(report: Report, given: str | None) -> dict[str, Any]:
                 f"installation'), or name it with --env")
         return facts
     names = [name for name, _ in PACKAGES]
+    names += [name for name in DISTRIBUTIONS if name not in names]
     found = ask_python(env_python(env), ENV_PROBE, json.dumps(names))
     facts.update(found)
     if "error" in found:
@@ -888,6 +905,12 @@ def environment(report: Report, given: str | None) -> dict[str, Any]:
         elif extra not in REQUIRED_EXTRAS:
             report.note(f"{name} is missing ({extra} extra): only building the reference "
                         "library needs it")
+    for other in [name for name in DISTRIBUTIONS if name != "cryoet-pipeline"]:
+        if packages.get(other):
+            report.problem(f"{env} holds the pipeline also as {other} {packages[other]}, "
+                           "whose command runs code this clone no longer has: python -m pip "
+                           f"uninstall -y {other}, then from this clone python -m pip install "
+                           "-e \".[io,viz,gpu,library]\" (docs/tomobear_rename.md)", "I-1")
     origin = found.get("pipeline")
     if origin:
         package = Path(origin).parent
@@ -1679,7 +1702,7 @@ def search_folders(extra: list[Path]) -> list[Path]:
     those that exist, each once."""
 
     roots = [Path(os.path.expanduser(root)) for root in SEARCH_ROOTS] + list(extra)
-    if work := os.environ.get("CRYOET_WORK"):
+    if work := work_folder():
         roots.append(Path(work))
     chosen: list[Path] = []
     seen: list[str] = []
@@ -1876,7 +1899,7 @@ def setup_file(report: Report) -> str:
         "# Room: the environments, the downloads and the temporary files go to your",
         "# folder on a large filesystem (docs/agent/setup.md, 'Room').",
     ]
-    work = os.environ.get("CRYOET_WORK")
+    work = work_folder()
     if work:
         lines.append(f"# CRYOET_WORK is set in your shell already: {work}")
     else:

@@ -10,6 +10,8 @@ import tomllib
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import show_failure  # noqa: E402
@@ -123,6 +125,21 @@ def test_a_crash_shows_its_command_its_error_lines_and_its_programs_log(tmp_path
     assert "beadtrack: Segmentation fault (core dumped)" in shown
     assert shown[-2:] == ["[exit_code]", "-11"]
     assert "$ newstack -bin 2 B.st B_bin2.st" not in shown
+
+
+@pytest.mark.parametrize("command", show_project.COMMANDS)
+def test_the_command_line_is_shown_under_either_name(tmp_path, command):
+    # A log keeps the command's name it was written under, before TomoBEAR 2.0 or
+    # after it (docs/tomobear_rename.md).
+    _project(tmp_path)
+    log = tmp_path / "slurm-p-cpu-123.log"
+    text = log.read_text()
+    for name in show_project.COMMANDS:
+        text = text.replace("\n" + name, "\n" + command)
+    log.write_text(text)
+    seed = _found(tmp_path)["B", "generate-fiducial-seed"]
+    texts = [line["text"] for line in seed["slurm_lines"]]
+    assert texts[1] == command + "generate-fiducial-seed --manifest outputs/p/manifests/B.json"
 
 
 def test_a_preflight_stop_and_a_job_stopped_mid_step_are_failures(tmp_path):
