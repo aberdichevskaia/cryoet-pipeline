@@ -406,7 +406,8 @@ the one go beside the other and lists the job under `not waiting for these
 jobs`. The branch starts at its own alignment and stops at the tomogram:
 
 ```bash
-python3 scripts/submit_lanes.py --dry-run docs/tutorials/ryr1/ryr1-tutorial-161-aretomo.toml \
+python3 scripts/submit_lanes.py --dry-run \
+    docs/tutorials/ryr1/ryr1-tutorial-161-aretomo.toml \
     --from-stage align-aretomo --until-stage cpu-aretomo
 ```
 

@@ -2232,6 +2232,13 @@ def test_codex_runs_the_guard_before_its_commands_and_patches(codex, tmp_path, m
     ]
     assert any(_instructions(args) in text for text in texts)
     sbatch, input_shell, patch, shell_patch, variables, lane = stand_in.outputs()
+    # Inside a Slurm job on max Codex's sandbox does not start: bwrap cannot make
+    # its folder in the job's /tmp, /stmp/slurm/<job>, which is root's alone
+    # (pytest of main in job 4160828, 11 December 2026). Codex's, not the guard's.
+    bwrap = [output for output in (variables, lane) if "bwrap: " in output]
+    if bwrap and os.environ.get("SLURM_JOB_ID"):
+        pytest.skip("Codex's sandbox cannot start in this Slurm job: "
+                    + bwrap[0].strip().splitlines()[-1][:200])
     for output in (sbatch, input_shell, patch, shell_patch):
         assert "Blocked by assistant/guard.py" in output, output
     assert "denies Edit(src/**)" in patch and "denies Edit(tests/**)" in shell_patch

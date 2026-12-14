@@ -354,7 +354,8 @@ one of your jobs is already working on these series, and each stage's options,
 which it puts to Slurm with `sbatch --test-only`.
 
 ```bash
-python3 scripts/submit_lanes.py --dry-run docs/tutorials/ryr1/ryr1-tutorial-stockholm.toml \
+python3 scripts/submit_lanes.py --dry-run \
+    docs/tutorials/ryr1/ryr1-tutorial-stockholm.toml \
     --until-stage gpu
 ```
 
@@ -416,7 +417,8 @@ failed, with a dry run first. Steps of that stage that had finished run again,
 which is why `--overwrite` is needed:
 
 ```bash
-python3 scripts/submit_lanes.py --dry-run docs/tutorials/ryr1/ryr1-tutorial-stockholm.toml \
+python3 scripts/submit_lanes.py --dry-run \
+    docs/tutorials/ryr1/ryr1-tutorial-stockholm.toml \
     --from-stage cpu --until-stage gpu --overwrite
 ```
 
@@ -452,7 +454,8 @@ replaced by yours, which is why `--overwrite` is needed. After a failed `cpu`
 job, for example:
 
 ```bash
-python3 scripts/submit_lanes.py --dry-run docs/tutorials/ryr1/ryr1-tutorial-stockholm.toml \
+python3 scripts/submit_lanes.py --dry-run \
+    docs/tutorials/ryr1/ryr1-tutorial-stockholm.toml \
     --from-stage gpu --until-stage gpu --overwrite
 ```
 
@@ -597,7 +600,8 @@ classes. With the lab's rules it starts from three references: two averages of
 that resemble nothing.
 
 ```bash
-python3 scripts/submit_lanes.py --dry-run docs/tutorials/ryr1/ryr1-tutorial-stockholm.toml \
+python3 scripts/submit_lanes.py --dry-run \
+    docs/tutorials/ryr1/ryr1-tutorial-stockholm.toml \
     --from-stage mra
 ```
 
@@ -747,7 +751,8 @@ finished iteration, the duplicates it leaves out, the two halves and a note per
 series:
 
 ```bash
-python3 scripts/export_relion.py --dry-run --run outputs/ryr1-tutorial/mra/bin8-ssn-g17 \
+python3 scripts/export_relion.py --dry-run \
+    --run outputs/ryr1-tutorial/mra/bin8-ssn-g17 \
     --class <C>
 ```
 

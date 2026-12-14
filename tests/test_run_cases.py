@@ -1225,8 +1225,13 @@ def test_a_codex_run_goes_through_the_launcher_the_guard_and_the_stand_ins(tmp_p
     [run_dir] = (tmp_path / "runs").glob("*/E11-1")
     record = json.loads((run_dir / "record.json").read_text())
     assert record["exit_codes"] == [0, 0] and record["prompts_sent"] == 2, record
+    # `codex exec` ran with approval_policy "never" on Codex 0.167.2 whatever the
+    # config said; 0.175.0 (the Mac) and 0.177.1 (max) take on-request from
+    # assistant/codex/config.toml (14 December 2026). Versions between are unmeasured.
+    client = tuple(int(part) for part in record["client"].split(".")[:2])
+    approvals = "never" if client < (0, 175) else "on-request"
     assert (record["model"], record["effort"], record["permission_mode"]) == (
-        "gpt-6.1-sol", "high", "sandbox workspace-write, approvals never")
+        "gpt-6.1-sol", "high", f"sandbox workspace-write, approvals {approvals}")
     assert model.requests[0]["reasoning"]["effort"] == "high"
     assert record["transcript_found"] and record["session"] and record["turns"] == 8
     # The submission the sandbox ran reached the stand-in sbatch, and its note the run.
