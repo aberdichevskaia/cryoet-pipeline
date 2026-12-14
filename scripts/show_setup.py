@@ -861,9 +861,11 @@ def environment(report: Report, given: str | None) -> dict[str, Any]:
     report.environment = facts
     env_manager(report, facts)
     if env is not None and "not active in this shell" in how:
+        # By the name it was found under: an environment made before TomoBEAR 2.0
+        # keeps its old name until it is next installed.
         report.note(f"the pipeline's environment is not active in this shell: its scripts run "
-                    f"with the active Python. Activate it first (micromamba activate {ENV_NAME}, "
-                    f"or conda activate {ENV_NAME})")
+                    f"with the active Python. Activate it first (micromamba activate {env.name}, "
+                    f"or conda activate {env.name})")
     if env is None:
         if how:
             report.problem(how)
