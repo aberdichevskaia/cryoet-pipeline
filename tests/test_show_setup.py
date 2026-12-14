@@ -97,8 +97,34 @@ def _env_answer(**changes) -> dict:
     return answer
 
 
+# What a site adds to an ordinary system. The stand-in site has its own of these
+# or none, and a test that removes one means that the tool is not there. Without
+# this, the real one answers from /usr/bin: on a node of max, sinfo, quota and
+# GPFS's mmlsquota did (pytest of main, 11 December 2026), where a Mac has none.
+SITE_TOOLS = frozenset({
+    "sinfo", "squeue", "sbatch", "srun", "salloc", "scontrol", "sacct",
+    "nvidia-smi", "nvcc", "cuobjdump", "ldd",
+    "quota", "mmlsquota", "lfs",
+    "conda", "mamba", "micromamba",
+    "ctffind", "newstack", "MotionCor3", "AreTomo", "AreTomo2", "AreTomo3", "membrain",
+    "claude", "codex",
+})
+
+
+@pytest.fixture(scope="session")
+def system_bin(tmp_path_factory) -> Path:
+    """/usr/bin and /bin without SITE_TOOLS, as links in one folder."""
+    folder = tmp_path_factory.mktemp("system-bin")
+    for directory in ("/usr/bin", "/bin"):
+        for entry in os.scandir(directory):
+            link = folder / entry.name
+            if entry.name not in SITE_TOOLS and not os.path.lexists(link):
+                link.symlink_to(entry.path)
+    return folder
+
+
 @pytest.fixture
-def site(tmp_path, monkeypatch):
+def site(tmp_path, monkeypatch, system_bin):
     """A GPU node with the pipeline's environment, the group's tools and Slurm,
     each a stand-in. Returns its folders, to change before the check runs."""
 
@@ -152,7 +178,7 @@ def site(tmp_path, monkeypatch):
                 "MEMBRAIN_CKPT", "IMOD_DIR", "ENV_MANAGER", "CRYOET_WORK", "TEMP", "TMP",
                 "LD_LIBRARY_PATH"):
             monkeypatch.delenv(name)
-    monkeypatch.setenv("PATH", f"{bin_}:/usr/bin:/bin")
+    monkeypatch.setenv("PATH", f"{bin_}:{system_bin}")
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("TMPDIR", str(temp))
     monkeypatch.setenv("MAMBA_ROOT_PREFIX", str(root))
@@ -169,6 +195,13 @@ def site(tmp_path, monkeypatch):
     # here it would ask GitHub every time.
     monkeypatch.setattr(show_setup, "clone_state", lambda report, root=None: None)
     monkeypatch.setattr(show_setup, "SYS_PCI", tmp_path / "no-pci")
+    monkeypatch.setattr(show_setup, "MMLSQUOTA", tmp_path / "no-mmlsquota")
+    # The node's own /tmp, which a $TMPDIR naming no folder falls back to, is
+    # small on max, and the check then names a second E-1 the test does not ask
+    # about (pytest of main, 11 December 2026).
+    system_temp = tmp_path / "system-tmp"
+    system_temp.mkdir()
+    monkeypatch.setattr(show_setup, "SYSTEM_TEMP", (str(system_temp),))
     # A GPU node: its kernel has loaded NVIDIA's driver.
     driver = tmp_path / "proc-driver-nvidia"
     driver.mkdir()
@@ -427,7 +460,12 @@ def test_a_nearly_full_filesystem_is_named_once(site, monkeypatch):
 def test_sizes_measures_each_place(site):
     data = site["tmp"] / "data"
     data.mkdir()
-    (data / "frames.tif").write_bytes(b"x" * 300_000)
+    with open(data / "frames.tif", "wb") as frames:
+        frames.write(b"x" * 300_000)
+        # du gave 1 KB for this folder on max's GPFS (11 December 2026), as if the
+        # file's blocks were not counted yet; fsync is to make them count.
+        frames.flush()
+        os.fsync(frames.fileno())
     report = _check("--folder", str(data), "--sizes")
     folder = next(place for place in report.places if place.label == "--folder")
     assert folder.size is not None and folder.size >= 300_000

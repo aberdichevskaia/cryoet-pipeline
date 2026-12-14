@@ -511,8 +511,11 @@ fi
 home=${CRYOET_ASSISTANT_CODEX_HOME:-$HOME/.cryoet-assistant/codex}
 prompt+=$'\n\n'"$(cat "$REPO/assistant/codex/instructions.md")"
 if ((headless)); then
-    # `codex exec` has no daemon and no approvals to set: it asks nobody, so
-    # whatever would ask is refused (Codex 0.167.2: approval_policy "never").
+    # `codex exec` has no daemon and takes no -a, and whatever would ask is
+    # refused. Codex 0.167.2 ran it with approval_policy "never" and says
+    # "rejected"; 0.175.0 and 0.177.1 take "on-request" from config.toml (a run's
+    # record, 14 December 2026) and say "approval request failed"
+    # (tests/test_assistant.py, test_codex_runs_the_guard_before_its_commands_and_patches).
     for one in ${forwarded[@]+"${forwarded[@]}"}; do
         if [[ "$one" == --no-alt-screen ]]; then
             echo "scripts/assistant: --no-alt-screen is for a session, not a headless run (-p)" >&2

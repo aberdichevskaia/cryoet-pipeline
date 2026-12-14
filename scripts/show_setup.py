@@ -215,6 +215,11 @@ PCI_IDS = (Path("/usr/share/hwdata/pci.ids"), Path("/usr/share/misc/pci.ids"),
 # it.
 NVIDIA_DRIVER = Path("/proc/driver/nvidia")
 DRIVER_LIBRARIES = ("libcuda.so.1", "libcuda.so")
+# Where Python looks for a temporary folder after $TMPDIR, $TEMP and $TMP
+# (tempfile, gettempdir).
+SYSTEM_TEMP = ("/tmp", "/var/tmp", "/usr/tmp")
+# GPFS installs its commands here, off PATH unless a site adds the folder.
+MMLSQUOTA = Path("/usr/lpp/mmfs/bin/mmlsquota")
 
 # The variable each tool is named by in a shell, for the lines of a setup file.
 VARIABLES = {"imod": "IMOD_DIR", "ctffind": "CTFFIND5", "motioncor3": "MOTIONCOR3",
@@ -565,7 +570,7 @@ def temp_folder() -> tuple[str, str]:
     that nothing is written."""
 
     candidates = [(os.environ.get(name), f"${name}") for name in ("TMPDIR", "TEMP", "TMP")]
-    candidates += [(folder, "the system's default") for folder in ("/tmp", "/var/tmp", "/usr/tmp")]
+    candidates += [(folder, "the system's default") for folder in SYSTEM_TEMP]
     for folder, how in candidates:
         if folder and os.path.isdir(folder) and os.access(folder, os.W_OK | os.X_OK):
             return folder, how
@@ -700,8 +705,8 @@ def quotas(report: Report) -> None:
         return
     for name, command in QUOTA_TOOLS:
         program = shutil.which(name)
-        if program is None and name == "mmlsquota" and os.path.isfile("/usr/lpp/mmfs/bin/mmlsquota"):
-            program = "/usr/lpp/mmfs/bin/mmlsquota"
+        if program is None and name == "mmlsquota" and MMLSQUOTA.is_file():
+            program = str(MMLSQUOTA)
         if program is None:
             continue
         result = run([program, *command[1:]])
