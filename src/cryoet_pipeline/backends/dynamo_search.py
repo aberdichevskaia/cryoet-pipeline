@@ -426,7 +426,11 @@ def local_correlation(template, mask, particle_fft, particle_squared_fft):
     if count < 2:
         raise ValueError("rotated mask has fewer than two supported voxels")
     t = np.where(valid, template - np.asarray(template)[valid].mean(), 0)
-    norm = np.linalg.norm(t)
+    # NumPy's own sum, not np.linalg.norm: that is BLAS's dot product, which
+    # OpenBLAS can split among its threads, and on max a search then differed in
+    # its last bits between one process and its single-threaded workers, until
+    # OMP/OPENBLAS/MKL_NUM_THREADS=1 (jobs 4160828 and 4171027, December 2026).
+    norm = float(np.sqrt(np.sum(t * t)))
     if norm == 0:
         raise ValueError("zero-variance rotated template")
     fm = np.fft.fftn(valid.astype(float))
@@ -632,7 +636,8 @@ def search_particles(particles, reference, mask, starts, tilt_ranges, settings, 
     particles are independent and can be shared among processes. Each is still
     searched by the same code on the same float64 inputs, and nothing in the
     search sums across threads (the rotation is elementwise, NumPy's FFT is
-    single-threaded), so the result does not depend on `workers`. Workers are
+    single-threaded, the template's norm is NumPy's sum rather than BLAS's dot
+    product), so the result does not depend on `workers`. Workers are
     spawned, not forked, because a fork after torch has started its thread pools
     can deadlock; a script that reaches this with `workers > 1` therefore needs
     an `if __name__ == "__main__":` guard, as spawned workers import it again.
