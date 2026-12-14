@@ -97,8 +97,9 @@ def test_pyproject_gets_the_version_and_keeps_the_old_command():
         'tomobear = "tomobear.cli:app"\n'
         'cryoet = "tomobear.cli:app"  # the command\'s name before TomoBEAR 2.0, rename: keep\n')
     assert not result.leftovers
-    # Run again, on the renamed file, it changes nothing.
-    assert rename.rename_text("pyproject.toml", result.text).text == result.text
+    # Run again, on the renamed file, it changes nothing and counts nothing.
+    again = rename.rename_text("pyproject.toml", result.text)
+    assert again.text == result.text and not again.renamed
 
 
 def test_the_recorded_runs_are_not_read():

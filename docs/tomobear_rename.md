@@ -113,9 +113,10 @@ Then:
    and on working_branch `git cherry-pick`, in the order listed, each line marked
    `+` except 4895cd2.
    Then step 2's two commits on working_branch, its own text commit in its
-   `.git-blame-ignore-revs`, and the tests. On 14 December 2026 main's six such
-   commits (bdd8d08 to a9a5c2b) went onto working_branch (7c787d3) without a
-   conflict. The script then renamed 2026 names in 342 files and left no line for
+   `.git-blame-ignore-revs`, and the tests. Commits main gets after its rename are
+   written under the new names, so they go onto working_branch after its own.
+   On 14 December 2026 main's six such commits (bdd8d08 to a9a5c2b) went onto
+   working_branch (7c787d3) without a conflict. The script then renamed 2026 names in 342 files and left no line for
    a hand. The dashboard's pages (JavaScript, HTML, CSS) hold no old name. Its
    Python changes its imports, the cookie `cryoet_results_<port>`, whose token
    is new at every start of the server anyway, and the variable `CRYOET_SSH_LOGIN`,

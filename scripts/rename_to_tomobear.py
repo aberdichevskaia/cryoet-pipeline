@@ -177,8 +177,11 @@ OLD_COMMAND = ('cryoet = "tomobear.cli:app"  # the command\'s name before TomoBE
 
 
 def pyproject_after(text: str, renamed: Counter[str]) -> str:
-    text, count = VERSION.subn('version = "2.0.0"', text, count=1)
-    renamed["pyproject.toml: version 2.0.0"] += count
+    # Counted only when it changes, so that a renamed clone reports nothing to do.
+    version = VERSION.search(text)
+    if version and version.group(0) != 'version = "2.0.0"':
+        text = text[:version.start()] + 'version = "2.0.0"' + text[version.end():]
+        renamed["pyproject.toml: version 2.0.0"] += 1
     if OLD_COMMAND not in text:
         text, count = COMMAND.subn(lambda match: match.group(0) + OLD_COMMAND, text, count=1)
         renamed["pyproject.toml: the old command kept as a second name"] += count
