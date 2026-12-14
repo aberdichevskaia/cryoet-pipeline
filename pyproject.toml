@@ -3,8 +3,8 @@ requires = ["hatchling>=1.25"]
 build-backend = "hatchling.build"
 
 [project]
-name = "cryoet-pipeline"
-version = "0.1.0"
+name = "tomobear"
+version = "2.0.0"
 description = "Extensible Python pipeline for cryo-ET preprocessing from raw tilt movies to tomograms."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -12,9 +12,9 @@ license = { text = "MIT" }
 authors = [
   { name = "Anna Berdichevskaia" }
 ]
-# Every cryoet command imports torch, mrcfile, zarr and matplotlib (measured on
+# Every tomobear command imports torch, mrcfile, zarr and matplotlib (measured on
 # 22 November 2026 by blocking each import), so what were the io, gpu and viz
-# extras is needed by any install: a plain `pip install -e .` gave a cryoet that
+# extras is needed by any install: a plain `pip install -e .` gave a tomobear that
 # did not start.
 dependencies = [
   "numpy>=1.26",
@@ -51,10 +51,11 @@ dev = [
 ]
 
 [project.scripts]
-cryoet = "cryoet_pipeline.cli:app"
+tomobear = "tomobear.cli:app"
+cryoet = "tomobear.cli:app"  # the command's name before TomoBEAR 2.0, rename: keep
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/cryoet_pipeline"]
+packages = ["src/tomobear"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -69,4 +70,4 @@ select = ["E", "F", "I", "UP", "B"]
 [tool.mypy]
 python_version = "3.11"
 strict = true
-packages = ["cryoet_pipeline"]
+packages = ["tomobear"]

@@ -13,35 +13,35 @@ from typing import Annotated, Any, cast
 
 import typer
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.alignment import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.alignment import (
     ImodTiltXcorrAlignmentBackend,
     align_and_register,
 )
-from cryoet_pipeline.backends.alignment_qc import (
+from tomobear.backends.alignment_qc import (
     ImodCoarseAlignmentQcBackend,
     evaluate_coarse_alignment_and_register,
 )
-from cryoet_pipeline.backends.aretomo_alignment import (
+from tomobear.backends.aretomo_alignment import (
     AretomoAlignmentBackend,
     aretomo_align_and_register,
 )
-from cryoet_pipeline.backends.ctf import (
+from tomobear.backends.ctf import (
     Ctffind5CtfEstimationBackend,
     ImodCtfPhaseFlipBackend,
     ImodCtfPlotterEstimationBackend,
     correct_ctf_and_register,
     estimate_ctf_and_register,
 )
-from cryoet_pipeline.backends.defocus_hint import (
+from tomobear.backends.defocus_hint import (
     Ctffind5DefocusHintBackend,
     estimate_defocus_hint_and_register,
 )
-from cryoet_pipeline.backends.dynamo_search import (
+from tomobear.backends.dynamo_search import (
     DynamoAverageBackend,
     DynamoSearchRefinementBackend,
 )
-from cryoet_pipeline.backends.fiducials import (
+from tomobear.backends.fiducials import (
     ImodAutofidseedBackend,
     ImodBeadtrackBackend,
     ImodPatchSeedBackend,
@@ -49,27 +49,27 @@ from cryoet_pipeline.backends.fiducials import (
     generate_seed_and_register,
     track_fiducials_and_register,
 )
-from cryoet_pipeline.backends.final_stack import (
+from tomobear.backends.final_stack import (
     ImodFinalAlignedStackBackend,
     build_final_stack_and_register,
 )
-from cryoet_pipeline.backends.fine_alignment import (
+from tomobear.backends.fine_alignment import (
     ImodTiltalignBackend,
     fine_align_and_register,
 )
-from cryoet_pipeline.backends.motion import (
+from tomobear.backends.motion import (
     AverageMotionCorrectionBackend,
     MotionCor3MotionCorrectionBackend,
     PhaseCorrelationMotionCorrectionBackend,
     correct_and_register,
     motion_qc_and_register,
 )
-from cryoet_pipeline.backends.picking import (
+from tomobear.backends.picking import (
     PytomMatchPickBackend,
     parse_volume_split,
     pick_and_register,
 )
-from cryoet_pipeline.backends.protocols import (
+from tomobear.backends.protocols import (
     BackendContext,
     CoarseAlignmentQcBackend,
     CtfCorrectionBackend,
@@ -89,20 +89,20 @@ from cryoet_pipeline.backends.protocols import (
     TemplatePreparationBackend,
     TiltAlignmentBackend,
 )
-from cryoet_pipeline.backends.reconstruction import (
+from tomobear.backends.reconstruction import (
     ImodTiltReconstructionBackend,
     reconstruct_and_register,
 )
-from cryoet_pipeline.backends.restoration import (
+from tomobear.backends.restoration import (
     IsoNet2RestorationBackend,
     restore_and_register,
 )
-from cryoet_pipeline.backends.segmentation import (
+from tomobear.backends.segmentation import (
     MemBrainSegSegmentationBackend,
     segment_and_register,
 )
-from cryoet_pipeline.backends.stack import SimpleTiltStackBackend, build_stack_and_register
-from cryoet_pipeline.backends.subtomogram import (
+from tomobear.backends.stack import SimpleTiltStackBackend, build_stack_and_register
+from tomobear.backends.subtomogram import (
     ConeSearchRefinementBackend,
     CubicCropExtractionBackend,
     FftRefinementAveragingBackend,
@@ -110,20 +110,20 @@ from cryoet_pipeline.backends.subtomogram import (
     extract_and_register,
     torch_device_for_preference,
 )
-from cryoet_pipeline.backends.template import (
+from tomobear.backends.template import (
     PytomTemplateBackend,
     prepare_template_and_register,
 )
-from cryoet_pipeline.bypass_external_inputs import (
+from tomobear.bypass_external_inputs import (
     import_external_picks_for_extraction,
     import_external_tomogram_for_extraction,
 )
-from cryoet_pipeline.class_visualization import (
+from tomobear.class_visualization import (
     read_chosen_classes,
     write_classes_visualization,
 )
-from cryoet_pipeline.emdb import fetch_emdb_map, normalize_emdb_id
-from cryoet_pipeline.empiar import (
+from tomobear.emdb import fetch_emdb_map, normalize_emdb_id
+from tomobear.empiar import (
     DEFAULT_EMPIAR_10164_LAYOUT,
     DEFAULT_EMPIAR_ID,
     DEFAULT_RETRIES,
@@ -134,16 +134,16 @@ from cryoet_pipeline.empiar import (
     download_files,
     load_dataset_layout,
 )
-from cryoet_pipeline.external_stack import import_external_tilt_stack
-from cryoet_pipeline.fsc import (
+from tomobear.external_stack import import_external_tilt_stack
+from tomobear.fsc import (
     build_half_set_average,
     compute_and_write_fsc_report,
     load_mask,
     load_mrc_volume,
     plot_fsc_curve,
 )
-from cryoet_pipeline.methods_record import MethodsRefused, write_methods_record
-from cryoet_pipeline.models import (
+from tomobear.methods_record import MethodsRefused, write_methods_record
+from tomobear.models import (
     AlignmentFrame,
     Artifact,
     ArtifactKind,
@@ -152,8 +152,8 @@ from cryoet_pipeline.models import (
     SeriesEntry,
     TiltSeriesManifest,
 )
-from cryoet_pipeline.particles_import import import_particles
-from cryoet_pipeline.pick_geometry import (
+from tomobear.particles_import import import_particles
+from tomobear.pick_geometry import (
     AXIS_DIRECTIONS,
     DEFAULT_ANGLE_TOLERANCE_DEG,
     DEFAULT_NORMAL_PATCH_RADIUS_ANGSTROM,
@@ -162,7 +162,7 @@ from cryoet_pipeline.pick_geometry import (
     filter_picks_by_membrane,
     summary_lines,
 )
-from cryoet_pipeline.pick_selection import (
+from tomobear.pick_selection import (
     RecommendedMultiple,
     ScoreThreshold,
     default_thresholds_path,
@@ -175,17 +175,17 @@ from cryoet_pipeline.pick_selection import (
     thresholds_from_json,
     write_thresholds_template,
 )
-from cryoet_pipeline.picks_import import import_edited_picks, import_picks
-from cryoet_pipeline.picks_visualization import (
+from tomobear.picks_import import import_edited_picks, import_picks
+from tomobear.picks_visualization import (
     resolve_sphere_radius,
     write_picks_visualization,
 )
-from cryoet_pipeline.project import ProjectExistsError, describe_manifest, initialize_project
-from cryoet_pipeline.reports.collect import SeriesArtifacts
-from cryoet_pipeline.runtime import normalize_device, resolve_device
-from cryoet_pipeline.storage import resolve_storage_policy
-from cryoet_pipeline.tomogram_export import ExportRefused, export_tomogram, tilt_angles_of
-from cryoet_pipeline.tomogram_import import ORIENTATIONS, ImportRefused, import_tomogram
+from tomobear.project import ProjectExistsError, describe_manifest, initialize_project
+from tomobear.reports.collect import SeriesArtifacts
+from tomobear.runtime import normalize_device, resolve_device
+from tomobear.storage import resolve_storage_policy
+from tomobear.tomogram_export import ExportRefused, export_tomogram, tilt_angles_of
+from tomobear.tomogram_import import ORIENTATIONS, ImportRefused, import_tomogram
 
 app = typer.Typer(help="cryo-ET preprocessing pipeline MVP.")
 
@@ -4381,15 +4381,15 @@ def report(
     """Write a PDF for biologists: each series' tomogram, CTF, membranes and picks."""
 
     try:
-        from cryoet_pipeline.reports.pdf import write_report
+        from tomobear.reports.pdf import write_report
     except ImportError as exc:
         raise typer.BadParameter(
             f"the report draws with matplotlib, which is not installed ({exc}); install the "
             "viz extra: pip install -e '.[viz]'",
             param_hint="project",
         ) from exc
-    from cryoet_pipeline.reports.collect import load_series
-    from cryoet_pipeline.reports.timing import load_step_runs
+    from tomobear.reports.collect import load_series
+    from tomobear.reports.timing import load_step_runs
 
     registry_path = project / "artifacts.json"
     if not registry_path.is_file():
@@ -4547,9 +4547,9 @@ def _software_description() -> str:
     """This package's version and, from a git checkout, the commit it was run from."""
 
     try:
-        description = f"cryoet-pipeline {package_version('cryoet-pipeline')}"
+        description = f"tomobear {package_version('tomobear')}"
     except PackageNotFoundError:
-        description = "cryoet-pipeline"
+        description = "tomobear"
     source = str(Path(__file__).resolve().parent)
     try:
         commit = subprocess.run(
@@ -5516,7 +5516,7 @@ def compare_maps_command(
 ) -> None:
     """Show several maps (template, averages, classes) sliced and scaled identically."""
 
-    from cryoet_pipeline.map_comparison import ComparedMap, load_map, render_map_comparison
+    from tomobear.map_comparison import ComparedMap, load_map, render_map_comparison
 
     parsed = [_parse_map_spec(spec) for spec in map_specs]
     bright = {name.replace("\\n", "\n") for name in protein_bright or []}
@@ -6660,7 +6660,7 @@ def _derived_low_pass_angstrom(
     until someone counts the picks, and by then half an hour of GPU is spent.
     """
 
-    from cryoet_pipeline.resolution import low_pass_from_alignment_residual
+    from tomobear.resolution import low_pass_from_alignment_residual
 
     built_from = (
         [

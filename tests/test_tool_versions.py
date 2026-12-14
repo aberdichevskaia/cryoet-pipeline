@@ -1,4 +1,4 @@
-"""Tests for cryoet_pipeline.tool_versions: bounded probes, and each tool's
+"""Tests for tomobear.tool_versions: bounded probes, and each tool's
 version read the way the tool states it."""
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from cryoet_pipeline import tool_versions as tv
+from tomobear import tool_versions as tv
 
 
 def stand_in(folder: Path, name: str, body: str) -> Path:

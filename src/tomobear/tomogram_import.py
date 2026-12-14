@@ -39,9 +39,9 @@ import mrcfile  # type: ignore[import-untyped]
 import numpy as np
 import zarr
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.protocols import _VARIANT_PATTERN
-from cryoet_pipeline.models import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.protocols import _VARIANT_PATTERN
+from tomobear.models import (
     Artifact,
     ArtifactKind,
     AxisOrder,
@@ -52,10 +52,10 @@ from cryoet_pipeline.models import (
     TiltImage,
     TiltSeriesManifest,
 )
-from cryoet_pipeline.mrc_validation import validate_complete_mrc
-from cryoet_pipeline.particles import read_star_loop
-from cryoet_pipeline.run_lock import run_lock
-from cryoet_pipeline.runs import (
+from tomobear.mrc_validation import validate_complete_mrc
+from tomobear.particles import read_star_loop
+from tomobear.run_lock import run_lock
+from tomobear.runs import (
     Attempt,
     RunInput,
     RunRecord,
@@ -65,7 +65,7 @@ from cryoet_pipeline.runs import (
     fingerprint,
     writing,
 )
-from cryoet_pipeline.wedge_check import WedgeMeasurement, measure_wedge
+from tomobear.wedge_check import WedgeMeasurement, measure_wedge
 
 STEP = "import-tomogram"
 STEP_VERSION = 1

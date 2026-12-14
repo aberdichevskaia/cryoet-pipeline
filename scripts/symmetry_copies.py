@@ -24,10 +24,10 @@ from pathlib import Path
 
 import numpy as np
 
-from cryoet_pipeline.mra_runs import PARTICLES, PLAN, node_folder, run_path
-from cryoet_pipeline.particle_tables import read_particle_table
-from cryoet_pipeline.runs import completed
-from cryoet_pipeline.symmetry_expansion import (
+from tomobear.mra_runs import PARTICLES, PLAN, node_folder, run_path
+from tomobear.particle_tables import read_particle_table
+from tomobear.runs import completed
+from tomobear.symmetry_expansion import (
     SymmetryExpansion,
     copy_disagreement,
     stride_of_copies,

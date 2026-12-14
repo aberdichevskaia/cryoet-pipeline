@@ -34,8 +34,8 @@ from dataclasses import dataclass
 from math import isclose
 from pathlib import Path
 
-from cryoet_pipeline.models import TiltImage, TiltSeriesManifest
-from cryoet_pipeline.movies import agreed_pixel_spacing, inspect_movie
+from tomobear.models import TiltImage, TiltSeriesManifest
+from tomobear.movies import agreed_pixel_spacing, inspect_movie
 
 FRAME_PATTERN_GROUPS = ("series", "tilt", "angle")
 

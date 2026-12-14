@@ -148,7 +148,7 @@ set -euo pipefail
 
 REPO=${SLURM_SUBMIT_DIR:?not running under Slurm}
 [[ -f "$REPO/scripts/run_cases.py" ]] \
-    || { echo "submit from the root of a cryoet-pipeline clone, not $REPO" >&2; exit 1; }
+    || { echo "submit from the root of a tomobear clone, not $REPO" >&2; exit 1; }
 cd "$REPO"
 
 [[ -n "${MODEL:-}" ]] || { echo "MODEL is not set" >&2; exit 1; }

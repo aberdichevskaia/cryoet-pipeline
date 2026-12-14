@@ -5,8 +5,8 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.models import Artifact, ArtifactKind, AxisOrder, StorageRole
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.models import Artifact, ArtifactKind, AxisOrder, StorageRole
 
 
 def test_artifact_registry_adds_and_queries_lineage(tmp_path: Path) -> None:

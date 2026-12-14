@@ -1,4 +1,4 @@
-"""scripts/show_tilts.py and cryoet_pipeline.tilt_preview, on synthetic tilt series.
+"""scripts/show_tilts.py and tomobear.tilt_preview, on synthetic tilt series.
 
 A synthetic series is a slab of faint blobs and gold beads, projected about an
 axis at a known IMOD angle: the axis the tilts give must come back, the beads
@@ -14,8 +14,8 @@ import numpy as np
 import pytest
 import tifffile
 
-from cryoet_pipeline import tilt_preview
-from cryoet_pipeline.tilt_preview import (
+from tomobear import tilt_preview
+from tomobear.tilt_preview import (
     TiltPicture,
     axis_difference,
     circular_median,
@@ -240,8 +240,8 @@ def _tiff_folder(tmp_path: Path, *, axis_deg: float, beads: int = 0, blank=()) -
 
 
 def _manifest(folder: Path):
-    from cryoet_pipeline.models import ProjectConfig
-    from cryoet_pipeline.project import load_tilt_series_manifest
+    from tomobear.models import ProjectConfig
+    from tomobear.project import load_tilt_series_manifest
 
     config = ProjectConfig(frames_dir=folder, frames_pattern=PATTERN,
                            output_dir=Path("/dev/null"))

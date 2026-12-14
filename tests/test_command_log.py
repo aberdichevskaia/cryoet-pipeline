@@ -3,7 +3,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from cryoet_pipeline.backends.command_log import (
+from tomobear.backends.command_log import (
     collapse_progress,
     command_log_text,
     write_command_log,

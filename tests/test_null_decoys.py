@@ -19,13 +19,13 @@ import zarr
 from test_wedge import _manifest
 from typer.testing import CliRunner
 
-from cryoet_pipeline import cli
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.picking import tomogram_search_mask
-from cryoet_pipeline.backends.protocols import variant_label, variant_suffix
-from cryoet_pipeline.models import Artifact, ArtifactKind, AxisOrder, TiltSeriesManifest
-from cryoet_pipeline.null_volumes import phase_randomised
-from cryoet_pipeline.reports.classification import SEARCHED_DECOY_KIND
+from tomobear import cli
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.picking import tomogram_search_mask
+from tomobear.backends.protocols import variant_label, variant_suffix
+from tomobear.models import Artifact, ArtifactKind, AxisOrder, TiltSeriesManifest
+from tomobear.null_volumes import phase_randomised
+from tomobear.reports.classification import SEARCHED_DECOY_KIND
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -429,7 +429,7 @@ def test_the_dry_run_prints_both_commands_and_makes_nothing(project: Path) -> No
         capture_output=True, text=True, check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert "cryoet pick-particles" in result.stdout and "cryoet extract-particles" in result.stdout
+    assert "tomobear pick-particles" in result.stdout and "tomobear extract-particles" in result.stdout
     assert "--variant bin8-null" in result.stdout
     registry = ArtifactRegistry.load(project / "artifacts.json")
     assert [artifact.id for artifact in registry.by_kind(ArtifactKind.TOMOGRAM)] == [

@@ -106,7 +106,7 @@ def fsc_shells(odd: np.ndarray, even: np.ndarray, mask: np.ndarray,
     0.5 before its final descent; and the crossing in A, when the pixel size is known."""
     import torch
 
-    from cryoet_pipeline.fsc import compute_fsc_curve
+    from tomobear.fsc import compute_fsc_curve
 
     weight = np.asarray(mask, dtype=np.float32)
     a, b = (torch.from_numpy(np.ascontiguousarray(np.asarray(half, dtype=np.float32) * weight))
@@ -125,7 +125,7 @@ def class_shells(particles: Sequence[np.ndarray], step: Any,
     """Each surviving class of an iteration (`dynamo_mra.MraIteration`) with two members
     or more: its odd and even members averaged at the iteration's poses, and their
     `fsc_shells`."""
-    from cryoet_pipeline.backends.dynamo_search import average_class
+    from tomobear.backends.dynamo_search import average_class
 
     found: dict[int, tuple[int, float | None]] = {}
     for channel in step.surviving:

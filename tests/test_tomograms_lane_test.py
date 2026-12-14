@@ -24,9 +24,9 @@ import pytest
 import zarr
 from test_picks_import import _pytom_star, scene  # noqa: F401  (scene is a fixture)
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.models import Artifact, ArtifactKind, AxisOrder
-from cryoet_pipeline.tomogram_import import import_tomogram
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.models import Artifact, ArtifactKind, AxisOrder
+from tomobear.tomogram_import import import_tomogram
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))

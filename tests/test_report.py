@@ -23,9 +23,9 @@ import torch
 import zarr
 from typer.testing import CliRunner
 
-from cryoet_pipeline import cli
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.models import (
+from tomobear import cli
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.models import (
     AlignmentTransform,
     Artifact,
     ArtifactKind,
@@ -34,7 +34,7 @@ from cryoet_pipeline.models import (
     TiltImage,
     TiltSeriesManifest,
 )
-from cryoet_pipeline.reports.collect import (
+from tomobear.reports.collect import (
     QC_STEPS,
     PickTable,
     QcRecord,
@@ -52,14 +52,14 @@ from cryoet_pipeline.reports.collect import (
     summary_row,
     written_again_after_use,
 )
-from cryoet_pipeline.reports.imaging import (
+from tomobear.reports.imaging import (
     choose_depths,
     crop_centered,
     random_positions,
     rank_bands,
     sphere_sections,
 )
-from cryoet_pipeline.reports.timing import (
+from tomobear.reports.timing import (
     STEPS,
     StepTime,
     Timing,
@@ -73,17 +73,17 @@ from cryoet_pipeline.reports.timing import (
     took,
     written_by,
 )
-from cryoet_pipeline.rotations import relion_euler_to_matrix, resample_volume_zyx
-from cryoet_pipeline.score_preview import score_preview_from_volume, write_score_preview
+from tomobear.rotations import relion_euler_to_matrix, resample_volume_zyx
+from tomobear.score_preview import score_preview_from_volume, write_score_preview
 
 pytest.importorskip("matplotlib")
 
 from matplotlib.figure import Figure  # noqa: E402
 
-from cryoet_pipeline.reports import imaging, style  # noqa: E402
-from cryoet_pipeline.reports.sections import alignment as alignment_pages  # noqa: E402
-from cryoet_pipeline.reports.sections import ctf, front, gallery, picking  # noqa: E402
-from cryoet_pipeline.reports.sections import tomogram as tomogram_pages  # noqa: E402
+from tomobear.reports import imaging, style  # noqa: E402
+from tomobear.reports.sections import alignment as alignment_pages  # noqa: E402
+from tomobear.reports.sections import ctf, front, gallery, picking  # noqa: E402
+from tomobear.reports.sections import tomogram as tomogram_pages  # noqa: E402
 
 _ANGLES = [-40.0, -20.0, 0.0, 20.0, 40.0]
 # Dose-symmetric: 0 deg first, then +20, -20, +40, -40. PriorRecordDose is the
@@ -243,7 +243,7 @@ def test_an_aretomo_alignment_is_read_from_aretomo_s_own_log(tmp_path: Path) -> 
 
 
 def test_projection_matching_is_paired_by_tilt_or_not_at_all() -> None:
-    from cryoet_pipeline.reports.collect import load_projection_matching
+    from tomobear.reports.collect import load_projection_matching
 
     angles = np.asarray([-37.0, -17.0, 3.0, 23.0])
 
@@ -342,7 +342,7 @@ def _aretomo_log(passes: list[tuple[float, ...]]) -> str:
 
 
 def test_projection_matching_is_read_in_rounds_with_the_passes_aretomo_undid() -> None:
-    from cryoet_pipeline.reports.collect import load_projection_matching
+    from tomobear.reports.collect import load_projection_matching
 
     angles = np.asarray([-6.0, -3.0, 9.0, 12.0])
     real_like = [(68.0, 1.0, 9.0), (1.0, 0.5, 0.8), (6.0, 2.0, 1.0), (0.5, 0.4, 0.9),
@@ -406,7 +406,7 @@ def test_aretomo3_passes_are_read_in_pairs_with_no_stop_line() -> None:
     it prints no new axis before the pair after its second thickness measurement,
     so a round must be a pair, not what lies between two axes."""
 
-    from cryoet_pipeline.reports.collect import load_projection_matching
+    from tomobear.reports.collect import load_projection_matching
 
     angles = np.asarray([-6.0, -3.0, 9.0, 12.0])
     tilts = [-6.0, 9.0, 12.0]
@@ -961,8 +961,8 @@ def _aretomo_alignment(
 
     import subprocess
 
-    from cryoet_pipeline.backends.aretomo_alignment import _qc as aretomo_qc
-    from cryoet_pipeline.backends.command_log import command_log_text
+    from tomobear.backends.aretomo_alignment import _qc as aretomo_qc
+    from tomobear.backends.command_log import command_log_text
 
     pixel = 1.25
     offset = 0.0 if aretomo3 else _ARETOMO_OFFSET
@@ -1341,8 +1341,8 @@ def test_aligned_tilts_page_shows_only_views_the_stack_holds() -> None:
 
     import numpy as np
 
-    from cryoet_pipeline.reports.collect import AlignmentInfo
-    from cryoet_pipeline.reports.sections.alignment import _left_out_for_ctf, _shown_views
+    from tomobear.reports.collect import AlignmentInfo
+    from tomobear.reports.sections.alignment import _left_out_for_ctf, _shown_views
 
     alignment = AlignmentInfo(
         method="gold beads",
@@ -1382,7 +1382,7 @@ def test_ctf_page_colours_tilts_without_thon_rings(tmp_path: Path) -> None:
 
     from matplotlib.colors import to_rgba
 
-    from cryoet_pipeline.reports import style
+    from tomobear.reports import style
 
     project = _project(tmp_path)
     registry = ArtifactRegistry.load(project / "artifacts.json")
@@ -1915,7 +1915,7 @@ def test_the_report_command_reads_the_lane_timings(tmp_path: Path, monkeypatch) 
         drawn.extend(reports)
         return type("Outcome", (), {"path": path, "pages": 0, "problems": []})()
 
-    monkeypatch.setattr("cryoet_pipeline.reports.pdf.write_report", capture)
+    monkeypatch.setattr("tomobear.reports.pdf.write_report", capture)
     result = CliRunner().invoke(cli.app, ["report", "--project", str(project), "--variant",
                                           "bin8"])
 

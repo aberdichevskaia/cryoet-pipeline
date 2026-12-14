@@ -157,7 +157,7 @@ def test_submit_does_not_pass_on_an_inherited_overwrite_either(lane, monkeypatch
 
 
 def test_the_assistant_submits_the_dry_run_it_showed_and_only_once(lane, capsys, monkeypatch):
-    monkeypatch.setenv("CRYOET_ASSISTANT", "test-client 1.0")
+    monkeypatch.setenv("TOMOBEAR_ASSISTANT", "test-client 1.0")
     code, _, err = _run(capsys, lane, *REASON)
     assert code == 1 and "no dry run of it is on record" in err
 
@@ -173,7 +173,7 @@ def test_the_assistant_submits_the_dry_run_it_showed_and_only_once(lane, capsys,
 
 
 def test_a_submission_that_differs_from_its_dry_run_is_refused(lane, capsys, monkeypatch):
-    monkeypatch.setenv("CRYOET_ASSISTANT", "test-client 1.0")
+    monkeypatch.setenv("TOMOBEAR_ASSISTANT", "test-client 1.0")
     assert _run(capsys, lane, "--dry-run")[0] == 0
     for args, said in (
         (["--overwrite"], "only one of them has --overwrite"),
@@ -194,7 +194,7 @@ def test_a_submission_that_differs_from_its_dry_run_is_refused(lane, capsys, mon
 
 
 def test_a_stale_a_foreign_or_a_failing_dry_run_does_not_count(lane, capsys, monkeypatch):
-    monkeypatch.setenv("CRYOET_ASSISTANT", "test-client 1.0")
+    monkeypatch.setenv("TOMOBEAR_ASSISTANT", "test-client 1.0")
     path = lane.parent / "project" / submit_lanes.JOURNAL
 
     def edit_last_entry(**fields):
@@ -245,7 +245,7 @@ def test_a_codex_session_is_held_to_the_gate_and_named_in_the_journal(lane, caps
 def test_the_journal_says_what_was_shown_and_submitted_and_by_whom(lane, capsys, monkeypatch):
     monkeypatch.setenv("CLAUDECODE", "1")
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "session-1")
-    monkeypatch.setenv("CRYOET_ASSISTANT_MODEL", "model-x")
+    monkeypatch.setenv("TOMOBEAR_ASSISTANT_MODEL", "model-x")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "not-for-the-journal")
     _run(capsys, lane, "--dry-run")
     assert _run(capsys, lane, *REASON)[0] == 0
@@ -261,7 +261,7 @@ def test_the_journal_says_what_was_shown_and_submitted_and_by_whom(lane, capsys,
     assert submitted["client"] == {
         "CLAUDECODE": "1",
         "CLAUDE_CODE_SESSION_ID": "session-1",
-        "CRYOET_ASSISTANT_MODEL": "model-x",
+        "TOMOBEAR_ASSISTANT_MODEL": "model-x",
     }
     assert result["id"] == submitted["id"]
     assert result["jobs"] == {"cpu": "1001", "gpu": "1002"}
@@ -659,7 +659,7 @@ def test_a_ctffind_that_keeps_asking_is_read_and_stopped(tmp_path):
 
 
 def test_the_banner_is_read_as_the_ctf_backend_reads_it():
-    from cryoet_pipeline.backends.ctf import ctffind_version
+    from tomobear.backends.ctf import ctffind_version
 
     for banner in (
         "**   Welcome to Ctffind   **\n    Library Version : 2.0.0-alpha\n"
@@ -1002,7 +1002,7 @@ def test_a_dry_run_shows_what_init_would_find_and_writes_no_project(
     config = _ryr1_lane(lane, monkeypatch, gain)
     code, out, err = _run(capsys, config, "--dry-run")
     assert code == 0, err
-    assert "cryoet init would refuse" not in err and "[motion] gain_reference" not in err
+    assert "tomobear init would refuse" not in err and "[motion] gain_reference" not in err
     assert "  init would find 1: 3 tilts, -3 to 3 deg, 2 frames per tilt, 1.35 A/px" in out
     project = lane.parent / "ryr1-project"
     assert not (project / "manifests").exists() and not (project / "artifacts.json").exists()
@@ -1014,7 +1014,7 @@ def test_a_series_init_would_not_find_is_refused_by_the_dry_run(lane, monkeypatc
     config = _ryr1_lane(lane, monkeypatch, gain, series="161")
     code, out, err = _run(capsys, config, "--dry-run")
     assert code == 0
-    [refusal] = [line for line in err.splitlines() if "cryoet init would refuse: " in line]
+    [refusal] = [line for line in err.splitlines() if "tomobear init would refuse: " in line]
     assert refusal.startswith("would refuse: ") and "161" in refusal
     assert "init would find" not in out
 
@@ -1097,7 +1097,7 @@ def test_the_course_lane_sets_the_four_the_tutorials_name():
 def test_the_course_lane_names_the_mra_run_the_tutorials_name():
     # Its 17 deg grid is not the rule's, so the run cannot take the rule's folder,
     # bin8-ssn, which the course's results hold; the tutorials' paths follow it.
-    from cryoet_pipeline.mra_lane import lane_mra
+    from tomobear.mra_lane import lane_mra
 
     cfg = tomllib.loads(
         (ROOT / "docs" / "tutorials" / "ryr1" / "ryr1-tutorial-stockholm.toml").read_text())

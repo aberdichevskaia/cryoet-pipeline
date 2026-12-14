@@ -50,18 +50,18 @@ from pathlib import Path
 
 import numpy as np
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.alignment import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.alignment import (
     CommandRunner,
     imod_environment,
     resolve_imod_executable,
     run_command,
 )
-from cryoet_pipeline.backends.command_log import write_command_log
-from cryoet_pipeline.backends.dynamo_search import euler_matrix
-from cryoet_pipeline.backends.protocols import BackendContext
-from cryoet_pipeline.models import Artifact, ArtifactKind
-from cryoet_pipeline.picks_visualization import (
+from tomobear.backends.command_log import write_command_log
+from tomobear.backends.dynamo_search import euler_matrix
+from tomobear.backends.protocols import BackendContext
+from tomobear.models import Artifact, ArtifactKind
+from tomobear.picks_visualization import (
     CHIMERAX_STAR_FORMAT,
     CLASSES_RECORD,
     IMOD_XY_VOXEL_CENTRE_OFFSET,
@@ -70,8 +70,8 @@ from cryoet_pipeline.picks_visualization import (
     _write_tomogram_mrc,
     write_volume_mrc,
 )
-from cryoet_pipeline.relion_export import RunClass, particle_centre, read_run_class, star_text
-from cryoet_pipeline.rotations import matrix_to_relion_euler
+from tomobear.relion_export import RunClass, particle_centre, read_run_class, star_text
+from tomobear.rotations import matrix_to_relion_euler
 
 CLASS_COLOURS: tuple[tuple[int, int, int], ...] = (
     (230, 159, 0),

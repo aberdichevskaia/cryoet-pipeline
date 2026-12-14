@@ -8,8 +8,8 @@ import mrcfile
 import numpy as np
 import pytest
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.ctf import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.ctf import (
     Ctffind5CtfEstimationBackend,
     ImodCtfPhaseFlipBackend,
     ImodCtfPlotterEstimationBackend,
@@ -18,9 +18,9 @@ from cryoet_pipeline.backends.ctf import (
     correct_ctf_and_register,
     estimate_ctf_and_register,
 )
-from cryoet_pipeline.backends.protocols import BackendContext
-from cryoet_pipeline.imod_defocus import read_imod_defocus_file
-from cryoet_pipeline.models import (
+from tomobear.backends.protocols import BackendContext
+from tomobear.imod_defocus import read_imod_defocus_file
+from tomobear.models import (
     AlignmentTransform,
     Artifact,
     ArtifactKind,
@@ -32,7 +32,7 @@ from cryoet_pipeline.models import (
     TiltImage,
     TiltSeriesManifest,
 )
-from cryoet_pipeline.runtime import DevicePreference
+from tomobear.runtime import DevicePreference
 
 _TILT_ANGLES = [-3.1, 0.1]
 _CORRECTED_DATA = np.arange(48, dtype=np.float32).reshape(2, 4, 6)
@@ -316,7 +316,7 @@ def test_ctffind5_estimation_names_a_ctffind4_on_path(tmp_path: Path) -> None:
 
 
 def test_ctffind_version_skips_the_library_line() -> None:
-    from cryoet_pipeline.backends.ctf import ctffind_version
+    from tomobear.backends.ctf import ctffind_version
 
     banner = (
         "        **   Welcome to Ctffind   **\n\n"
@@ -657,8 +657,8 @@ def test_estimation_refuses_when_no_view_was_fitted(tmp_path: Path) -> None:
 def test_interpolation_follows_the_trend_past_the_last_fitted_view() -> None:
     """Linear between fitted views, along the outermost ones' line past them."""
 
-    from cryoet_pipeline.backends.ctf import _interpolate_unfitted
-    from cryoet_pipeline.imod_defocus import CtffindRow
+    from tomobear.backends.ctf import _interpolate_unfitted
+    from tomobear.imod_defocus import CtffindRow
 
     angles = [-40.0, -30.0, -20.0, -10.0, 0.0, 10.0, 20.0, 30.0, 40.0]
 

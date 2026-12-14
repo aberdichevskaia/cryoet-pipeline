@@ -82,11 +82,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from cryoet_pipeline.backends.dynamo_search import angle_list  # noqa: E402
-from cryoet_pipeline.mra_runs import PARTICLES, PLAN, RunPath, node_folder, run_path  # noqa: E402
-from cryoet_pipeline.mra_stop import FSC_THRESHOLD, round_spans, shells_of  # noqa: E402
-from cryoet_pipeline.particle_tables import read_particle_table  # noqa: E402
-from cryoet_pipeline.runs import ATTEMPTS, RunRecord, completed, read_record  # noqa: E402
+from tomobear.backends.dynamo_search import angle_list  # noqa: E402
+from tomobear.mra_runs import PARTICLES, PLAN, RunPath, node_folder, run_path  # noqa: E402
+from tomobear.mra_stop import FSC_THRESHOLD, round_spans, shells_of  # noqa: E402
+from tomobear.particle_tables import read_particle_table  # noqa: E402
+from tomobear.runs import ATTEMPTS, RunRecord, completed, read_record  # noqa: E402
 
 CHANGED_WARNING = 0.10
 """The averaging QC's share of particles changing class above which a classification has
@@ -350,7 +350,7 @@ def _pid_alive(pid: int) -> bool:
 
 
 def lock_job(run: Path, slurm: bool = True) -> dict[str, Any] | None:
-    """The job the run's lock file names (cryoet_pipeline.run_lock.holder), and what
+    """The job the run's lock file names (tomobear.run_lock.holder), and what
     Slurm says of it: on the run still, or how it ended. None for a run no job locked."""
     import re
 
@@ -950,7 +950,7 @@ def _lane_run(config: Path) -> Path:
     """The run a lane's [mra] names, in its project's mra/."""
     import run_series
 
-    from cryoet_pipeline.mra_lane import LaneMraError, lane_mra
+    from tomobear.mra_lane import LaneMraError, lane_mra
 
     _, cfg = run_series.read_config(config)
     try:

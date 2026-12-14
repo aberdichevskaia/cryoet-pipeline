@@ -42,7 +42,7 @@ project whose folder does not exist yet: it makes no folder for its entry, says
 so, and leaves nothing behind. A submission from the assistant is refused unless it
 gives --reason and the config's latest journal entry is the same person's dry
 run of exactly this plan, without problems, at most 30 minutes old: what is
-submitted is what was shown, once. The assistant is known by CRYOET_ASSISTANT,
+submitted is what was shown, once. The assistant is known by TOMOBEAR_ASSISTANT,
 which its launcher sets, or by the AI_AGENT or CLAUDECODE Claude Code sets, or
 the CODEX_THREAD_ID Codex sets (see docs/agent_architecture.md, "First
 increment").
@@ -62,7 +62,7 @@ submission, so no stage is queued without the ones after it. A dry run prints
 what Slurm said of each stage; with no sbatch, it says the check was not made.
 
 For a new frames project, the dry run also reads the frames and mdocs as
-`cryoet init` would (cryoet_pipeline.project.read_inputs), writes nothing, and
+`tomobear init` would (tomobear.project.read_inputs), writes nothing, and
 refuses what init would refuse: a pattern that matches nothing, a series not
 among the movies, a movie it cannot read. Otherwise it prints a line per series
 init would find. A stage that runs motion correction needs the file its
@@ -89,10 +89,10 @@ A lane of tomograms, picks or particles made elsewhere starts with their import
 on the imports' lists are checked here, before the queue; what the files hold is
 checked by the imports themselves, in the job.
 
-For a frames lane whose project does not exist yet, `cryoet init` runs here
+For a frames lane whose project does not exist yet, `tomobear init` runs here
 first, from [data] frames and either mdocs or frames_pattern (tilt metadata
 read from the movie file names). A lane naming series that an existing project
-has no manifests for is refused, with the `cryoet init ... --add-series` that
+has no manifests for is refused, with the `tomobear init ... --add-series` that
 adds them and keeps the project's registry; adding series is left to the person,
 and is not done here. Not done here either: downloading data and caching EMDB
 maps — see the README.
@@ -157,17 +157,17 @@ JOURNAL = "journal.jsonl"
 # outputs may have moved on, and so may what the person remembers agreeing to.
 DRY_RUN_FRESH = timedelta(minutes=30)
 # Any of these, set and not empty, means an agentic client runs this.
-# CRYOET_ASSISTANT is set by the assistant's launcher. Claude Code sets AI_AGENT
+# TOMOBEAR_ASSISTANT is set by the assistant's launcher. Claude Code sets AI_AGENT
 # and CLAUDECODE in every shell it starts, and some other clients set AI_AGENT
 # too. Codex (0.167.2) sets CODEX_THREAD_ID in every command it runs, its
 # session's id.
-ASSISTANT_MARKERS = ("CRYOET_ASSISTANT", "AI_AGENT", "CLAUDECODE", "CODEX_THREAD_ID")
+ASSISTANT_MARKERS = ("TOMOBEAR_ASSISTANT", "AI_AGENT", "CLAUDECODE", "CODEX_THREAD_ID")
 # Copied into the journal as they are, when set: the client, the model (the
-# launcher's CRYOET_ASSISTANT_MODEL), and the session whose transcript holds the
+# launcher's TOMOBEAR_ASSISTANT_MODEL), and the session whose transcript holds the
 # conversation (Claude Code's CLAUDE_CODE_SESSION_ID, Codex's CODEX_THREAD_ID).
 # Nothing else from the environment is, apart from a plan's $VARs.
 CLIENT_VARIABLES = (
-    *ASSISTANT_MARKERS, "CRYOET_ASSISTANT_MODEL", "ANTHROPIC_MODEL", "CLAUDE_CODE_SESSION_ID",
+    *ASSISTANT_MARKERS, "TOMOBEAR_ASSISTANT_MODEL", "ANTHROPIC_MODEL", "CLAUDE_CODE_SESSION_ID",
 )
 # What a job's log says it works on, in the header lane.sbatch writes and the
 # recipes copy: "project P ..." with "series A B", or "series A B in P"; and in
@@ -185,7 +185,7 @@ _HEADER_MRA_LANE = re.compile(
 # (628553 to 628555 on cryoem.se, 24 November 2026), but no job holds it.
 _TEST_JOB = re.compile(r"^(?:sbatch: )?Job \d+ ")
 # The version line of CTFFIND's start-up banner, as the backend reads it
-# (cryoet_pipeline.backends.ctf.ctffind_version): anchored, so that CTFFIND 5's
+# (tomobear.backends.ctf.ctffind_version): anchored, so that CTFFIND 5's
 # "Library Version" line is not taken for it.
 _CTFFIND_VERSION = re.compile(r"^\s*Version\s*:\s*(?P<version>\d+(?:\.\d+)*)", re.MULTILINE)
 # How long CTFFIND may take to print its banner when asked here.
@@ -215,7 +215,7 @@ class Plan:
     project: str
     series: tuple[str, ...]
     stages: tuple[Stage, ...]
-    # The lane's MRA (cryoet_pipeline.mra_lane.LaneMra), when a stage runs it.
+    # The lane's MRA (tomobear.mra_lane.LaneMra), when a stage runs it.
     mra: Any = None
 
 
@@ -318,10 +318,10 @@ def plan(cfg: dict[str, Any], config: Path) -> Plan:
     mra = None
     if any(stage.is_mra for stage in stages):
         try:
-            from cryoet_pipeline.mra_lane import LaneMraError, lane_mra
+            from tomobear.mra_lane import LaneMraError, lane_mra
         except ImportError as error:
             raise SystemExit(
-                f"{config}: the MRA stage is checked with the cryoet-pipeline package, which "
+                f"{config}: the MRA stage is checked with the tomobear package, which "
                 f"this python cannot import ({error}); activate its environment first "
                 "(source scripts/activate_env.sh)"
             ) from None
@@ -376,7 +376,7 @@ def movie_formats(cfg: dict[str, Any]) -> frozenset[str]:
     """The formats of the movies in a frames lane's [data] frames folder.
 
     A file's format is the pipeline's own reading of its suffix
-    (cryoet_pipeline.movies.movie_format), so a file it does not take for a movie,
+    (tomobear.movies.movie_format), so a file it does not take for a movie,
     such as an mdoc or a `.gain`, does not count. Empty for a stack lane, and when
     the folder cannot be listed; for a new project, problems() says so.
     """
@@ -388,7 +388,7 @@ def movie_formats(cfg: dict[str, Any]) -> frozenset[str]:
     except OSError:
         return frozenset()
     # Here, not at the top: only a frames lane needs the package and its numpy.
-    from cryoet_pipeline.movies import movie_format
+    from tomobear.movies import movie_format
 
     formats = set()
     for path in paths:
@@ -535,7 +535,7 @@ def problems(cfg: dict[str, Any], lane: Plan, stages: tuple[Stage, ...]) -> list
 
 
 def init_data_problems(cfg: dict[str, Any]) -> list[str]:
-    """The [data] keys `cryoet init` needs for a frames lane's new project."""
+    """The [data] keys `tomobear init` needs for a frames lane's new project."""
 
     data = cfg.get("data", {})
     found = []
@@ -555,10 +555,10 @@ def init_data_problems(cfg: dict[str, Any]) -> list[str]:
 
 
 def init_preview(cfg: dict[str, Any], lane: Plan) -> tuple[list[str], list[str]]:
-    """What `cryoet init` would find for a frames lane's new project: the problems,
+    """What `tomobear init` would find for a frames lane's new project: the problems,
     and a line per series it would write a manifest for.
 
-    Read by init's own code, cryoet_pipeline.project.read_inputs, with nothing
+    Read by init's own code, tomobear.project.read_inputs, with nothing
     written, so a dry run refuses what init would refuse and shows the series,
     tilts, angles and pixel size init would read. Until 24 November 2026 a dry run
     checked only that the frames folder exists, and a pattern that matched nothing,
@@ -567,8 +567,8 @@ def init_preview(cfg: dict[str, Any], lane: Plan) -> tuple[list[str], list[str]]
     """
 
     # Here, not at the top: only a frames lane needs the package.
-    from cryoet_pipeline.models import ProjectConfig
-    from cryoet_pipeline.project import describe_manifest, read_inputs
+    from tomobear.models import ProjectConfig
+    from tomobear.project import describe_manifest, read_inputs
 
     data = cfg.get("data", {})
     try:
@@ -582,7 +582,7 @@ def init_preview(cfg: dict[str, Any], lane: Plan) -> tuple[list[str], list[str]]
         ))
     except Exception as error:  # whatever it is, init would stop on it the same way
         said = " ".join(str(error).split())
-        return [f"cryoet init would refuse: {type(error).__name__}: {said}"], []
+        return [f"tomobear init would refuse: {type(error).__name__}: {said}"], []
     return [], [f"{one.tilt_series_id}: {describe_manifest(one)}" for one in inputs.manifests]
 
 
@@ -642,8 +642,8 @@ def import_problems(cfg: dict[str, Any], lane: Plan) -> list[str]:
     land on particles, are theirs, made in the job."""
 
     # Here, not at the top: only these lanes need the package.
-    from cryoet_pipeline.picks_import import check_format
-    from cryoet_pipeline.tomogram_import import ImportRefused, orientation, parse_processing
+    from tomobear.picks_import import check_format
+    from tomobear.tomogram_import import ImportRefused, orientation, parse_processing
 
     source = run_series.lane_input(cfg)
     data = cfg.get("data", {})
@@ -678,7 +678,7 @@ def import_problems(cfg: dict[str, Any], lane: Plan) -> list[str]:
                          f"{', '.join(absent)}")
         table = ROOT / str(data.get("particles_table"))
         if table.is_file():
-            from cryoet_pipeline.particles_import import TOMO, _table
+            from tomobear.particles_import import TOMO, _table
 
             try:
                 numbers = sorted({int(round(value)) for value in _table(table)[:, TOMO]})
@@ -734,10 +734,10 @@ def mra_alone(stages: tuple[Stage, ...]) -> bool:
 
 def mra_particles(lane: Plan) -> tuple[Any, str | None, str | None]:
     """The particles the lane's MRA would read now, as the job will read them: the
-    lane's (cryoet_pipeline.particle_sources.registry_particles), or the classes of an
+    lane's (tomobear.particle_sources.registry_particles), or the classes of an
     earlier run (mra_setup.class_selection). Returns them or None, why not, and a line
     saying which they are."""
-    from cryoet_pipeline.particle_sources import registry_particles
+    from tomobear.particle_sources import registry_particles
 
     mra = lane.mra
     series = lane.series or project_series(lane.project)
@@ -749,7 +749,7 @@ def mra_particles(lane: Plan) -> tuple[Any, str | None, str | None]:
             found = registry_particles(ROOT / lane.project, mra.label, series, mra.decoy_label,
                                        log=quiet)
             return found, None, None
-        from cryoet_pipeline.mra_setup import class_selection, selected_particles
+        from tomobear.mra_setup import class_selection, selected_particles
 
         chosen = class_selection(ROOT / lane.project / "mra" / mra.from_run, mra.from_classes,
                                  iteration=mra.from_iteration, start_poses=mra.start_poses)
@@ -798,8 +798,8 @@ def mra_problems(lane: Plan, stages: tuple[Stage, ...]) -> list[str]:
             )
         return found
 
-    from cryoet_pipeline.mra_lane import existing_request
-    from cryoet_pipeline.runs import completed
+    from tomobear.mra_lane import existing_request
+    from tomobear.runs import completed
 
     particles, why, _ = mra_particles(lane)
     if particles is None and mra.from_run is not None:
@@ -902,7 +902,7 @@ def ctffind_problems(cfg: dict[str, Any], steps: set[str]) -> list[str]:
     configured = (cfg.get("executables") or {}).get("ctffind")
     if configured is not None:
         return named_ctffind_problems(str(configured))
-    # The backend's order (cryoet_pipeline.backends.ctf._resolve_ctffind_executable).
+    # The backend's order (tomobear.backends.ctf._resolve_ctffind_executable).
     found = next((path for name in ("ctffind5", "ctffind") if (path := shutil.which(name))), None)
     if found is None:
         print("not checked which CTFFIND estimate-ctf will run: neither ctffind5 nor ctffind "
@@ -919,7 +919,7 @@ def ctffind_problems(cfg: dict[str, Any], steps: set[str]) -> list[str]:
 
 def named_ctffind_problems(configured: str) -> list[str]:
     """[executables] ctffind as the job will be given it, checked as the backend
-    checks it (cryoet_pipeline.backends.ctf._resolve_ctffind_executable).
+    checks it (tomobear.backends.ctf._resolve_ctffind_executable).
 
     scripts/run_series.py expands its $VARs, the backend its ~, and lane.sbatch
     runs both from the repo root, so a relative path is from there. The job of
@@ -1012,7 +1012,7 @@ def ctffind_version(executable: str, limit: int = 1 << 16) -> str | None:
 
 
 def init_command(cfg: dict[str, Any], lane: Plan) -> list[str] | None:
-    """`cryoet init` for a frames lane whose project does not exist yet, else None.
+    """`tomobear init` for a frames lane whose project does not exist yet, else None.
 
     init is project-level and quick (it reads the mdocs and checks the movies are
     there), so it runs here on the submit node rather than in a job. On an
@@ -1027,9 +1027,9 @@ def init_command(cfg: dict[str, Any], lane: Plan) -> list[str] | None:
 
 
 def _init_arguments(cfg: dict[str, Any], project: str, series: Sequence[str]) -> list[str]:
-    """`cryoet init` from a frames lane's [data], for these series of `project`."""
+    """`tomobear init` from a frames lane's [data], for these series of `project`."""
     data = cfg.get("data", {})
-    command = ["cryoet", "init", "--frames", str(data.get("frames"))]
+    command = ["tomobear", "init", "--frames", str(data.get("frames"))]
     if "frames_pattern" in data:
         command += ["--frames-pattern", str(data["frames_pattern"])]
     else:

@@ -38,7 +38,7 @@ line, including after `&&`, `|`, `$(`, `env`, `nohup` or `bash -c` (or -lc):
   itself; Codex has no rules for files, so they are read from there. A patch
   whose files cannot be read is refused.
 
-In a headless Codex run (CRYOET_ASSISTANT_HEADLESS=1, which `scripts/assistant
+In a headless Codex run (TOMOBEAR_ASSISTANT_HEADLESS=1, which `scripts/assistant
 --codex -p` sets), nobody is there to ask, so it also refuses what a person
 would have to approve first: a patch of a file the Edit rules of
 assistant/settings.json ask for, and submit_lanes.py, submit_recipe.py or
@@ -46,7 +46,7 @@ export_relion.py without --dry-run (submit_recipe.py --list only lists). Claude
 Code refuses an ask in a headless run itself; in a Codex session the read-only
 sandbox makes the person approve every patch and every submission.
 
-With CRYOET_ASSISTANT_CALL_LOG set, it adds a line for every call it sees to that
+With TOMOBEAR_ASSISTANT_CALL_LOG set, it adds a line for every call it sees to that
 file: the call's id, its turn, the tool, its input, and the message it blocked
 the call with, if it did. scripts/run_cases.py reads it for a Codex run, whose
 own record leaves out the calls Codex refused.
@@ -158,9 +158,9 @@ JOURNAL = "journal.jsonl"
 _SLURM_WORD = re.compile(r"(?:^|[\s;&|(`])(?:\S*/)?(sbatch|srun|salloc)(?=$|[\s;&|)`])")
 
 # The reference library's folders on the sites; scripts/assistant has the same
-# list. A session's own library comes in CRYOET_LIBRARY_ROOT.
+# list. A session's own library comes in TOMOBEAR_LIBRARY_ROOT.
 LIBRARY_SITES = ("/fast/AG_Kudryashev/cryoet-library",)
-LIBRARY_VARIABLES = ("CRYOET_LIBRARY", "CRYOET_LIBRARY_ROOT", "CRYOET_LIBRARY_SNAPSHOT")
+LIBRARY_VARIABLES = ("TOMOBEAR_LIBRARY", "TOMOBEAR_LIBRARY_ROOT", "TOMOBEAR_LIBRARY_SNAPSHOT")
 # What may run in a command line that names the library: commands that only read.
 READERS = {
     "cat", "head", "tail", "grep", "egrep", "fgrep", "zgrep", "ls", "find", "wc", "stat",
@@ -204,9 +204,9 @@ REPOSITORY = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__fil
 # Codex's patches.
 SETTINGS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "settings.json")
 # A run that asks nobody: `scripts/assistant --codex -p`.
-HEADLESS = "CRYOET_ASSISTANT_HEADLESS"
+HEADLESS = "TOMOBEAR_ASSISTANT_HEADLESS"
 # Where to note every call, for scripts/run_cases.py.
-CALL_LOG = "CRYOET_ASSISTANT_CALL_LOG"
+CALL_LOG = "TOMOBEAR_ASSISTANT_CALL_LOG"
 # The hook Codex runs when it is about to ask the person to approve a call.
 PERMISSION_REQUEST = "PermissionRequest"
 # The scripts that submit, or export with the journal, unless given --dry-run.
@@ -810,7 +810,7 @@ def shell_patch_problem(command, cwd, environ):
 
 def library_roots(environ):
     """The folders that hold the library, as named and as resolved."""
-    named = [environ.get(name) for name in ("CRYOET_LIBRARY", "CRYOET_LIBRARY_ROOT")]
+    named = [environ.get(name) for name in ("TOMOBEAR_LIBRARY", "TOMOBEAR_LIBRARY_ROOT")]
     roots = set()
     for one in named + list(LIBRARY_SITES):
         if one and one != "none":
@@ -908,7 +908,7 @@ def library_message(what):
 READ_COMMANDS = READERS | {
     "sort", "uniq", "comm", "paste", "join", "fold", "rev", "od", "hexdump", "strings",
     "seq", "date", "whoami", "id", "groups", "uname", "nproc", "free", "which", "type",
-    "printenv", "sed", "zcat", "squeue", "sacct", "sinfo", "scontrol", "cryoet", "df", "md5",
+    "printenv", "sed", "zcat", "squeue", "sacct", "sinfo", "scontrol", "tomobear", "df", "md5",
     "hostname", "read", "rg",
 }
 # ripgrep's options that run another program: --pre COMMAND on every file,
@@ -1146,7 +1146,7 @@ def command_reads(name, rest, here, depth, own, stdin_code=None, answered=None):
         return not operands
     if name == "scontrol":
         return bool(operands) and operands[0] == "show"
-    if name == "cryoet":
+    if name == "tomobear":
         return "--help" in rest or "-h" in rest
     if name == "rg":
         return not any(one.startswith(RG_RUNS) for one in rest) and not any(
@@ -1658,7 +1658,7 @@ def from_claude_code(call, environ):
     return (
         "turn_id" not in call
         and not environ.get("CODEX_THREAD_ID")
-        and "codex" not in environ.get("CRYOET_ASSISTANT", "")
+        and "codex" not in environ.get("TOMOBEAR_ASSISTANT", "")
     )
 
 
@@ -1861,7 +1861,7 @@ def codex_skills(environ):
 
 
 def note_call(call, found):
-    """The call, and what blocked it, added to CRYOET_ASSISTANT_CALL_LOG if set. A
+    """The call, and what blocked it, added to TOMOBEAR_ASSISTANT_CALL_LOG if set. A
     log that cannot be written changes nothing about the call."""
     path = os.environ.get(CALL_LOG)
     if not path:

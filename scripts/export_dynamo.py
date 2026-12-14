@@ -29,7 +29,7 @@ and the CZII export was checked against Dynamo with. The table keeps the native
 pick position plus 0.5 in columns 24-26, as that export did, and the missing wedge
 as a single y-axis range per series, from the views its tomogram was reconstructed
 from (the manifest's tilt angles only when the tomogram does not record them).
-Since 2026-11-05 the reading and the conversion are cryoet_pipeline.particle_sources,
+Since 2026-11-05 the reading and the conversion are tomobear.particle_sources,
 which an MRA run reads the registry through too; this script writes its files from
 it, numbers with 12 significant digits.
 """
@@ -44,8 +44,8 @@ from pathlib import Path
 
 import mrcfile
 
-from cryoet_pipeline.backends.dynamo_search import dynamo_ytilt
-from cryoet_pipeline.particle_sources import TABLE_COLUMNS, registry_particles
+from tomobear.backends.dynamo_search import dynamo_ytilt
+from tomobear.particle_sources import TABLE_COLUMNS, registry_particles
 
 
 def format_row(row) -> str:
@@ -124,7 +124,7 @@ def main() -> None:
             "native_map": "x_in = cN + A @ (x_out - cN) + s",
             "dynamo_table_matrix": "M = A.T = Rz(narot) @ Rx(tilt) @ Rz(tdrot)",
             "dynamo_table_shift": "d = s + (A - I) @ (cD - cN)",
-            "conversion": "cryoet_pipeline.backends.dynamo_search.native_to_dynamo",
+            "conversion": "tomobear.backends.dynamo_search.native_to_dynamo",
         },
         "table_columns": TABLE_COLUMNS,
         "wedge": {

@@ -90,7 +90,7 @@ def _env_answer(**changes) -> dict:
     answer = {
         "python": "3.13.5", "executable": "python",
         "packages": {name: "1.0" for name, _ in show_setup.PACKAGES},
-        "pipeline": str(ROOT / "src" / "cryoet_pipeline" / "__init__.py"),
+        "pipeline": str(ROOT / "src" / "tomobear" / "__init__.py"),
         "torch": dict(PIPELINE_TORCH),
     }
     answer.update(changes)
@@ -134,7 +134,7 @@ def site(tmp_path, monkeypatch, system_bin):
     temp = tmp_path / "tmp"
     temp.mkdir()
     root = tmp_path / "micromamba"
-    env_bin = root / "envs" / "cryoet-pipeline" / "bin"
+    env_bin = root / "envs" / "tomobear" / "bin"
     env_bin.mkdir(parents=True)
     _python(env_bin, {"env": _env_answer()})
 
@@ -175,7 +175,7 @@ def site(tmp_path, monkeypatch, system_bin):
     for name in list(os.environ):
         if name.startswith(("CONDA", "MAMBA", "CUDA", "SLURM", "PIP_", "XDG_")) or name in (
                 "CTFFIND5", "MOTIONCOR3", "ARETOMO", "PYTOMO_MP_DIR", "MEMBRAIN_EXE",
-                "MEMBRAIN_CKPT", "IMOD_DIR", "ENV_MANAGER", "CRYOET_WORK", "TEMP", "TMP",
+                "MEMBRAIN_CKPT", "IMOD_DIR", "ENV_MANAGER", "TOMOBEAR_WORK", "TEMP", "TMP",
                 "LD_LIBRARY_PATH"):
             monkeypatch.delenv(name)
     monkeypatch.setenv("PATH", f"{bin_}:{system_bin}")
@@ -438,7 +438,7 @@ def test_tmpdir_naming_no_folder_is_passed_over_silently(site, monkeypatch):
 def test_environments_in_a_small_home(site, monkeypatch):
     home_root = site["tmp"] / "home" / "micromamba"
     (home_root / "envs").mkdir(parents=True)
-    shutil.move(str(site["root"] / "envs" / "cryoet-pipeline"), str(home_root / "envs"))
+    shutil.move(str(site["root"] / "envs" / "tomobear"), str(home_root / "envs"))
     monkeypatch.setenv("MAMBA_ROOT_PREFIX", str(home_root))
     home = str(site["tmp"] / "home")
     real = show_setup.free_space
@@ -477,7 +477,7 @@ def test_sizes_measures_each_place(site):
 def test_the_named_environment_is_asked_though_another_is_active(site, monkeypatch):
     monkeypatch.setenv("CONDA_PREFIX", str(site["tmp"] / "base"))
     report = _check()
-    assert report.environment["path"] == str(site["root"] / "envs" / "cryoet-pipeline")
+    assert report.environment["path"] == str(site["root"] / "envs" / "tomobear")
     assert "not active in this shell" in report.environment["how"]
     assert any("Activate it first" in text for _, text in _findings(report, False))
 
@@ -493,7 +493,7 @@ def test_an_environment_without_pytorch(site):
     packages["torch"] = None
     _python(site["env_bin"], {"env": _env_answer(packages=packages, torch={})})
     (text,) = [text for entry, text in _findings(_check(), True) if entry == "I-1"]
-    assert "lacks torch" in text and "every cryoet command imports PyTorch" in text
+    assert "lacks torch" in text and "every tomobear command imports PyTorch" in text
 
 
 def test_an_environment_without_imagecodecs(site):
@@ -511,7 +511,7 @@ def test_an_environment_without_imagecodecs(site):
 
 def test_an_environment_without_the_pipeline_names_only_the_pipeline(site):
     packages = {name: "1.0" for name, _ in show_setup.PACKAGES}
-    packages["cryoet-pipeline"] = packages["imagecodecs"] = None
+    packages["tomobear"] = packages["imagecodecs"] = None
     _python(site["env_bin"], {"env": _env_answer(packages=packages)})
     texts = [text for _, text in _findings(_check(), True)]
     assert any("the pipeline is not installed" in text for text in texts)
@@ -520,7 +520,7 @@ def test_an_environment_without_the_pipeline_names_only_the_pipeline(site):
 
 def test_an_install_under_the_other_name_is_a_problem(site):
     # The names before and after TomoBEAR 2.0 (docs/tomobear_rename.md).
-    (other,) = [name for name in show_setup.DISTRIBUTIONS if name != "cryoet-pipeline"]
+    (other,) = [name for name in show_setup.DISTRIBUTIONS if name != "tomobear"]
     packages = {name: "1.0" for name, _ in show_setup.PACKAGES}
     packages[other] = "0.9"
     _python(site["env_bin"], {"env": _env_answer(packages=packages)})
@@ -530,9 +530,9 @@ def test_an_install_under_the_other_name_is_a_problem(site):
 
 def test_the_pipeline_from_another_clone(site):
     _python(site["env_bin"], {"env": _env_answer(
-        pipeline="/elsewhere/cryoet-pipeline/src/cryoet_pipeline/__init__.py")})
+        pipeline="/elsewhere/tomobear/src/tomobear/__init__.py")})
     (text,) = [text for entry, text in _findings(_check(), True) if entry == "I-8"]
-    assert "/elsewhere/cryoet-pipeline/src/cryoet_pipeline" in text
+    assert "/elsewhere/tomobear/src/tomobear" in text
 
 
 def test_a_cpu_only_pytorch_on_linux_is_a_problem(site, monkeypatch):
@@ -558,8 +558,8 @@ def test_the_probe_runs_in_a_real_environment():
     found = show_setup.ask_python(Path(sys.executable), show_setup.ENV_PROBE,
                                   json.dumps([name for name, _ in show_setup.PACKAGES]))
     assert "error" not in found, found
-    assert found["packages"]["cryoet-pipeline"] and found["packages"]["numpy"]
-    assert found["pipeline"].endswith(os.path.join("cryoet_pipeline", "__init__.py"))
+    assert found["packages"]["tomobear"] and found["packages"]["numpy"]
+    assert found["pipeline"].endswith(os.path.join("tomobear", "__init__.py"))
     assert found["torch"]["version"] and "available" in found["torch"]
 
 
@@ -1044,11 +1044,11 @@ def test_a_search_that_runs_out_of_time_says_so(tmp_path):
 def test_the_setup_file_proposes_room_and_leaves_what_is_set(site, monkeypatch):
     work = site["tmp"] / "work"
     work.mkdir()
-    monkeypatch.setenv("CRYOET_WORK", str(work))
+    monkeypatch.setenv("TOMOBEAR_WORK", str(work))
     monkeypatch.delenv("TMPDIR")
     text = show_setup.setup_file(_check("--find"))
-    assert "export TMPDIR=$CRYOET_WORK/tmp" in text and 'mkdir -p "$TMPDIR"' in text
-    assert "export PIP_CACHE_DIR=$CRYOET_WORK/cache/pip" in text
+    assert "export TMPDIR=$TOMOBEAR_WORK/tmp" in text and 'mkdir -p "$TMPDIR"' in text
+    assert "export PIP_CACHE_DIR=$TOMOBEAR_WORK/cache/pip" in text
     assert f"# MAMBA_ROOT_PREFIX is set in your shell already: {site['root']}" in text
     assert f"# PYTOMO_MP_DIR is set in your shell already: {site['pytom']}" in text
     assert "# export ARETOMO=" in text

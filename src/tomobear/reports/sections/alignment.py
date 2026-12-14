@@ -14,8 +14,8 @@ from matplotlib.gridspec import GridSpec
 from matplotlib.patches import Circle
 from matplotlib.ticker import FuncFormatter, LogLocator, NullFormatter
 
-from cryoet_pipeline.reports import style, timing
-from cryoet_pipeline.reports.collect import (
+from tomobear.reports import style, timing
+from tomobear.reports.collect import (
     ARETOMO3_METHOD,
     ARETOMO_METHOD,
     ARETOMO_METHODS,
@@ -24,8 +24,8 @@ from cryoet_pipeline.reports.collect import (
     SeriesReport,
     qc_step,
 )
-from cryoet_pipeline.reports.imaging import block_mean, display_range, reduction_factor, smooth
-from cryoet_pipeline.reports.sections.tomogram import add_scale_bar, show
+from tomobear.reports.imaging import block_mean, display_range, reduction_factor, smooth
+from tomobear.reports.sections.tomogram import add_scale_bar, show
 
 SHOWN_TILTS = (-60.0, -30.0, 0.0, 30.0, 60.0, -45.0, 45.0)
 """Tilts shown on the aligned-tilts page, nearest first; the worst residual is added."""

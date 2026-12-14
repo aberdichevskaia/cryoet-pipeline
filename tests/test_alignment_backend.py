@@ -9,14 +9,14 @@ import numpy as np
 import pytest
 import zarr
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.alignment import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.alignment import (
     ImodTiltXcorrAlignmentBackend,
     align_and_register,
     parse_imod_xf,
 )
-from cryoet_pipeline.backends.protocols import BackendContext
-from cryoet_pipeline.models import (
+from tomobear.backends.protocols import BackendContext
+from tomobear.models import (
     Artifact,
     ArtifactKind,
     AxisOrder,
@@ -25,7 +25,7 @@ from cryoet_pipeline.models import (
     TiltImage,
     TiltSeriesManifest,
 )
-from cryoet_pipeline.runtime import DevicePreference
+from tomobear.runtime import DevicePreference
 
 
 def test_imod_tiltxcorr_backend_normalizes_and_registers_transforms(

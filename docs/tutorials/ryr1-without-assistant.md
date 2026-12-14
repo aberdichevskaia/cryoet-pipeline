@@ -52,15 +52,15 @@ the downloads and the clone with its outputs all go there. Add these lines at
 the end of `~/.bashrc`, with your folder in place of `<your folder>`:
 
 ```bash
-export CRYOET_WORK=/fast/AG_Kudryashev/<your folder>
-export MAMBA_ROOT_PREFIX=$CRYOET_WORK/micromamba
-export PIP_CACHE_DIR=$CRYOET_WORK/cache/pip
+export TOMOBEAR_WORK=/fast/AG_Kudryashev/<your folder>
+export MAMBA_ROOT_PREFIX=$TOMOBEAR_WORK/micromamba
+export PIP_CACHE_DIR=$TOMOBEAR_WORK/cache/pip
 export ENV_MANAGER=micromamba
 source /fast/AG_Kudryashev/software/cryoet-tools.sh
 export PYTOMO_MP_DIR=$MAMBA_ROOT_PREFIX/envs/pytom_tm/bin
 ```
 
-- `CRYOET_WORK` is your folder; the commands below use it.
+- `TOMOBEAR_WORK` is your folder; the commands below use it.
 - `MAMBA_ROOT_PREFIX` is where micromamba makes environments and keeps its
   downloads. micromamba's own block in `~/.bashrc` sets it to your home, so
   these lines must come after that block. Environments you made before stay
@@ -88,9 +88,9 @@ your home, micromamba's block comes after these lines: move them below it.
 Then clone into your folder:
 
 ```bash
-cd "$CRYOET_WORK"
-git clone https://github.com/aberdichevskaia/cryoet-pipeline.git
-cd cryoet-pipeline
+cd "$TOMOBEAR_WORK"
+git clone https://github.com/peng-lab/TomoBEAR2.git tomobear
+cd tomobear
 ```
 
 **The pipeline's environment.** On max, environments are made with micromamba.
@@ -102,8 +102,8 @@ with the pipeline itself, and the command names them so that it works with an
 older clone too.
 
 ```bash
-micromamba create -n cryoet-pipeline -c conda-forge python=3.13
-micromamba activate cryoet-pipeline
+micromamba create -n tomobear -c conda-forge python=3.13
+micromamba activate tomobear
 python -m pip install -e ".[io,viz,gpu,library]"
 ```
 
@@ -155,8 +155,8 @@ against each program's CUDA
 job, the clone's root, the environment active.
 
 ```bash
-cd "$CRYOET_WORK/cryoet-pipeline"
-micromamba activate cryoet-pipeline
+cd "$TOMOBEAR_WORK/tomobear"
+micromamba activate tomobear
 ```
 
 ## 2. Copy the data
@@ -211,7 +211,7 @@ data, `outputs/ryr1-tutorial`. Create it now, with every series the folder
 holds:
 
 ```bash
-cryoet init --frames data/ryr1/frames --out outputs/ryr1-tutorial --frames-pattern \
+tomobear init --frames data/ryr1/frames --out outputs/ryr1-tutorial --frames-pattern \
     'tomogram_(?P<series>\d+)_(?P<tilt>\d+)_(?P<angle>[-+]?\d+(?:\.\d+)?)\.tif'
 ```
 
@@ -220,7 +220,7 @@ pixel size: the same numbers as step 3.
 
 Why by hand: the submission script would create the project itself, with the
 series its lane file lists, but this way you see what goes into it before
-anything runs. A project is never created a second time: `cryoet init` refuses
+anything runs. A project is never created a second time: `tomobear init` refuses
 a folder that holds a project, since it would start its registry empty and lose
 everything in it. A series left out can join later, with the same command,
 `--tilt-series <series>` and `--add-series`, which writes only the new series'
@@ -281,7 +281,7 @@ python3 scripts/submit_lanes.py --dry-run docs/tutorials/ryr1/ryr1-tutorial.toml
 `--until-stage gpu` stops the submission before the MRA, so that you can look
 at the picks first. The dry run should show:
 
-- `outputs/ryr1-tutorial, 5 series`, and no `would run: cryoet init` line (the
+- `outputs/ryr1-tutorial, 5 series`, and no `would run: tomobear init` line (the
   project exists since step 4);
 - four `sbatch` lines, each job waiting for the one before it
   (`--dependency=afterok`), and their chain: `motion -> align -> cpu -> gpu`;
@@ -340,7 +340,7 @@ Once the `gpu` jobs have finished, write the project's report. It reads the
 project, runs nothing, and writes one PDF with a page per step and series:
 
 ```bash
-cryoet report --project outputs/ryr1-tutorial --variant bin8 \
+tomobear report --project outputs/ryr1-tutorial --variant bin8 \
     --config docs/tutorials/ryr1/ryr1-tutorial.toml
 ```
 
@@ -419,7 +419,7 @@ of the steps it labels; the main lane's table does not change.
 When `cpu-aretomo` has finished, write the branch's report:
 
 ```bash
-cryoet report --project outputs/ryr1-tutorial --variant bin8-aretomo \
+tomobear report --project outputs/ryr1-tutorial --variant bin8-aretomo \
     --config docs/tutorials/ryr1/ryr1-tutorial-161-aretomo.toml --series 161
 ```
 
@@ -512,7 +512,7 @@ particles or only in how they are seen? On these data at bin8, earlier MRA runs
 split the particles by viewing direction, top views against side views, which
 the missing wedge makes look different: two such classes are one particle.
 
-**The classes in 3D.** `cryoet visualize-classes` shows where the particles of
+**The classes in 3D.** `tomobear visualize-classes` shows where the particles of
 the classes you name sit in the tomograms, as `visualize-picks` showed the
 picks: per series, a `.cxc` for ChimeraX with ArtiaX, in which each class is a
 particle list drawn as its class average at the position and orientation the
@@ -522,7 +522,7 @@ report, one `--class` each. It writes every tomogram again, so run it in your
 `slogin` job rather than on a login node:
 
 ```bash
-cryoet visualize-classes --run outputs/ryr1-tutorial/mra/bin8-ssn \
+tomobear visualize-classes --run outputs/ryr1-tutorial/mra/bin8-ssn \
     --class <C> --class <D>
 ```
 
@@ -653,8 +653,8 @@ export's folder.
 | It says | What it means |
 |---|---|
 | `$MOTIONCOR3 is not set` (or another `$…`) | the shell lacks the group's tools: the `.bashrc` lines of step 1, then a new terminal |
-| `… already exists but has no manifest for …; add them to it …` | the project was created without that series (step 4 was skipped): run the `cryoet init … --add-series` it prints, then the dry run again |
-| `… is a project already …` | `cryoet init` was run on an existing project; add series with `--add-series` |
+| `… already exists but has no manifest for …; add them to it …` | the project was created without that series (step 4 was skipped): run the `tomobear init … --add-series` it prints, then the dry run again |
+| `… is a project already …` | `tomobear init` was run on an existing project; add series with `--add-series` |
 | a series is busy, naming a job | one of your jobs works on that series; wait until it has ended |
 | `OVERWRITE is set in the environment` | `unset OVERWRITE`; give `--overwrite` to the one submission that needs it |
 | `the MRA reads the particles extracted under 'bin8', and cannot` | a series has no particles yet: wait for its `gpu` job, or check why it failed |

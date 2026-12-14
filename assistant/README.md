@@ -29,7 +29,7 @@ scripts/assistant
 | `scripts/assistant --codex --login` | signs the assistant's Codex in, once; over SSH or on Linux without a display, uses a device code entered in your own computer's browser |
 | `scripts/assistant --codex --login --browser-auth` | browser login, locally or through an SSH tunnel (below) |
 
-`export CRYOET_ASSISTANT_BACKEND=codex`, in `~/.bashrc` say, makes Codex the
+`export TOMOBEAR_ASSISTANT_BACKEND=codex`, in `~/.bashrc` say, makes Codex the
 default, and `--claude` still starts Claude Code.
 
 It needs Claude Code (`claude`) on PATH, or Codex (`codex`) for `--codex`,
@@ -78,15 +78,15 @@ works without a tunnel; a local `--login` also defaults to browser login when
 a desktop is available.
 
 After either method, start `scripts/assistant --codex` normally. Credentials
-are saved in `~/.cryoet-assistant/codex/auth.json`, or under
-`CRYOET_ASSISTANT_CODEX_HOME` when set. The launcher explicitly selects file
+are saved in `~/.tomobear-assistant/codex/auth.json`, or under
+`TOMOBEAR_ASSISTANT_CODEX_HOME` when set. The launcher explicitly selects file
 storage, keeps that directory private (`0700`), and uses `umask 077` during
 setup and login so new credentials have mode `0600`. Normal sessions retain
 your usual umask for project outputs. Codex refreshes the saved
 ChatGPT tokens during use. Sign in on the cluster itself; no token needs to
 be pasted into the terminal or copied from your personal Codex installation.
 Treat `auth.json` like a password and keep it out of the repository and shared
-project directories. Changing `CRYOET_ASSISTANT_CODEX_HOME` selects a different
+project directories. Changing `TOMOBEAR_ASSISTANT_CODEX_HOME` selects a different
 login and session store, so use the same value for login and normal starts.
 
 For an API account, the explicit alternative is
@@ -121,7 +121,7 @@ or another client can read as well.
 
 ## What the launcher sets up
 
-- **`CRYOET_ASSISTANT` and `CRYOET_ASSISTANT_MODEL`.** `submit_lanes.py` and
+- **`TOMOBEAR_ASSISTANT` and `TOMOBEAR_ASSISTANT_MODEL`.** `submit_lanes.py` and
   `submit_recipe.py` copy both into the project's journal, and hold the
   assistant to their gate:
   - a dry run first, shown to the person;
@@ -183,7 +183,7 @@ or another client can read as well.
   `--allowed-tools`, `--system-prompt`, `--plugin-dir`, `--mcp-config`, `--ide`,
   `--safe-mode` and `--bare`.
 - **The reference library, read-only** ([docs/library.md](../docs/library.md)).
-  - `CRYOET_LIBRARY` names the folder of snapshots, or `none` for a session
+  - `TOMOBEAR_LIBRARY` names the folder of snapshots, or `none` for a session
     without it.
   - Unset, a session for you takes the site's folder, such as MDC's
     `/fast/AG_Kudryashev/cryoet-library`. A headless run (`-p`) takes one only
@@ -206,8 +206,8 @@ or another client can read as well.
    - the journal.
 2. **The client's rules** are the second layer:
    - [settings.json](settings.json) lets the read-only scripts, dry runs,
-     `squeue`, `sacct` and the help of `cryoet` and its commands
-     (`cryoet --help`, `cryoet <command> --help`) run without asking;
+     `squeue`, `sacct` and the help of `tomobear` and its commands
+     (`tomobear --help`, `tomobear <command> --help`) run without asking;
    - it asks before `scancel` and before writing anything in `configs/lanes/`;
    - it denies `sbatch`, `git`, `run_series.py --execute`, and edits to the
      code, the docs, the journal and its own files;
@@ -282,13 +282,13 @@ guard. The settings below were read from Codex 0.167.2 and checked on the Mac on
 12 November 2026, against a stand-in model server on 127.0.0.1 that asked for
 what the guard must stop. No session with a real model has run yet.
 
-- **Its own Codex home.** `CODEX_HOME` is `~/.cryoet-assistant/codex` (or
-  `CRYOET_ASSISTANT_CODEX_HOME`). It holds the assistant's sign-in and sessions.
+- **Its own Codex home.** `CODEX_HOME` is `~/.tomobear-assistant/codex` (or
+  `TOMOBEAR_ASSISTANT_CODEX_HOME`). It holds the assistant's sign-in and sessions.
   None of your own `~/.codex` applies: your settings, rules, hooks, MCP servers
   and `AGENTS.md` stay out, and the assistant's settings stay out of your own
   Codex. At every start the launcher copies `codex/config.toml`, `hooks.json`
-  and `assistant.rules` into it. It also links `skills/cryoet` to this clone's
-  skills, which Codex lists as `cryoet:lane-config` and so on. Every other file
+  and `assistant.rules` into it. It also links `skills/tomobear` to this clone's
+  skills, which Codex lists as `tomobear:lane-config` and so on. Every other file
   in its `rules/` is removed: Codex saves a "Yes, and don't ask again for
   commands that start with …" answer there as `rules/default.rules` (seen on 14
   November 2026), and it would otherwise allow that command, a submission say,
@@ -368,8 +368,8 @@ what the guard must stop. No session with a real model has run yet.
   and without the terminal's variables, as over ssh, but not in scrollback
   mode (`--no-alt-screen`), whose screen looks like max's. Why max did not
   fold is open.
-- **The journal.** Commands see `CRYOET_ASSISTANT` ("cryoet-assistant; codex
-  0.167.2"), `CRYOET_ASSISTANT_MODEL` (`gpt-6.1-sol` unless `--model` says) and
+- **The journal.** Commands see `TOMOBEAR_ASSISTANT` ("tomobear-assistant; codex
+  0.167.2"), `TOMOBEAR_ASSISTANT_MODEL` (`gpt-6.1-sol` unless `--model` says) and
   Codex's own `CODEX_THREAD_ID`. `submit_lanes.py` counts the last one as an
   assistant too, so a Codex session started without the launcher is held to the
   gate, and journals it as the session's id.

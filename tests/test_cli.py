@@ -11,13 +11,13 @@ import typer
 import zarr
 from typer.testing import CliRunner
 
-from cryoet_pipeline import cli
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.alignment import ImodTiltXcorrAlignmentBackend
-from cryoet_pipeline.backends.motion import MotionCor3MotionCorrectionBackend
-from cryoet_pipeline.backends.restoration import IsoNet2RestorationBackend
-from cryoet_pipeline.backends.segmentation import MemBrainSegSegmentationBackend
-from cryoet_pipeline.models import (
+from tomobear import cli
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.alignment import ImodTiltXcorrAlignmentBackend
+from tomobear.backends.motion import MotionCor3MotionCorrectionBackend
+from tomobear.backends.restoration import IsoNet2RestorationBackend
+from tomobear.backends.segmentation import MemBrainSegSegmentationBackend
+from tomobear.models import (
     Artifact,
     ArtifactKind,
     AxisOrder,
@@ -27,8 +27,8 @@ from cryoet_pipeline.models import (
     TiltImage,
     TiltSeriesManifest,
 )
-from cryoet_pipeline.project import InitResult
-from cryoet_pipeline.runtime import DevicePreference
+from tomobear.project import InitResult
+from tomobear.runtime import DevicePreference
 
 
 def test_init_command_passes_normalized_project_config(

@@ -1,4 +1,4 @@
-"""cryoet_pipeline.runs: a run's record, its fingerprint, and how it is written."""
+"""tomobear.runs: a run's record, its fingerprint, and how it is written."""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from cryoet_pipeline.models import ArtifactKind
-from cryoet_pipeline.runs import (
+from tomobear.models import ArtifactKind
+from tomobear.runs import (
     RunInput,
     Selection,
     canonical_json,

@@ -6,9 +6,9 @@
 Every class average of this dataset has been described as looking like a shell.
 There is a reason it would look like one with no particle involved, and it is
 geometric: `resample_volume_zyx` rotates each particle with
-`padding_mode="zeros"` (src/cryoet_pipeline/rotations.py:175), and the class
+`padding_mode="zeros"` (src/tomobear/rotations.py:175), and the class
 average is a plain mean over a fixed member count
-(src/cryoet_pipeline/backends/subtomogram.py:1415). A voxel at radius r from the
+(src/tomobear/backends/subtomogram.py:1415). A voxel at radius r from the
 centre keeps its radius under rotation, so:
 
 - inside the inscribed sphere, r <= box/2, every particle contributes at every

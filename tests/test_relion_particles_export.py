@@ -18,18 +18,18 @@ import pytest
 import zarr
 from typer.testing import CliRunner
 
-from cryoet_pipeline import cli
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.dynamo_search import euler_matrix
-from cryoet_pipeline.models import Artifact, ArtifactKind, AxisOrder, Provenance
-from cryoet_pipeline.particle_sources import ANGLES, SHIFTS, registry_particles
-from cryoet_pipeline.relion_export import (
+from tomobear import cli
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.dynamo_search import euler_matrix
+from tomobear.models import Artifact, ArtifactKind, AxisOrder, Provenance
+from tomobear.particle_sources import ANGLES, SHIFTS, registry_particles
+from tomobear.relion_export import (
     RelionParticle,
     particle_centre,
     read_particle_set,
     write_particles,
 )
-from cryoet_pipeline.tomogram_import import tomogram_manifest
+from tomobear.tomogram_import import tomogram_manifest
 
 SHAPE = (40, 72, 80)
 VOXEL = 10.0

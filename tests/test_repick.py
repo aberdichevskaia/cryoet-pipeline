@@ -13,10 +13,10 @@ import test_null_decoys as decoys
 import typer
 from typer.testing import CliRunner
 
-from cryoet_pipeline import cli
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.protocols import variant_label, variant_suffix
-from cryoet_pipeline.models import Artifact, ArtifactKind, TiltSeriesManifest
+from tomobear import cli
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.protocols import variant_label, variant_suffix
+from tomobear.models import Artifact, ArtifactKind, TiltSeriesManifest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -185,7 +185,7 @@ def test_the_dry_run_prints_both_commands_and_picks_nothing(project: Path) -> No
     )
     assert result.returncode == 0, result.stderr
     assert "--output-variant bin8-solved" in result.stdout
-    assert "cryoet extract-particles" in result.stdout
+    assert "tomobear extract-particles" in result.stdout
     assert "searched the whole volume, as the real picks were" in result.stdout
     registry = ArtifactRegistry.load(project / "artifacts.json")
     assert repick.picks_labelled(registry, SERIES, "bin8-solved") is None

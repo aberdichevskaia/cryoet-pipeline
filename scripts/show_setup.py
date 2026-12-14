@@ -3,7 +3,7 @@
 versions, the GPU and CUDA.
 
     python3 scripts/show_setup.py
-    python3 scripts/show_setup.py --env cryoet-pipeline
+    python3 scripts/show_setup.py --env tomobear
     python3 scripts/show_setup.py --config configs/lanes/ryr1-bin8.toml
     python3 scripts/show_setup.py --folder data/ryr1 --sizes
     python3 scripts/show_setup.py --json
@@ -19,7 +19,7 @@ that environment's own Python.
 
 What it reports, part by part (docs/agent/setup.md says what each means):
 
-1. Room: where installs and runs write (home, this clone, $CRYOET_WORK, the
+1. Room: where installs and runs write (home, this clone, $TOMOBEAR_WORK, the
    temporary folder, the environments, the package caches, any --folder), what
    is free there, and the quota as the site's own tool prints it.
 2. The pipeline's environment: its Python, whether the pipeline is installed
@@ -68,11 +68,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _load_tool_versions() -> Any:
-    """cryoet_pipeline.tool_versions, loaded from its file: importing the package
+    """tomobear.tool_versions, loaded from its file: importing the package
     would import pydantic and the rest, which a fresh host does not have. The
     module itself needs only the standard library."""
 
-    path = ROOT / "src" / "cryoet_pipeline" / "tool_versions.py"
+    path = ROOT / "src" / "tomobear" / "tool_versions.py"
     spec = importlib.util.spec_from_file_location("_show_setup_tool_versions", path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -99,7 +99,7 @@ HOME_NEEDS = 10 * GB
 # The pipeline's own distribution and those of its extras (pyproject.toml), each
 # with the extra it comes in. "core" are its dependencies.
 PACKAGES = (
-    ("cryoet-pipeline", "the pipeline"),
+    ("tomobear", "the pipeline"),
     ("numpy", "core"),
     ("pydantic", "core"),
     ("typer", "core"),
@@ -114,7 +114,7 @@ PACKAGES = (
     ("matplotlib", "core"),
     ("pypdf", "library"),
 )
-# Missing from these, the pipeline does not start or read its files: every cryoet
+# Missing from these, the pipeline does not start or read its files: every tomobear
 # command imports torch, mrcfile, zarr and matplotlib. pypdf only reads a manual
 # into the library. The io, gpu and viz extras are empty since 22 November 2026,
 # their packages being core; installs that name them still work.
@@ -126,7 +126,7 @@ NOT_FOR_STARTING = {
 }
 REQUIRED_EXTRAS = ("the pipeline", "core")
 PYTHON_NEEDED = (3, 11)  # pyproject.toml, requires-python
-ENV_NAME = "cryoet-pipeline"
+ENV_NAME = "tomobear"
 # The environment's names after and before TomoBEAR 2.0, in the order
 # scripts/activate_env.sh tries them (docs/tomobear_rename.md). rename: keep
 ENV_NAMES = ("tomobear", "cryoet-pipeline")  # rename: keep
@@ -309,7 +309,7 @@ for name in names:
 out["packages"] = packages
 try:
     import importlib.util
-    spec = importlib.util.find_spec("cryoet_pipeline")
+    spec = importlib.util.find_spec("tomobear")
     out["pipeline"] = spec.origin if spec else None
 except Exception as error:
     out["pipeline_error"] = repr(error)[:300]
@@ -503,7 +503,7 @@ def size_text(value: int | None) -> str:
 
 
 def run(command: list[str], seconds: float = 15.0) -> Any:
-    """A bounded probe (cryoet_pipeline.tool_versions.probe): no input, a time limit."""
+    """A bounded probe (tomobear.tool_versions.probe): no input, a time limit."""
 
     return tv.probe(command, seconds=seconds)
 
@@ -626,7 +626,7 @@ def places(report: Report, folders: list[Path], sizes: bool) -> None:
         ("this clone", ROOT, "the outputs of its lanes, unless a lane names another folder"),
     ]
     if work := work_folder():
-        wanted.append(("$CRYOET_WORK", Path(work), "your folder for the clone and the environments"))
+        wanted.append(("$TOMOBEAR_WORK", Path(work), "your folder for the clone and the environments"))
     wanted.append(("temporary files", Path(temp), f"{temp_how}: pip unpacks downloads here"))
     if root is not None:
         wanted.append(("environments", root / "envs" if (root / "envs").is_dir() else root,
@@ -887,25 +887,25 @@ def environment(report: Report, given: str | None) -> dict[str, Any]:
     missing = [(name, extra) for name, extra in PACKAGES if not packages.get(name)]
     hard = [name for name, extra in missing
             if extra in REQUIRED_EXTRAS and name not in NOT_FOR_STARTING]
-    if "cryoet-pipeline" in hard:
+    if "tomobear" in hard:
         report.problem(f"the pipeline is not installed in {env}: from this clone, "
                        "python -m pip install -e \".[io,viz,gpu,library]\"", "I-1")
     elif hard:
         report.problem(
             f"{env} lacks {', '.join(hard)}, which the pipeline needs to start"
-            + (" (every cryoet command imports PyTorch)" if "torch" in hard else "")
+            + (" (every tomobear command imports PyTorch)" if "torch" in hard else "")
             + ": install the extras again, python -m pip install -e \".[io,viz,gpu,library]\"",
             "I-1" if "torch" in hard else "")
     for name, extra in missing:
         if name in NOT_FOR_STARTING:
-            if "cryoet-pipeline" not in hard:
+            if "tomobear" not in hard:
                 report.problem(f"{env} lacks {name}: {NOT_FOR_STARTING[name]}. The pipeline "
                                "starts without it; install the extras again, python -m pip "
                                "install -e \".[io,viz,gpu,library]\"")
         elif extra not in REQUIRED_EXTRAS:
             report.note(f"{name} is missing ({extra} extra): only building the reference "
                         "library needs it")
-    for other in [name for name in DISTRIBUTIONS if name != "cryoet-pipeline"]:
+    for other in [name for name in DISTRIBUTIONS if name != "tomobear"]:
         if packages.get(other):
             report.problem(f"{env} holds the pipeline also as {other} {packages[other]}, "
                            "whose command runs code this clone no longer has: python -m pip "
@@ -917,7 +917,7 @@ def environment(report: Report, given: str | None) -> dict[str, Any]:
         facts["from_this_clone"] = under(package, ROOT / "src")
         if not facts["from_this_clone"]:
             report.problem(f"the environment imports the pipeline from {package}, not from this "
-                           f"clone ({ROOT}): its cryoet commands run that code, the lanes of this "
+                           f"clone ({ROOT}): its tomobear commands run that code, the lanes of this "
                            f"clone included", "I-8")
     torch_facts = found.get("torch") or {}
     if packages.get("torch") and not torch_facts and found.get("stopped"):
@@ -1698,7 +1698,7 @@ def is_checkpoint(name: str) -> bool:
 
 
 def search_folders(extra: list[Path]) -> list[Path]:
-    """The folders --find searches: SEARCH_ROOTS, $CRYOET_WORK and --search,
+    """The folders --find searches: SEARCH_ROOTS, $TOMOBEAR_WORK and --search,
     those that exist, each once."""
 
     roots = [Path(os.path.expanduser(root)) for root in SEARCH_ROOTS] + list(extra)
@@ -1901,14 +1901,14 @@ def setup_file(report: Report) -> str:
     ]
     work = work_folder()
     if work:
-        lines.append(f"# CRYOET_WORK is set in your shell already: {work}")
+        lines.append(f"# TOMOBEAR_WORK is set in your shell already: {work}")
     else:
-        lines.append("# export CRYOET_WORK=/path/to/your/folder    # name it, then uncomment the lines below")
+        lines.append("# export TOMOBEAR_WORK=/path/to/your/folder    # name it, then uncomment the lines below")
     prefix = "" if work else "# "
     for variable, value, why in (
-        ("MAMBA_ROOT_PREFIX", "$CRYOET_WORK/micromamba", "environments and their downloads"),
-        ("PIP_CACHE_DIR", "$CRYOET_WORK/cache/pip", "pip's downloads"),
-        ("TMPDIR", "$CRYOET_WORK/tmp", "pip unpacks its downloads here"),
+        ("MAMBA_ROOT_PREFIX", "$TOMOBEAR_WORK/micromamba", "environments and their downloads"),
+        ("PIP_CACHE_DIR", "$TOMOBEAR_WORK/cache/pip", "pip's downloads"),
+        ("TMPDIR", "$TOMOBEAR_WORK/tmp", "pip unpacks its downloads here"),
     ):
         current = os.environ.get(variable)
         if current and not (variable == "TMPDIR" and any(
@@ -2036,7 +2036,7 @@ def judge(group: StepGroup, ready: bool, tools_ready: dict[str, bool], code: Gpu
 def steps_map(report: Report, lanes: list[Lane], codes: list[GpuCode]) -> None:
     env = report.environment
     packages = env.get("packages") or {}
-    ready = bool(packages.get("cryoet-pipeline") and packages.get("torch")) and not (
+    ready = bool(packages.get("tomobear") and packages.get("torch")) and not (
         env.get("torch") or {}).get("error")
     tools_ready = {tool: tool_report.usable for tool, tool_report in zip(TOOLS, report.tools)}
     holders = {code.holder: code for code in codes}

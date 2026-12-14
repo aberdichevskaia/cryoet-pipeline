@@ -8,7 +8,7 @@ prints, per series, what it would make and the two commands it would run;
 `--execute` makes and runs them, stopping at the first failure:
 
 1. a copy of the tomogram the lane's picks were found in, with every Fourier
-   phase replaced by white noise's (cryoet_pipeline.null_volumes), written
+   phase replaced by white noise's (tomobear.null_volumes), written
    beside it and registered as a full tomogram labelled `<lane>-null`: a child
    of the real one that keeps its tilt angles and views;
 2. the lane's pick-particles, as scripts/run_series.py renders it from the
@@ -82,12 +82,12 @@ import run_series
 import scipy  # type: ignore[import-untyped]
 import zarr
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.picking import tomogram_search_mask
-from cryoet_pipeline.backends.subtomogram import _read_pytom_star
-from cryoet_pipeline.cli import _template_from_picks
-from cryoet_pipeline.models import Artifact, ArtifactKind, RetentionPolicy, StorageRole
-from cryoet_pipeline.null_volumes import phase_randomised
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.picking import tomogram_search_mask
+from tomobear.backends.subtomogram import _read_pytom_star
+from tomobear.cli import _template_from_picks
+from tomobear.models import Artifact, ArtifactKind, RetentionPolicy, StorageRole
+from tomobear.null_volumes import phase_randomised
 
 Command = list[str]
 
@@ -481,7 +481,7 @@ def compare_with_real(real: Artifact, null: Artifact) -> None:
 def run(command: Command) -> int:
     print(f"\n{run_series.render(command)}", flush=True)
     # No shell, so $VAR in a config value would reach the tool literally.
-    return subprocess.run(["cryoet", *(os.path.expandvars(part) for part in command)],
+    return subprocess.run(["tomobear", *(os.path.expandvars(part) for part in command)],
                           check=False).returncode
 
 

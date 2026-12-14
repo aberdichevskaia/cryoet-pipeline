@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from cryoet_pipeline.models import TiltImage, TiltSeriesManifest
+from tomobear.models import TiltImage, TiltSeriesManifest
 
 _SECTION_RE = re.compile(r"^\[(?P<key>[^=\]]+)=\s*(?P<value>[^\]]+)\]\s*$")
 _TILT_AXIS_IN_TITLE_RE = re.compile(r"TiltAxisAngle\s*=\s*(?P<angle>[-+]?\d+(?:\.\d+)?)")

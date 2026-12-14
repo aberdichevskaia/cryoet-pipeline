@@ -7,8 +7,8 @@
     python3 scripts/search_library.py 'gres.*gpu' --regex --tool slurm
 
 It searches the markdown pages of one snapshot line by line, ignoring case. The
-snapshot is the one CRYOET_LIBRARY_SNAPSHOT names (scripts/assistant sets it),
-else the one `current` names in the folder CRYOET_LIBRARY names, else the one
+snapshot is the one TOMOBEAR_LIBRARY_SNAPSHOT names (scripts/assistant sets it),
+else the one `current` names in the folder TOMOBEAR_LIBRARY names, else the one
 given with --snapshot. The pattern is plain text unless --regex is given; one
 that starts with "-", such as a flag, goes after -e.
 
@@ -126,7 +126,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"--tool {args.tool!r}: a tool's name, such as imod or slurm")
     snapshot = snapshot_from(args.snapshot)
     if snapshot is None or not (snapshot / "library.json").is_file():
-        print("no library in this session: CRYOET_LIBRARY_SNAPSHOT names no snapshot "
+        print("no library in this session: TOMOBEAR_LIBRARY_SNAPSHOT names no snapshot "
               "(scripts/assistant sets it when the site has a library)", file=sys.stderr)
         return 2
     try:

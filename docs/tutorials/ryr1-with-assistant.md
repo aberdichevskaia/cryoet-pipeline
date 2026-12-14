@@ -87,10 +87,10 @@ Do steps 1, 2 and 4 of the other tutorial, then come back:
 2. [Copy the data](ryr1-without-assistant.md#2-copy-the-data) to
    `data/ryr1/frames`;
 4. [Create the project, with all five series](ryr1-without-assistant.md#4-create-the-project-with-all-five-series),
-   `outputs/ryr1-tutorial`, with `cryoet init`.
+   `outputs/ryr1-tutorial`, with `tomobear init`.
 
 Step 4 is yours, not the assistant's. A series left out can join later, with
-the `cryoet init … --add-series` command the dry run prints, which keeps the
+the `tomobear init … --add-series` command the dry run prints, which keeps the
 rest of the project as it is.
 
 **The assistant can help with this setup.** It needs only the clone and its
@@ -137,25 +137,25 @@ question. An older Codex shows every command. Then
 sign in once, through the launcher, from your clone:
 
 ```bash
-cd "$CRYOET_WORK/cryoet-pipeline"
+cd "$TOMOBEAR_WORK/tomobear"
 scripts/assistant --codex --login
 ```
 
 The assistant's Codex keeps its own sign-in and settings in
-`~/.cryoet-assistant/codex`, apart from any Codex of your own, so sign in this
+`~/.tomobear-assistant/codex`, apart from any Codex of your own, so sign in this
 way and not with `codex login`. Over SSH the launcher asks for a device code:
 open the link it prints in a browser on your computer, sign in with your
 ChatGPT account (your workspace's, if you have one), and enter the one-time
 code it shows. If device code login is not enabled for you, the sign-in fails
 and the launcher names the other way, a browser login through an SSH tunnel;
 [assistant/README.md](../../assistant/README.md#signing-in-to-codex-on-a-cluster)
-says how. Treat `~/.cryoet-assistant/codex/auth.json` like a password.
+says how. Treat `~/.tomobear-assistant/codex/auth.json` like a password.
 
 If Codex is the only client you will use, this line in `~/.bashrc` makes
 `scripts/assistant` start Codex without `--codex`:
 
 ```bash
-export CRYOET_ASSISTANT_BACKEND=codex
+export TOMOBEAR_ASSISTANT_BACKEND=codex
 ```
 
 From now on, start Codex for the pipeline only through the launcher: it is
@@ -171,7 +171,7 @@ instead. This has not been tried on max yet: tell Anna how it went.
   your folder, and only a link stays in `~/.local/bin`:
 
   ```bash
-  curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_HOME="$CRYOET_WORK/codex" sh
+  curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_HOME="$TOMOBEAR_WORK/codex" sh
   ```
 
   Give `CODEX_HOME` to this command only, not in `~/.bashrc`, where it would
@@ -182,7 +182,7 @@ instead. This has not been tried on max yet: tell Anna how it went.
   looks for the sign-in in your home.
 
   ```bash
-  export CRYOET_ASSISTANT_CODEX_HOME=$CRYOET_WORK/cryoet-assistant/codex
+  export TOMOBEAR_ASSISTANT_CODEX_HOME=$TOMOBEAR_WORK/tomobear-assistant/codex
   ```
 
 For Claude Code, this tutorial has no such way yet.
@@ -194,8 +194,8 @@ environment active (the assistant runs the pipeline's scripts in this shell,
 and your jobs take this shell's tool variables):
 
 ```bash
-cd "$CRYOET_WORK/cryoet-pipeline"
-micromamba activate cryoet-pipeline
+cd "$TOMOBEAR_WORK/tomobear"
+micromamba activate tomobear
 scripts/assistant
 ```
 
@@ -233,7 +233,7 @@ Then:
 Ask in your own words. A request that gives it what it cannot read for itself:
 
 > I copied RyR1 frames to data/ryr1/frames: SerialEM TIFF, no mdocs, gain.mrc
-> beside them. I created the project outputs/ryr1-tutorial with cryoet init,
+> beside them. I created the project outputs/ryr1-tutorial with tomobear init,
 > all five series. I want a bin8 lane up to the MRA for all five. I want to look
 > at the picks before the MRA.
 > Read the folder and ask me what you cannot read.
@@ -330,7 +330,7 @@ When the `gpu` jobs have finished, ask it for the project's report:
 
 > Write the report for ryr1-tutorial.
 
-`cryoet report` is not on its list of commands that run without asking, so
+`tomobear report` is not on its list of commands that run without asking, so
 the client asks you before running it (Codex, to run it outside its sandbox,
 which writes nothing); it only reads the project and writes a PDF,
 `outputs/ryr1-tutorial/reports/report-bin8.pdf`. Or run it yourself, in another
@@ -396,7 +396,7 @@ To see where the particles of some classes sit in the tomograms:
 
 > Show classes 1 and 2 of bin8-ssn in ChimeraX.
 
-It proposes `cryoet visualize-classes` with the run and the classes, says what
+It proposes `tomobear visualize-classes` with the run and the classes, says what
 it writes and where, and runs it after your yes; the client asks you too (Codex,
 to run it outside its sandbox). It writes every tomogram again, so if the
 assistant runs on a login node, you may rather run the command it gives in your
@@ -499,7 +499,7 @@ it for you.
 - **It does not change the pipeline.** If it suspects a bug, it says so with its
   evidence, for a person to fix.
 - **Downloads are yours.** For an EMPIAR entry it writes and checks the layout
-  and gives you the `cryoet download-empiar` command, which can run for hours,
+  and gives you the `tomobear download-empiar` command, which can run for hours,
   to run in your own shell.
 - **Every submission and every export it makes is in the journal**,
   `outputs/ryr1-tutorial/journal.jsonl`, with the client, the model and your

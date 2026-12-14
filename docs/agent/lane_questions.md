@@ -131,7 +131,7 @@ the person and the date as its source.
      with `max_distance_angstrom` alone. A protein whose orientation is fixed
      but tilted, as a viral spike or a peripheral protein can be, takes
      `normal_angle_deg` from the person only. Either way suggest a dry run
-     first, `cryoet filter-picks ... --dry-run` on picks the lane has made, and,
+     first, `tomobear filter-picks ... --dry-run` on picks the lane has made, and,
      once an MRA run exists, `scripts/compare_filter_classes.py`, which says
      which classes the filter would drop.
 5. **Only if no card says it: are the movies gain-corrected? If not, which file
@@ -152,7 +152,7 @@ the person and the date as its source.
 9. **Where do the outputs go?** The default is a new folder,
    `outputs/<lane name>`. `init` runs only for a project that does not exist
    yet. Series that an existing project has no manifests for are refused by
-   `submit_lanes.py`, which names the `cryoet init ... --add-series` that adds
+   `submit_lanes.py`, which names the `tomobear init ... --add-series` that adds
    them to it. This fills `[run] project`.
 
 10. **The MRA right after picking, or the picks looked at first?** Either way the

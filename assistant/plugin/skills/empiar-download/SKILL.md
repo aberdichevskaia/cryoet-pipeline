@@ -6,7 +6,7 @@ description: Read what an EMPIAR entry holds, write its download layout (a small
 # EMPIAR: read the entry, write the layout, check it
 
 Paths are from the repository root. A layout is the YAML file that
-`cryoet download-empiar --layout` takes. `configs/empiar-layouts/example.yaml`
+`tomobear download-empiar --layout` takes. `configs/empiar-layouts/example.yaml`
 says how to write one. `configs/empiar-layouts/11830.yaml` is the worked
 example of a folder per series and a gain shared by all of them.
 
@@ -55,7 +55,7 @@ python3 scripts/show_empiar.py <id> --layout <layout> --series <A> --series <B> 
 ```
 
 For each series, the tool shows the files the download would take, chosen as
-`cryoet download-empiar` chooses them, and their size. It then compares the
+`tomobear download-empiar` chooses them, and their size. It then compares the
 frames the series' mdoc names with the frames the layout takes. A pattern that
 also takes another series' frames shows up there. Fix the layout until every
 series is accepted. A refusal comes from the downloader or the mdoc parser:

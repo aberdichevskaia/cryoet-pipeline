@@ -24,7 +24,7 @@ REC="${2:?missing rec file}"
 TLT="${3:?missing tlt file}"
 LABEL="${4:?missing label}"
 
-REPO=/lustre/groups/shared/users/peng_marr/a.berdichevskaia/cryoet-pipeline
+REPO=/lustre/groups/shared/users/peng_marr/a.berdichevskaia/tomobear
 WORK=/lustre/groups/shared/users/peng_marr/a.berdichevskaia/tmp/match-$SERIES-$LABEL
 
 if [[ -z "${PYTOMO_MP_DIR:-}" ]]; then
@@ -43,7 +43,7 @@ from pathlib import Path
 import mrcfile
 import numpy as np
 
-from cryoet_pipeline.imod_defocus import read_imod_defocus_file
+from tomobear.imod_defocus import read_imod_defocus_file
 
 work, series, rec = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3])
 

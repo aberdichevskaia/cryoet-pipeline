@@ -17,11 +17,11 @@ import numpy as np
 import zarr
 from numpy.typing import NDArray
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.alignment import CommandRunner, run_command
-from cryoet_pipeline.backends.command_log import write_command_log
-from cryoet_pipeline.backends.protocols import BackendContext, MotionCorrectionBackend
-from cryoet_pipeline.models import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.alignment import CommandRunner, run_command
+from tomobear.backends.command_log import write_command_log
+from tomobear.backends.protocols import BackendContext, MotionCorrectionBackend
+from tomobear.models import (
     Artifact,
     ArtifactKind,
     AxisOrder,
@@ -34,11 +34,11 @@ from cryoet_pipeline.models import (
     TiltImage,
     TiltSeriesManifest,
 )
-from cryoet_pipeline.movies import MovieFormat, inspect_movie, movie_format, read_movie
-from cryoet_pipeline.mrc_validation import validate_complete_mrc
-from cryoet_pipeline.runtime import DevicePreference
-from cryoet_pipeline.storage import ArtifactFormat
-from cryoet_pipeline.tool_versions import motioncor3_version_of
+from tomobear.movies import MovieFormat, inspect_movie, movie_format, read_movie
+from tomobear.mrc_validation import validate_complete_mrc
+from tomobear.runtime import DevicePreference
+from tomobear.storage import ArtifactFormat
+from tomobear.tool_versions import motioncor3_version_of
 
 
 @dataclass(frozen=True)

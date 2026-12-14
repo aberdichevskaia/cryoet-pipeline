@@ -308,7 +308,7 @@ def _export(tmp_path, *, kind="class"):
     """A finished export as relion_commands.sh's job sees it: its run record, naming the
     project's registry, and the commands."""
 
-    from cryoet_pipeline.runs import RunInput, RunRecord
+    from tomobear.runs import RunInput, RunRecord
 
     project = tmp_path / "proj"
     folder = project / "relion" / "run2-class1"
@@ -616,7 +616,7 @@ def _refined(folder, *, finished=True, box=48, binning="4.000000", symmetry="C1"
     """Refine3D/job002 of an export, with what a finished one writes that the
     reconstructions read, and the export's own particles.star."""
 
-    from cryoet_pipeline.relion_export import RelionParticle, star_text, write_particles
+    from tomobear.relion_export import RelionParticle, star_text, write_particles
 
     particles = [
         RelionParticle(tomogram=series, number=number,
@@ -902,7 +902,7 @@ def _class_plan(tmp_path, monkeypatch, *, raw_pixel=1.68, **options):
 
     import numpy as np
 
-    from cryoet_pipeline.relion_export import ClassMember, RunClass
+    from tomobear.relion_export import ClassMember, RunClass
 
     script = _script()
     members = tuple(

@@ -45,7 +45,7 @@ def _run_lane(
     """Run lane.sbatch up to the end of its preflight and its (stand-in) steps.
 
     PATH holds only the stand-in tools, a python3 that is this interpreter (the
-    registry-lock preflight imports cryoet_pipeline), and the system's own bins,
+    registry-lock preflight imports tomobear), and the system's own bins,
     so that whether a CTFFIND is on PATH is the test's choice.
     """
 

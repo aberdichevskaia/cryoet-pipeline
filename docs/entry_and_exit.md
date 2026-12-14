@@ -26,7 +26,7 @@ one case's answers.
 
 ## What exists
 
-**Frames and stacks.** `cryoet init` and `prepare-tilt-series` take movies.
+**Frames and stacks.** `tomobear init` and `prepare-tilt-series` take movies.
 `import-tilt-stack` takes an assembled stack with its mdoc. It registers
 `TILT_STACK` and `TILT_ANGLES` (backend `external_stack_import`, storage `source`,
 `can_recompute` false) and writes the manifest from the mdoc. That the stack's
@@ -36,7 +36,7 @@ without an mdoc, or one image file per tilt, has no entry.
 **The bypass.** The `bypass-external-inputs` branch has been in main since
 September (5ed72cf, 99a59d0). `extract-particles --tomogram-mrc M --picks-star S
 [--pick-template-box-px T]` goes through
-[bypass_external_inputs.py](../src/cryoet_pipeline/bypass_external_inputs.py) and
+[bypass_external_inputs.py](../src/tomobear/bypass_external_inputs.py) and
 registers both inputs (backend `external-bypass`, ids
 `<TS>:tomogram:external-bypass` and `<TS>:picks:external-bypass`). Read from the
 code, it does not do the following:
@@ -46,7 +46,7 @@ code, it does not do the following:
   enters with y and z exchanged. One in IMOD's standard orientation (`clip rotx`,
   `trimvol -rx`, RELION 5's own reconstruction) enters mirrored against the
   project's own tomograms. Those are that orientation reversed in z
-  ([relion_export.py](../src/cryoet_pipeline/relion_export.py), measured with
+  ([relion_export.py](../src/tomobear/relion_export.py), measured with
   IMOD on 15 October and with RELION on 9 November).
 - **The angles.** The tomogram records no tilt angles, so the wedge downstream
   (pytom, the MRA) comes from the manifest, in whatever sign the manifest has.
@@ -421,7 +421,7 @@ Every importer gets its exporter twin, for the round trip.
 
 Built 16 November (Status, Exits): picks or particle stacks to RELION 5
 (`scripts/export_relion.py --particles`), a tomogram in a listed orientation
-(`cryoet export-tomogram`), and the methods record (`cryoet methods-record`). copick
+(`tomobear export-tomogram`), and the methods record (`tomobear methods-record`). copick
 and CZ portal points are not built.
 
 ## A worked case: tomograms from elsewhere to the MRA
@@ -547,7 +547,7 @@ run on max.
 
 **Built.**
 
-- `cryoet import-tomogram` ([tomogram_import.py](../src/cryoet_pipeline/tomogram_import.py)).
+- `tomobear import-tomogram` ([tomogram_import.py](../src/tomobear/tomogram_import.py)).
   - It asks for the volume, its angles (IMOD's `.tlt`, or RELION 5's tilt-series
     STAR), its orientation from the list, what was done to it (`--processing raw`,
     or a set of `ctf-corrected`, `denoised`, `wedge-filled`) and the series id.
@@ -614,7 +614,7 @@ views (−53.5..+63.8), and on the 24 views up to +16°.
 
 **import-picks, built 16 November, committed (519d3ac).**
 
-- **The command.** `cryoet import-picks` ([picks_import.py](../src/cryoet_pipeline/picks_import.py))
+- **The command.** `tomobear import-picks` ([picks_import.py](../src/tomobear/picks_import.py))
   asks for the picks file, its format from the list, the series and the tomogram
   the coordinates refer to, and the particle's diameter (for the check). Each
   format adds its own questions:
@@ -645,7 +645,7 @@ views (−53.5..+63.8), and on the 24 views up to +16°.
   - RELION 5 particles with nonzero `rlnOrigin*` or `rlnTomoSubtomogram*`: how
     RELION combines them was not measured here.
   - A binning that is not a whole number of the tilt series' pixels.
-- **The check** ([picks_check.py](../src/cryoet_pipeline/picks_check.py)). The
+- **The check** ([picks_check.py](../src/tomobear/picks_check.py)). The
   spread of the picks' low-passed average inside its sphere is compared with 19
   sets at random positions in the picks' own region, and with the picks mirrored
   along each axis. Below 3 standard deviations of the random sets is `flat`, and
@@ -666,7 +666,7 @@ views (−53.5..+63.8), and on the 24 views up to +16°.
 - **On real picks.** 407 Gag picks of TS_01 from the October averaging
   (`outputs/progress-report/gag/fsc`), in the local bin8 TS_01 tomogram. Those
   picks come from the cluster's reconstruction, which may not match this one.
-  - As given: 4.3 standard deviations, `weak`. `cryoet import-picks` on them
+  - As given: 4.3 standard deviations, `weak`. `tomobear import-picks` on them
     (pytom-star, box 24, into a copy of dev-ts01-registry) gives 4.4 and imports
     them with a warning.
   - With x and y exchanged: 0.1, `flat`.
@@ -778,7 +778,7 @@ Dynamo 1.1.511 on the Mac).
   rotations.
 
 **import-particles, built 16 November, committed (62430de)**
-([particles_import.py](../src/cryoet_pipeline/particles_import.py)).
+([particles_import.py](../src/tomobear/particles_import.py)).
 
 - **What it takes.** A Dynamo data folder (`particle_<tag>.em` or `.mrc`, five or
   six digits) and its table. `--series 1=TS_01` names the project's series of each
@@ -826,8 +826,8 @@ Dynamo 1.1.511 on the Mac).
 
 **Exits, built 16 November, committed (95d87f5)** (Order of work item 5).
 
-- **A tomogram in a listed orientation.** `cryoet export-tomogram`
-  ([tomogram_export.py](../src/cryoet_pipeline/tomogram_export.py)).
+- **A tomogram in a listed orientation.** `tomobear export-tomogram`
+  ([tomogram_export.py](../src/tomobear/tomogram_export.py)).
   - It writes a tomogram of the project as MRC in an orientation from the same
     list the import reads. It undoes that answer's transform, so the list has one
     entry for both directions, and an unmeasured orientation is refused here too.
@@ -889,8 +889,8 @@ Dynamo 1.1.511 on the Mac).
     - 3 boxes leaving the tomogram were left out of the average.
 
     The class export's commands are unchanged byte for byte.
-- **The methods record.** `cryoet methods-record --project P --artifact <id>` or
-  `--run <project>/mra/<NAME>` ([methods_record.py](../src/cryoet_pipeline/methods_record.py)).
+- **The methods record.** `tomobear methods-record --project P --artifact <id>` or
+  `--run <project>/mra/<NAME>` ([methods_record.py](../src/tomobear/methods_record.py)).
   - It writes `methods.md` and `methods.json` in a run folder. These hold every
     step the result descends from, parents first. Per step:
     - the backend, the programs' versions as recorded, and the parameters;

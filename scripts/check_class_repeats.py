@@ -38,11 +38,11 @@ from pathlib import Path
 import numpy as np
 from scipy.spatial import cKDTree
 
-from cryoet_pipeline.mra_runs import PARTICLES, PLAN, node_folder
-from cryoet_pipeline.particle_tables import read_particle_table
-from cryoet_pipeline.reports.classification_reader import read_classification
-from cryoet_pipeline.reports.dynamo_project import read_table
-from cryoet_pipeline.symmetry_expansion import stride_of_copies
+from tomobear.mra_runs import PARTICLES, PLAN, node_folder
+from tomobear.particle_tables import read_particle_table
+from tomobear.reports.classification_reader import read_classification
+from tomobear.reports.dynamo_project import read_table
+from tomobear.symmetry_expansion import stride_of_copies
 
 TAG, SHIFTS, TOMOGRAM, POSITION, CLASS = 0, slice(3, 6), 19, slice(23, 26), 33
 

@@ -125,7 +125,7 @@ minutes, with the reason you gave, and the project's journal records it.
 ## 1. Your account, and how every session starts
 
 Your account has the pipeline installed, in one folder of your home, `~/cryoet`:
-the environments, the downloads, and the clone, `~/cryoet/cryoet-pipeline`,
+the environments, the downloads, and the clone, `~/cryoet/tomobear`,
 which the outputs go into. The programs are installed once for the whole
 cluster, under `/opt/cryoem`. The course's module, `tomobear/2026`, names the
 two files the course shares: MemBrain-seg's model, which segments the
@@ -148,12 +148,12 @@ expected: `session.sh`, the second line, sets it.
 `session.sh` is [`docs/tutorials/ryr1/stockholm-session.sh`](ryr1/stockholm-session.sh),
 copied there by the installation. It names the cluster's programs and the
 environments in `~/cryoet`, goes to the clone's root, activates the pipeline's
-environment, and says so: `pipeline session: …/cryoet/cryoet-pipeline,
-environment cryoet-pipeline`. It refuses to run before the module. Check that
+environment, and says so: `pipeline session: …/cryoet/tomobear,
+environment tomobear`. It refuses to run before the module. Check that
 the module set its two files:
 
 ```bash
-echo "$MEMBRAIN_CKPT" "$CRYOET_LIBRARY"
+echo "$MEMBRAIN_CKPT" "$TOMOBEAR_LIBRARY"
 ```
 
 It should print `/mnt/cephfs/home/tomobear/models/MemBrain_seg_v10_alpha.ckpt`
@@ -200,26 +200,26 @@ question. An older Codex shows every command. Then
 sign in once, through the launcher, from your clone:
 
 ```bash
-cd ~/cryoet/cryoet-pipeline
+cd ~/cryoet/tomobear
 scripts/assistant --codex --login
 ```
 
 The assistant's Codex keeps its own sign-in and settings in
-`~/.cryoet-assistant/codex`, apart from any Codex of your own, so sign in this
+`~/.tomobear-assistant/codex`, apart from any Codex of your own, so sign in this
 way and not with `codex login`. Over SSH the launcher asks for a device code:
 open the link it prints in a browser on your laptop, sign in with your ChatGPT
 account (your workspace's, if you have one), and enter the one-time code it
 shows. If device code login is not enabled for you, the sign-in fails and the
 launcher names the other way, a browser login through an SSH tunnel;
 [assistant/README.md](../../assistant/README.md#signing-in-to-codex-on-a-cluster)
-says how. Treat `~/.cryoet-assistant/codex/auth.json` like a password.
+says how. Treat `~/.tomobear-assistant/codex/auth.json` like a password.
 
 If Codex is the only client you will use, this line makes `scripts/assistant`
 start Codex without `--codex`. Type it after the two lines of step 1, in each
 new terminal, since `~/.bashrc` stays as it is:
 
 ```bash
-export CRYOET_ASSISTANT_BACKEND=codex
+export TOMOBEAR_ASSISTANT_BACKEND=codex
 ```
 
 From now on, start Codex for the pipeline only through the launcher: it is
@@ -237,7 +237,7 @@ scripts/assistant
 For Codex, `scripts/assistant --codex`.
 
 The launcher prints the reference library it gives the session
-(`library snapshot …, read-only`). If it prints no such line, `CRYOET_LIBRARY`
+(`library snapshot …, read-only`). If it prints no such line, `TOMOBEAR_LIBRARY`
 is not set in this terminal: the module of step 1 is not loaded.
 
 - **Claude Code** may ask whether you trust the folder. It is your clone: yes.
@@ -269,7 +269,7 @@ Then:
 Ask in your own words, with what it cannot know:
 
 > I am on cryoem.se for the Stockholm course. The pipeline is installed in
-> ~/cryoet, my clone is ~/cryoet/cryoet-pipeline, and this shell has the module
+> ~/cryoet, my clone is ~/cryoet/tomobear, and this shell has the module
 > tomobear/2026 and ~/cryoet/session.sh loaded. I want to run the lane
 > docs/tutorials/ryr1/ryr1-tutorial-stockholm.toml. Check the installation.
 
@@ -308,7 +308,7 @@ cluster.
 
 | What | On cryoem.se |
 |---|---|
-| `CRYOET_WORK`, `MAMBA_ROOT_PREFIX`, `PIP_CACHE_DIR` | in `~/cryoet`: `~/cryoet`, `~/cryoet/micromamba`, `~/cryoet/cache/pip` |
+| `TOMOBEAR_WORK`, `MAMBA_ROOT_PREFIX`, `PIP_CACHE_DIR` | in `~/cryoet`: `~/cryoet`, `~/cryoet/micromamba`, `~/cryoet/cache/pip` |
 | micromamba | `module load micromamba/2.5.0`, then its shell hook, `eval "$(micromamba shell hook --shell bash)"` |
 | `ENV_MANAGER` | `micromamba`: the jobs activate the pipeline's environment with it |
 | `IMOD_DIR` | `/opt/cryoem/imod/5.2.1` |
@@ -316,11 +316,11 @@ cluster.
 | `MOTIONCOR3` | `/opt/cryoem/motioncor3/1.1.1/bin/MotionCor3`, which reports itself as 1.1.2 |
 | `ARETOMO` | `/opt/cryoem/aretomo2/1.1.2/bin/AreTomo2`, which reports itself as 1.1.3 |
 | `LD_LIBRARY_PATH` | begins with `/opt/tcbsys/cuda/12.6.2/lib64`, CUDA 12's libraries, which MotionCor3 and AreTomo2 need |
-| the `cryoet-pipeline` environment | Python 3.13, your clone installed with `pip install -e .`, and `imagecodecs`; its PyTorch a CUDA build |
+| the `tomobear` environment | Python 3.13, your clone installed with `pip install -e .`, and `imagecodecs`; its PyTorch a CUDA build |
 | the `pytom_tm` environment | Python 3.12, CuPy for CUDA 12 from conda-forge, pytom-match-pick 0.14.0; `PYTOMO_MP_DIR` is its `bin` folder |
 | `CUPY_ACCELERATORS` | set to nothing: CuPy's CUB off, which pytom-match-pick's CuPy cannot compile here (playbook entry I-9) |
 | the `membrain` environment | Python 3.9, MemBrain-seg 0.0.10; `MEMBRAIN_EXE` is its `bin/membrain` |
-| `MEMBRAIN_CKPT`, `CRYOET_LIBRARY` | from `module load tomobear/2026`; everything above, from `session.sh` |
+| `MEMBRAIN_CKPT`, `TOMOBEAR_LIBRARY` | from `module load tomobear/2026`; everything above, from `session.sh` |
 
 `imagecodecs` lets step 6 read the TIFF frames if they are compressed: tifffile
 decodes compressed TIFF only with it. If it is missing, step 6 says so, and the
@@ -378,7 +378,7 @@ terminal on the laptop, name your clone on the cluster once, with your account
 in place of `<account>`:
 
 ```bash
-CLONE=<account>@login2.cryoem.se:cryoet/cryoet-pipeline
+CLONE=<account>@login2.cryoem.se:cryoet/tomobear
 ```
 
 and copy the PDF from it:
@@ -388,7 +388,7 @@ scp "$CLONE/outputs/tilt-previews/ryr1_039.pdf" .
 ```
 
 A graphical SFTP client does the same: the PDF is in your home on the cluster,
-under `cryoet/cryoet-pipeline/outputs/tilt-previews/`.
+under `cryoet/tomobear/outputs/tilt-previews/`.
 
 **Gold beads.** The pages show the tilt nearest 0°, the lowest and the highest,
 with the dark round spots circled, and the darkest of them close up. Gold beads
@@ -423,16 +423,16 @@ assistant's. In a terminal of your own, in the clone with the environment
 active:
 
 ```bash
-cryoet init --frames /mnt/cephfs/home/tomobear/data/ryr1 \
+tomobear init --frames /mnt/cephfs/home/tomobear/data/ryr1 \
     --out outputs/ryr1-tutorial --frames-pattern \
     'tomogram_(?P<series>\d+)_(?P<tilt>\d+)_(?P<angle>[-+]?\d+(?:\.\d+)?)\.tif'
 ```
 
 It prints each series with its tilt count, angle range, frames per tilt and
 pixel size: the numbers of step 6. A project is never created a second time:
-`cryoet init` refuses a folder that holds one, since it would start its
+`tomobear init` refuses a folder that holds one, since it would start its
 registry empty and lose everything in it. A series left out can join later,
-with the `cryoet init … --add-series` command a dry run prints, which keeps the
+with the `tomobear init … --add-series` command a dry run prints, which keeps the
 rest of the project as it is.
 
 ## 8. Have it write the lane
@@ -441,7 +441,7 @@ A *lane* is one TOML file that says how a dataset is processed: where the data
 are, every setting of every step, and how the fixed chain of steps is cut into
 Slurm jobs. Ask for one:
 
-> I created the project outputs/ryr1-tutorial with cryoet init, all five
+> I created the project outputs/ryr1-tutorial with tomobear init, all five
 > series. I want a bin8 lane up to the MRA for all five, with this course's
 > Slurm options. I want to look at the picks before the MRA.
 > Ask me what you cannot read.
@@ -565,7 +565,7 @@ something first.
 
 **If the cause cannot be fixed in the course's time**, go on from the course's
 results. The same lane has run through every stage in the course folder, in
-`/mnt/cephfs/home/tomobear/cryoet-pipeline/outputs/ryr1-tutorial`. Copied into
+`/mnt/cephfs/home/tomobear/tomobear/outputs/ryr1-tutorial`. Copied into
 your clone at the same place, it is a project like your own: its records name
 its files from the clone's root, and it reads the frames from the course folder
 as yours does. Make the copy yourself, in your own terminal: set your project
@@ -575,7 +575,7 @@ aside, so that nothing of it is lost, and copy the course's in its place (some
 ```bash
 mv outputs/ryr1-tutorial outputs/ryr1-tutorial.mine
 mkdir -p outputs
-cp -r /mnt/cephfs/home/tomobear/cryoet-pipeline/outputs/ryr1-tutorial outputs/
+cp -r /mnt/cephfs/home/tomobear/tomobear/outputs/ryr1-tutorial outputs/
 ```
 
 Without a project of your own, skip the `mv`, but not `mkdir -p outputs`: in a
@@ -598,7 +598,7 @@ When the `gpu` job has finished, ask it for the project's report:
 
 > Write the report for ryr1-tutorial.
 
-`cryoet report` is not on its list of commands that run without asking, so
+`tomobear report` is not on its list of commands that run without asking, so
 the client asks you before running it (Codex, to run it outside its sandbox);
 it only reads the project and writes a PDF,
 `outputs/ryr1-tutorial/reports/report-bin8.pdf`. Open it in VS Code, or copy it
@@ -759,7 +759,7 @@ tomograms, ask, for instance:
 
 > Show classes 1 and 2 of bin8-ssn-g17 in series 039, in ChimeraX.
 
-It proposes `cryoet visualize-classes` with the run, the classes and the
+It proposes `tomobear visualize-classes` with the run, the classes and the
 series, says what it writes and where, and runs it after your yes; the client
 asks you too (Codex, to run it outside its sandbox). It writes each series'
 tomogram again, some 300–400 MB, so name one or two series: without them it
@@ -889,7 +889,7 @@ not run on a cluster yet: tell Anna what happens.
   | `session.sh: load the course module first` | `module load tomobear/2026` comes before `source ~/cryoet/session.sh` |
   | `Cannot activate, prefix does not exist`, naming `~/.local/share/mamba`, or `Shell not initialized` | `micromamba activate` ran in a terminal without `session.sh`, which says where the environments are: run the two lines of step 1 instead; `session.sh` activates the environment itself |
   | a stage refused by Slurm, with Slurm's reason | the stage's `sbatch` options do not fit what your account may use: compare them with step 8, and ask the organizers if the reservation has ended |
-  | `… already exists but has no manifest for …` | the project lacks that series: run the `cryoet init … --add-series` it prints, yourself |
+  | `… already exists but has no manifest for …` | the project lacks that series: run the `tomobear init … --add-series` it prints, yourself |
   | a series is busy, naming a job | one of your jobs works on that series; wait until it has ended |
   | `the MRA reads the particles extracted under 'bin8', and cannot` | a series has no particles yet: wait for its `gpu` job, or ask why it failed |
   | `… is there already; an export is never written over` | that class was exported into that folder before, as class 1 of the copied `bin8-ssn` was: ask for a new folder (`--out`) |

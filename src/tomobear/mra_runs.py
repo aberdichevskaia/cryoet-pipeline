@@ -12,7 +12,7 @@
     <run>/stops.json         the rounds early stop ended before their last iteration, when
                              one did (`mra_stop`): those iterations have no folder
 
-Each node is a run with its own run.json (`cryoet_pipeline.runs`), and starts from what
+Each node is a run with its own run.json (`tomobear.runs`), and starts from what
 the node before it wrote: the setup's seeds and starting poses, then each iteration's
 averages and poses, the maps as float32 and the poses as float64, as written. So a run
 carried on after a stop ends as the unstopped one does. A node whose record is there,
@@ -40,11 +40,11 @@ from typing import Any
 import mrcfile  # type: ignore[import-untyped]
 import numpy as np
 
-from cryoet_pipeline.backends.dynamo_search import search_particles
-from cryoet_pipeline.dynamo_mra import mra_iteration
-from cryoet_pipeline.dynamo_mra_project import MraPlan, load_particle
-from cryoet_pipeline.models import ArtifactKind
-from cryoet_pipeline.mra_stop import (
+from tomobear.backends.dynamo_search import search_particles
+from tomobear.dynamo_mra import mra_iteration
+from tomobear.dynamo_mra_project import MraPlan, load_particle
+from tomobear.models import ArtifactKind
+from tomobear.mra_stop import (
     EarlyStop,
     Stop,
     Watch,
@@ -56,9 +56,9 @@ from cryoet_pipeline.mra_stop import (
     shells_of,
     write_stops,
 )
-from cryoet_pipeline.particle_sources import RegistryParticles
-from cryoet_pipeline.particle_tables import DYNAMO_POSES, read_particle_table, write_particle_table
-from cryoet_pipeline.runs import (
+from tomobear.particle_sources import RegistryParticles
+from tomobear.particle_tables import DYNAMO_POSES, read_particle_table, write_particle_table
+from tomobear.runs import (
     RunInput,
     RunRecord,
     Selection,
@@ -214,7 +214,7 @@ def plan_record(plan: MraPlan, early_stop: EarlyStop | None = None) -> dict[str,
     else:
         particles = str(plan.particles)
     record = {
-        "made_by": "cryoet_pipeline.mra_runs", "source": str(plan.source),
+        "made_by": "tomobear.mra_runs", "source": str(plan.source),
         "particles": particles, "setup": plan.setup,
         "channels": sorted(plan.references), "reference_notes": plan.reference_notes,
         "iterations": [_iteration_content(plan, number)

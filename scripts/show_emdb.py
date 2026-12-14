@@ -8,7 +8,7 @@
     ... --json
 
 `search` and `entry` only read the EMDB and EMPIAR APIs. `measure` downloads
-the map, once, into a cache: `~/.cache/cryoet-pipeline/emdb` unless --cache
+the map, once, into a cache: `~/.cache/tomobear/emdb` unless --cache
 names another folder. Given a lane's `<project>/emdb-cache`, prepare-template
 finds the map there and does not download it again.
 
@@ -30,7 +30,7 @@ the map with what prepare-template will make of it:
 - the template is low-passed to about twice the tomogram pixel.
 
 `measure` gives the size of the particle in a map, for a lane's
-`[pick] particle_diameter_angstrom` (src/cryoet_pipeline/map_size.py says how):
+`[pick] particle_diameter_angstrom` (src/tomobear/map_size.py says how):
 its widest extent above the authors' contour, or above --level, and the
 diameter a mask around the box centre needs to hold it, which it proposes.
 prepare-template draws the mask, and turns the template, about the box centre.
@@ -70,11 +70,11 @@ from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 
-from cryoet_pipeline.backends.protocols import BackendContext
-from cryoet_pipeline.backends.template import _box_size_from_diameter
-from cryoet_pipeline.emdb import fetch_emdb_map, normalize_emdb_id
-from cryoet_pipeline.empiar import DownloadGaveUp, call_with_retries, read_text_url
-from cryoet_pipeline.runtime import DevicePreference
+from tomobear.backends.protocols import BackendContext
+from tomobear.backends.template import _box_size_from_diameter
+from tomobear.emdb import fetch_emdb_map, normalize_emdb_id
+from tomobear.empiar import DownloadGaveUp, call_with_retries, read_text_url
+from tomobear.runtime import DevicePreference
 
 SEARCH_URL = "https://www.ebi.ac.uk/emdb/api/search/{query}?rows={rows}&wt=csv&fl={fields}"
 ENTRY_URL = "https://www.ebi.ac.uk/emdb/api/entry/EMD-{number}"
@@ -313,12 +313,12 @@ def lane_checks(entry: dict[str, Any], pixel: float | None, diameter: float | No
 
 def default_cache() -> Path:
     base = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
-    return Path(base) / "cryoet-pipeline" / "emdb"
+    return Path(base) / "tomobear" / "emdb"
 
 
 def measure(args: argparse.Namespace, read: Callable[[str], str]) -> dict[str, Any]:
     # Here, not at the top: only measuring needs scipy and mrcfile.
-    from cryoet_pipeline import map_size
+    from tomobear import map_size
 
     report: dict[str, Any] = {
         "command": "measure", "source": args.source, "emdb_id": None, "map": None,
@@ -446,7 +446,7 @@ def render_entry(report: dict[str, Any]) -> str:
 
 
 def render_measure(report: dict[str, Any]) -> str:
-    from cryoet_pipeline.map_size import KEEP_SHARE, LEVEL_STEP, MOST_PIECES
+    from tomobear.map_size import KEEP_SHARE, LEVEL_STEP, MOST_PIECES
 
     name = report["emdb_id"] or report["source"]
     first = report["first"]
@@ -539,7 +539,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     size.add_argument("--level", type=float,
                       help="the contour level; for an entry, the authors' unless given")
     size.add_argument("--cache", type=Path,
-                      help="where downloaded maps are kept (~/.cache/cryoet-pipeline/emdb)")
+                      help="where downloaded maps are kept (~/.cache/tomobear/emdb)")
     for command in (find, one, size):
         command.add_argument("--json", action="store_true", help="print the report as JSON")
     return parser.parse_args(argv)

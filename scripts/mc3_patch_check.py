@@ -172,9 +172,9 @@ def _patch_grid(command: list[str]) -> tuple[int, int]:
 
 
 def plan(args: argparse.Namespace) -> int:
-    from cryoet_pipeline.artifacts import ArtifactRegistry
-    from cryoet_pipeline.backends.motion import motioncor3_eer_fmint
-    from cryoet_pipeline.models import ArtifactKind
+    from tomobear.artifacts import ArtifactRegistry
+    from tomobear.backends.motion import motioncor3_eer_fmint
+    from tomobear.models import ArtifactKind
 
     project = Path(args.project)
     registry_path = project / "artifacts.json"
@@ -644,7 +644,7 @@ def patch_log_verdict(
     """The motion QC's judgement of one run, from the patch log MotionCor3 wrote
     for it; None when there is none that reads."""
 
-    from cryoet_pipeline.backends.motion import (
+    from tomobear.backends.motion import (
         PATCH_LOG_SUFFIX,
         judge_patch_shifts,
         read_motioncor3_patch_log,

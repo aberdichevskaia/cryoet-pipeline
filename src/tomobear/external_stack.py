@@ -8,11 +8,11 @@ from typing import cast
 import mrcfile  # type: ignore[import-untyped]
 import numpy as np
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.protocols import BackendContext
-from cryoet_pipeline.backends.stack import write_tilt_angles
-from cryoet_pipeline.ingest import parse_mdoc_text, with_raw_pixel_spacing
-from cryoet_pipeline.models import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.protocols import BackendContext
+from tomobear.backends.stack import write_tilt_angles
+from tomobear.ingest import parse_mdoc_text, with_raw_pixel_spacing
+from tomobear.models import (
     Artifact,
     ArtifactKind,
     AxisOrder,
@@ -22,8 +22,8 @@ from cryoet_pipeline.models import (
     StorageRole,
     TiltSeriesManifest,
 )
-from cryoet_pipeline.mrc_validation import MrcFileInfo, validate_complete_mrc
-from cryoet_pipeline.runtime import DevicePreference
+from tomobear.mrc_validation import MrcFileInfo, validate_complete_mrc
+from tomobear.runtime import DevicePreference
 
 
 @dataclass(frozen=True)

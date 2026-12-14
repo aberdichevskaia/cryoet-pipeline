@@ -11,10 +11,10 @@ import mrcfile  # type: ignore[import-untyped]
 import numpy as np
 import zarr
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.alignment import CommandRunner, run_command
-from cryoet_pipeline.backends.protocols import BackendContext, DefocusEstimationBackend
-from cryoet_pipeline.models import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.alignment import CommandRunner, run_command
+from tomobear.backends.protocols import BackendContext, DefocusEstimationBackend
+from tomobear.models import (
     Artifact,
     ArtifactKind,
     DefocusHintQc,
@@ -23,7 +23,7 @@ from cryoet_pipeline.models import (
     StorageRole,
     TiltSeriesManifest,
 )
-from cryoet_pipeline.tool_versions import EXTERNAL, ctffind_banner_version
+from tomobear.tool_versions import EXTERNAL, ctffind_banner_version
 
 
 class Ctffind5DefocusHintBackend:

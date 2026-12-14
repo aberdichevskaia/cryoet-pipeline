@@ -48,7 +48,7 @@ from pathlib import Path
 import mrcfile
 import numpy as np
 
-from cryoet_pipeline.reports.dynamo_project import read_em
+from tomobear.reports.dynamo_project import read_em
 
 SIDE = 16
 SHAPE = (40, 56, 72)  # z, y, x

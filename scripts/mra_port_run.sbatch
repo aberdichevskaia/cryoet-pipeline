@@ -28,7 +28,7 @@
 #       sbatch --export=ALL --job-name=mra_ssn scripts/mra_port_run.sbatch
 #
 # Its particles, tags and starting table are the ones an export of the same LANE and
-# SERIES gives (one conversion, cryoet_pipeline.particle_sources); the setup's record
+# SERIES gives (one conversion, tomobear.particle_sources); the setup's record
 # names each stack it read. A consensus half of two such runs is refined with
 # SPLIT=<project>/mra/<split> HALF=1 (or 2) and NAME, the split written by
 # scripts/consensus_halves.py split (docs/halves_from_runs.md), with the schedule's
@@ -40,7 +40,7 @@
 # changed since the submission; none of the setup's variables is read, and the report
 # draws the template the lane's picks were matched with. The rest of this header says
 # EXPORT where SOURCE works the same. Dynamo takes no part. The job makes the run's plan from EXPORT and those variables
-# with the pipeline's setup (cryoet_pipeline.mra_setup; until 2026-11-02 Dynamo's,
+# with the pipeline's setup (tomobear.mra_setup; until 2026-11-02 Dynamo's,
 # scripts/dynamo_mra_setup.m, ran inside this job): the same particles in each subset
 # or blob seed, averaged as dynamo_average averages, the same mask and the same
 # search in every iteration, but new noise in a noise seed (MATLAB's randn is not
@@ -62,7 +62,7 @@
 # times from it; not with GLOBAL_STEP. EARLY_STOP=fsc ends a round once no class's
 # even/odd FSC at 0.5 reaches a finer shell than its best for STOP_PATIENCE iterations
 # in a row (1 unless given) and goes on with the next round; unset, every iteration is
-# computed (src/cryoet_pipeline/mra_stop.py). SYMMETRY_EXPANSION=4 (not Dynamo's) reads every particle four
+# computed (src/tomobear/mra_stop.py). SYMMETRY_EXPANSION=4 (not Dynamo's) reads every particle four
 # times, turned by 0, 90, 180 and 270 deg about the reference's z axis, through the box
 # centre + SYMMETRY_AXIS_OFFSET="OX OY" px if given (scripts/rotational_symmetry.py
 # reports it), for local searches only (docs/symmetry_expansion.md). ANTIALIAS=1,
@@ -256,7 +256,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-from cryoet_pipeline.mra_lane import lane_template
+from tomobear.mra_lane import lane_template
 
 label = tomllib.loads(Path(sys.argv[2]).read_text())["lane"]["variant"]
 print(lane_template(Path(sys.argv[1]), label, sys.argv[3:]) or "")

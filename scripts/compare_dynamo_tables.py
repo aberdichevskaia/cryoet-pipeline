@@ -29,7 +29,7 @@ from pathlib import Path
 
 import numpy as np
 
-from cryoet_pipeline.backends.dynamo_search import euler_matrix
+from tomobear.backends.dynamo_search import euler_matrix
 
 
 def read_table(path: Path) -> dict[int, np.ndarray]:

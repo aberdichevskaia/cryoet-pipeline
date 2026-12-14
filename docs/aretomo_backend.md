@@ -71,7 +71,7 @@ The tilt offset is the best of 31 whole degrees from -15 to +15
 (`CTiltOffsetMain::mSearch`), with no finer step: Position_1's +12.00 is good
 to half a degree, and an offset beyond 15 deg cannot be found.
 
-`cryoet report` draws the same numbers on the tilt-alignment page, read back
+`tomobear report` draws the same numbers on the tilt-alignment page, read back
 from the AreTomo2 log kept beside the alignment: the last pass's shift on each
 tilt (paired with the aligned views by tilt, either as printed or moved by the
 measured offset, else not drawn), the mean and largest shift of every pass on

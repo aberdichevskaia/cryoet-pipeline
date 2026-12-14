@@ -86,7 +86,7 @@ def test_the_stamp_says_a_file_is_not_committed(tmp_path, monkeypatch):
     page = _tutorial(tmp_path, monkeypatch, "a.md", "# A\n")
 
     assert export.stamp_for(page, date(2026, 11, 10)) == (
-        "cryoet-pipeline · docs/tutorials/a.md · not committed · exported 10 November 2026"
+        "tomobear · docs/tutorials/a.md · not committed · exported 10 November 2026"
     )
 
 

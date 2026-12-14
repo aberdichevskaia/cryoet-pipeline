@@ -11,8 +11,8 @@ from pathlib import Path
 import pytest
 from test_mra_setup import _export, _plan
 
-from cryoet_pipeline.mra_runs import run_path, run_plan
-from cryoet_pipeline.mra_stop import EarlyStop
+from tomobear.mra_runs import run_path, run_plan
+from tomobear.mra_stop import EarlyStop
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))

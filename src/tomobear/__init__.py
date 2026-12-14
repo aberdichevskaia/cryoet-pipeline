@@ -1,7 +1,7 @@
 """Extensible cryo-ET preprocessing pipeline."""
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.models import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.models import (
     Artifact,
     ProjectConfig,
     RetentionPolicy,
@@ -9,8 +9,8 @@ from cryoet_pipeline.models import (
     TiltImage,
     TiltSeriesManifest,
 )
-from cryoet_pipeline.runtime import DevicePreference, resolve_device
-from cryoet_pipeline.storage import ArtifactFormat, StoragePolicyName, resolve_storage_policy
+from tomobear.runtime import DevicePreference, resolve_device
+from tomobear.storage import ArtifactFormat, StoragePolicyName, resolve_storage_policy
 
 __all__ = [
     "Artifact",

@@ -40,7 +40,7 @@
 # setup unfolded it (scripts/mra_port_run.sbatch with PROJECT); a few cores and an
 # hour do. The port's own runs need none of this since 2026-11-02:
 # scripts/mra_port_run.sbatch, given EXPORT, NAME and these variables, makes the
-# plan without Dynamo (cryoet_pipeline.mra_setup, checked against this setup's
+# plan without Dynamo (tomobear.mra_setup, checked against this setup's
 # projects with scripts/compare_mra_setup.py).
 # CONE_STEPS="5 5 3 3 3" sets how wide each round's cone is, in its own steps (3
 # unless given). GPUS=0 aligns on the job's GPU (submit with --partition=gpu

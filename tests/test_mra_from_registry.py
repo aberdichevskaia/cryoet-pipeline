@@ -17,14 +17,14 @@ pytest.importorskip("pyarrow")
 
 from test_export_dynamo_script import _series  # noqa: E402
 
-from cryoet_pipeline.artifacts import ArtifactRegistry  # noqa: E402
-from cryoet_pipeline.mra_runs import SETUP_VERSION, Refused, run_plan  # noqa: E402
-from cryoet_pipeline.mra_setup import plan_from_export, plan_from_registry  # noqa: E402
-from cryoet_pipeline.particle_sources import registry_particles  # noqa: E402
-from cryoet_pipeline.particle_tables import read_particle_table  # noqa: E402
-from cryoet_pipeline.particles import read_particle_star, write_particle_star  # noqa: E402
-from cryoet_pipeline.reports.classification_reader import read_classification  # noqa: E402
-from cryoet_pipeline.runs import completed  # noqa: E402
+from tomobear.artifacts import ArtifactRegistry  # noqa: E402
+from tomobear.mra_runs import SETUP_VERSION, Refused, run_plan  # noqa: E402
+from tomobear.mra_setup import plan_from_export, plan_from_registry  # noqa: E402
+from tomobear.particle_sources import registry_particles  # noqa: E402
+from tomobear.particle_tables import read_particle_table  # noqa: E402
+from tomobear.particles import read_particle_star, write_particle_star  # noqa: E402
+from tomobear.reports.classification_reader import read_classification  # noqa: E402
+from tomobear.runs import completed  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 SERIES = ["TS_A", "TS_B"]

@@ -11,16 +11,16 @@
 # the shell they are submitted from, so submit from a terminal where both lines
 # ran.
 
-if [[ -z "${MEMBRAIN_CKPT:-}" || -z "${CRYOET_LIBRARY:-}" ]]; then
+if [[ -z "${MEMBRAIN_CKPT:-}" || -z "${TOMOBEAR_LIBRARY:-}" ]]; then
     echo "session.sh: load the course module first: module load tomobear/2026" >&2
     return 1 2>/dev/null || exit 1
 fi
 
 # Everything the installation wrote is in ~/cryoet: the environments, the
 # downloads pip and micromamba keep, and the clone with its outputs.
-export CRYOET_WORK=$HOME/cryoet
-export MAMBA_ROOT_PREFIX=$CRYOET_WORK/micromamba
-export PIP_CACHE_DIR=$CRYOET_WORK/cache/pip
+export TOMOBEAR_WORK=$HOME/cryoet
+export MAMBA_ROOT_PREFIX=$TOMOBEAR_WORK/micromamba
+export PIP_CACHE_DIR=$TOMOBEAR_WORK/cache/pip
 # The jobs activate the pipeline's environment with micromamba.
 export ENV_MANAGER=micromamba
 command -v micromamba >/dev/null || module load micromamba/2.5.0
@@ -49,10 +49,10 @@ export MEMBRAIN_EXE=$MAMBA_ROOT_PREFIX/envs/membrain/bin/membrain
 export CUPY_ACCELERATORS=
 
 # The clone's root and the pipeline's environment, once they exist.
-if [[ -d $CRYOET_WORK/cryoet-pipeline ]]; then
-    cd "$CRYOET_WORK/cryoet-pipeline" || return 1 2>/dev/null || exit 1
+if [[ -d $TOMOBEAR_WORK/tomobear ]]; then
+    cd "$TOMOBEAR_WORK/tomobear" || return 1 2>/dev/null || exit 1
 fi
-if [[ -x $MAMBA_ROOT_PREFIX/envs/cryoet-pipeline/bin/python ]]; then
-    micromamba activate cryoet-pipeline
-    echo "pipeline session: $(pwd), environment cryoet-pipeline"
+if [[ -x $MAMBA_ROOT_PREFIX/envs/tomobear/bin/python ]]; then
+    micromamba activate tomobear
+    echo "pipeline session: $(pwd), environment tomobear"
 fi

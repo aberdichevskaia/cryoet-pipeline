@@ -1,7 +1,7 @@
 # Pipeline map
 
 Every step of a lane, in the order the code runs them. For each step: the lane
-keys that set it, the `cryoet` flags they become, where the outputs, QC records,
+keys that set it, the `tomobear` flags they become, where the outputs, QC records,
 and logs land, and what the QC checks.
 
 The sources of truth are [`scripts/run_series.py`](../../scripts/run_series.py)
@@ -14,12 +14,12 @@ right; fix this file.
 
 ```text
 lane TOML
-  → scripts/submit_lanes.py   checks every config, runs `cryoet init` for a new
+  → scripts/submit_lanes.py   checks every config, runs `tomobear init` for a new
                                frames project, submits one Slurm job per
                                [[run.stage]], chained with afterok
   → scripts/lane.sbatch        activates the environment and IMOD, runs the
                                preflight checks, then run_series.py --execute
-  → scripts/run_series.py      for each series in turn, one `cryoet <step>` per
+  → scripts/run_series.py      for each series in turn, one `tomobear <step>` per
                                step from..until; stops at the first failure
 ```
 
@@ -106,7 +106,7 @@ real data as of 27 October 2026:
   - the RyR1 lanes at MDC, TIFF movies.
 
 The other six produce valid commands but have not been run. Nor has any lane
-of EER movies, which `cryoet init` has read since 5 November 2026. A frames
+of EER movies, which `tomobear init` has read since 5 November 2026. A frames
 lane whose `[data] frames` folder holds EER movies counts as an input of its
 own, "EER frames", in each of its four combinations.
 
@@ -139,7 +139,7 @@ manifests/<TS>.json         per series: tilt images, angles, raw pixel size, not
 step_timings.jsonl          one line per step run: seconds, disk delta, exit code,
                             and (from 27 October 2026) the lane that ran it
 emdb-cache/                 maps fetched from EMDB
-reports/                    PDF reports (`cryoet report`)
+reports/                    PDF reports (`tomobear report`)
 qc/<TS>/<step>/             QC records (JSON) for most steps, see below
 ```
 
@@ -194,7 +194,7 @@ Slurm log.
   to open in 3dmod or ChimeraX. `--kind` narrows the artifact table.
 - `python3 scripts/show_timings.py` over `step_timings.jsonl` — time and disk
   per step.
-- `cryoet report` — the PDF report for biologists.
+- `tomobear report` — the PDF report for biologists.
 
 Every QC record has a `status` (`pass`, `warning`, `fail`) and a list of
 `warnings` in free text. A QC failure does not stop the chain by itself; the
@@ -205,7 +205,7 @@ step exits 0 and the next step runs.
 Required keys are marked with `*`. The arrow shows the flag a key becomes. A key
 that is absent adds no flag, and the command's own default applies.
 
-### 0. `cryoet init` — frames lanes only, project-level
+### 0. `tomobear init` — frames lanes only, project-level
 
 Run by `submit_lanes.py` on the submit node for a frames lane whose project does
 not exist yet. On a folder that holds a registry, plain `init` refuses, since it
@@ -588,7 +588,7 @@ checks the files and the answers on the imports' lists before the queue.
 ### After the MRA: `visualize-classes`
 
 - Not a lane step: a command run by hand on a finished MRA run,
-  `cryoet visualize-classes --run <project>/mra/<name> --class C [--class D ...]`,
+  `tomobear visualize-classes --run <project>/mra/<name> --class C [--class D ...]`,
   one `--class` per class, numbered as in the run's report.
 - What `visualize-picks` writes for the picks, for the particles of those
   classes: per series that holds any, in

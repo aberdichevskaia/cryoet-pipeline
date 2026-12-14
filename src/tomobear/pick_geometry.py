@@ -46,7 +46,7 @@ import numpy as np
 import zarr
 from scipy.spatial import cKDTree  # type: ignore[import-untyped]
 
-from cryoet_pipeline.models import (
+from tomobear.models import (
     Artifact,
     ArtifactKind,
     QcStatus,
@@ -54,8 +54,8 @@ from cryoet_pipeline.models import (
     StorageRole,
     TiltSeriesManifest,
 )
-from cryoet_pipeline.particles import read_star_loop
-from cryoet_pipeline.rotations import relion_euler_to_matrix
+from tomobear.particles import read_star_loop
+from tomobear.rotations import relion_euler_to_matrix
 
 TEMPLATE_AXES = ("x", "y", "z")
 AXIS_DIRECTIONS = ("either", "toward", "away")

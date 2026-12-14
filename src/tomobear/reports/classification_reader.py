@@ -2,7 +2,7 @@
 
     read_classification(<folder>)
 
-reads a run of the run-record layout (`cryoet_pipeline.mra_runs`: plan.json, setup/,
+reads a run of the run-record layout (`tomobear.mra_runs`: plan.json, setup/,
 ite_NNNN/) when the folder holds a plan.json, and a Dynamo project otherwise: Dynamo's
 own, or a run of the port written in Dynamo's layout, as they were until 2026-11-05
 (`reports.dynamo_project`). Both come out as the `ClassificationRun` the report, the
@@ -29,10 +29,10 @@ from typing import Any
 
 import numpy as np
 
-from cryoet_pipeline.mra_runs import PARTICLES, PLAN, STEP_SETUP, node_folder
-from cryoet_pipeline.mra_stop import describe_shells, early_stop_of, read_stops
-from cryoet_pipeline.particle_tables import read_particle_table, select_rows
-from cryoet_pipeline.reports.classification import (
+from tomobear.mra_runs import PARTICLES, PLAN, STEP_SETUP, node_folder
+from tomobear.mra_stop import describe_shells, early_stop_of, read_stops
+from tomobear.particle_tables import read_particle_table, select_rows
+from tomobear.reports.classification import (
     DEFAULT_DECOY_KIND,
     ClassificationRun,
     ClassResult,
@@ -42,7 +42,7 @@ from cryoet_pipeline.reports.classification import (
     PoseTable,
     Volume,
 )
-from cryoet_pipeline.reports.dynamo_project import (
+from tomobear.reports.dynamo_project import (
     Pick,
     _area_mode,
     _cached,
@@ -60,7 +60,7 @@ from cryoet_pipeline.reports.dynamo_project import (
     read_map,
     seed_notes,
 )
-from cryoet_pipeline.runs import ATTEMPTS, RunRecord, completed, read_record
+from tomobear.runs import ATTEMPTS, RunRecord, completed, read_record
 
 ANGLE_COLUMNS = ("tdrot_deg", "tilt_deg", "narot_deg")
 SHIFT_COLUMNS = ("shift_x_px", "shift_y_px", "shift_z_px")

@@ -510,7 +510,7 @@ the collector's behaviour is exercised constantly rather than rarely.
 
 What this design breaks, and what it does not:
 
-- **Kept as-is.** [`Artifact`](../src/cryoet_pipeline/models.py) storage fields,
+- **Kept as-is.** [`Artifact`](../src/tomobear/models.py) storage fields,
   the per-stage QC models, backend protocols, Zarr as array storage, and the
   principle that registry state is internal truth. The per-stage QC models are
   the most valuable existing asset: they are the metric vocabulary the deferred
@@ -521,7 +521,7 @@ What this design breaks, and what it does not:
   it now exists as `Artifact.tilt_series_ids`, and the parameter it replaces is
   still written alongside it. `--variant` encoded in id strings becomes a
   `lane` column plus fingerprints.
-- **Corrected.** [`ArtifactRegistry`](../src/cryoet_pipeline/artifacts.py) does
+- **Corrected.** [`ArtifactRegistry`](../src/tomobear/artifacts.py) does
   read-modify-write of an entire JSON document with no locking, so two runs
   finishing simultaneously lose one another's entries, and the rewrite is O(n)
   per step. Per-run JSON records plus an index fix both, and the per-run records

@@ -73,7 +73,7 @@ Other fixed decisions:
 Local repo path used during development:
 
 ```text
-/Users/anna_berdichevskaia/Documents/cryoet-pipeline
+/Users/anna_berdichevskaia/Documents/tomobear
 ```
 
 Important files:
@@ -83,13 +83,13 @@ pyproject.toml
 README.md
 docs/mvp_plan.md
 docs/handoff_digest.md
-src/cryoet_pipeline/cli.py
-src/cryoet_pipeline/empiar.py
-src/cryoet_pipeline/project.py
-src/cryoet_pipeline/models.py
-src/cryoet_pipeline/runtime.py
-src/cryoet_pipeline/ingest/mdoc.py
-src/cryoet_pipeline/backends/protocols.py
+src/tomobear/cli.py
+src/tomobear/empiar.py
+src/tomobear/project.py
+src/tomobear/models.py
+src/tomobear/runtime.py
+src/tomobear/ingest/mdoc.py
+src/tomobear/backends/protocols.py
 tests/test_empiar.py
 tests/test_mdoc.py
 tests/test_models.py
@@ -118,12 +118,12 @@ outputs/dev/manifests/TS_43.json
 
 - `pyproject.toml` defines the package, CLI entrypoint, dependencies, optional
   groups, pytest config, ruff config, and mypy config.
-- CLI command is exposed as `cryoet`.
+- CLI command is exposed as `tomobear`.
 
 Install locally:
 
 ```bash
-cd /Users/anna_berdichevskaia/Documents/cryoet-pipeline
+cd /Users/anna_berdichevskaia/Documents/tomobear
 python -m pip install -e ".[dev,io]"
 ```
 
@@ -135,7 +135,7 @@ python -m pip install -e ".[dev,io,gpu]"
 
 ### Runtime device selection
 
-Implemented in `src/cryoet_pipeline/runtime.py`:
+Implemented in `src/tomobear/runtime.py`:
 
 - `DevicePreference`: `auto`, `cuda`, `mps`, `cpu`
 - `resolve_device("auto")`: picks CUDA if available, then MPS, then CPU
@@ -143,7 +143,7 @@ Implemented in `src/cryoet_pipeline/runtime.py`:
 
 ### Core typed models
 
-Implemented in `src/cryoet_pipeline/models.py`:
+Implemented in `src/tomobear/models.py`:
 
 - `ProjectConfig`
 - `TiltImage`
@@ -154,7 +154,7 @@ Implemented in `src/cryoet_pipeline/models.py`:
 
 ### SerialEM `.mdoc` parsing
 
-Implemented in `src/cryoet_pipeline/ingest/mdoc.py`.
+Implemented in `src/tomobear/ingest/mdoc.py`.
 
 Parses:
 
@@ -178,11 +178,11 @@ Important EMPIAR-10164 caveat captured in manifests:
 
 ### EMPIAR downloader helper
 
-Implemented in `src/cryoet_pipeline/empiar.py` and exposed through CLI:
+Implemented in `src/tomobear/empiar.py` and exposed through CLI:
 
 ```bash
-cryoet download-empiar --out data/empiar-10164 --dry-run
-cryoet download-empiar --out data/empiar-10164
+tomobear download-empiar --out data/empiar-10164 --dry-run
+tomobear download-empiar --out data/empiar-10164
 ```
 
 It downloads only the selected tilt-series files as individual files, avoiding
@@ -211,10 +211,10 @@ It uses `.part` files and skips already completed files.
 
 ### Project initialization and validation
 
-Implemented in `src/cryoet_pipeline/project.py` and exposed through CLI:
+Implemented in `src/tomobear/project.py` and exposed through CLI:
 
 ```bash
-cryoet init \
+tomobear init \
   --frames data/empiar-10164/data/frames \
   --mdocs data/empiar-10164/data/mdoc-files \
   --out outputs/dev \
@@ -241,7 +241,7 @@ data size: ~39G
 
 ### Backend protocols
 
-Implemented in `src/cryoet_pipeline/backends/protocols.py`:
+Implemented in `src/tomobear/backends/protocols.py`:
 
 - `MotionCorrectionBackend`
 - `TiltAlignmentBackend`
@@ -396,7 +396,7 @@ Discussed and decided:
 2. Create/install an environment:
 
 ```bash
-cd cryoet-pipeline
+cd tomobear
 python -m pip install -e ".[dev,io]"
 ```
 
@@ -409,14 +409,14 @@ pytest
 4. Download the MVP subset if data is not copied already:
 
 ```bash
-cryoet download-empiar --out data/empiar-10164 --dry-run
-cryoet download-empiar --out data/empiar-10164
+tomobear download-empiar --out data/empiar-10164 --dry-run
+tomobear download-empiar --out data/empiar-10164
 ```
 
 5. Initialize manifests:
 
 ```bash
-cryoet init \
+tomobear init \
   --frames data/empiar-10164/data/frames \
   --mdocs data/empiar-10164/data/mdoc-files \
   --out outputs/dev \

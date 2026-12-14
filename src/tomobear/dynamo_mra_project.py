@@ -54,9 +54,9 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from cryoet_pipeline.backends.dynamo_search import SearchSettings, search_particles
-from cryoet_pipeline.dynamo_mra import mra_iteration
-from cryoet_pipeline.reports.dynamo_project import (
+from tomobear.backends.dynamo_search import SearchSettings, search_particles
+from tomobear.dynamo_mra import mra_iteration
+from tomobear.reports.dynamo_project import (
     DYNAMO_TIME,
     _starting_table,
     read_card,
@@ -67,7 +67,7 @@ from cryoet_pipeline.reports.dynamo_project import (
 )
 
 if TYPE_CHECKING:
-    from cryoet_pipeline.particle_sources import RegistryParticles
+    from tomobear.particle_sources import RegistryParticles
 
 TAG, AVERAGED, CC, CLASS = 0, 2, 9, 33
 TABLE_COLUMNS = 35
@@ -308,7 +308,7 @@ def run_mra_project(
     out: Path,
     *,
     search: Callable[..., list] = search_particles,
-    destination: str = "cryoet-pipeline, numpy",
+    destination: str = "tomobear, numpy",
     workers: int = 1,
     spacing: float | None = None,
     log: Callable[[str], None] = print,
@@ -572,7 +572,7 @@ def torch_search(device: str, dtype: str, chunk: int, devices: int = 1,
 
     import torch
 
-    from cryoet_pipeline.backends.dynamo_search_torch import (
+    from tomobear.backends.dynamo_search_torch import (
         MultiDeviceSearch,
         search_particles_torch,
     )

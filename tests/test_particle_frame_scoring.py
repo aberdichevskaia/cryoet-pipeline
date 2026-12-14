@@ -10,16 +10,16 @@ import torch
 from test_wedge import _manifest, _particle_stack
 from typer.testing import CliRunner
 
-import cryoet_pipeline.backends.subtomogram as native
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.protocols import BackendContext
-from cryoet_pipeline.cli import app
-from cryoet_pipeline.filters import low_pass_filter_volume, low_pass_response_rfft
-from cryoet_pipeline.models import ArtifactKind, SubtomogramClassificationQc
-from cryoet_pipeline.particles import ParticleRecord, read_particle_star, write_particle_star
-from cryoet_pipeline.rotations import relion_euler_to_matrix, resample_volume_zyx
-from cryoet_pipeline.runtime import DevicePreference
-from cryoet_pipeline.wedge import WedgeGeometry, hermitian_weights_rfft, wedge_present_mask_rfft
+import tomobear.backends.subtomogram as native
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.protocols import BackendContext
+from tomobear.cli import app
+from tomobear.filters import low_pass_filter_volume, low_pass_response_rfft
+from tomobear.models import ArtifactKind, SubtomogramClassificationQc
+from tomobear.particles import ParticleRecord, read_particle_star, write_particle_star
+from tomobear.rotations import relion_euler_to_matrix, resample_volume_zyx
+from tomobear.runtime import DevicePreference
+from tomobear.wedge import WedgeGeometry, hermitian_weights_rfft, wedge_present_mask_rfft
 
 DEVICE = torch.device("cpu")
 

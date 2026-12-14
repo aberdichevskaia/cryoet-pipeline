@@ -142,7 +142,7 @@ def imod_version(imod_dir: Path) -> Version:
 
 
 # The version line of CTFFIND's start-up banner. The same pattern as
-# cryoet_pipeline.backends.ctf.ctffind_version, which is to use this module
+# tomobear.backends.ctf.ctffind_version, which is to use this module
 # later. It is anchored, so that CTFFIND 5's "Library Version : ..." line is not
 # taken for it.
 _CTFFIND_VERSION = re.compile(r"^\s*Version\s*:\s*(?P<version>\d+(?:\.\d+)*)", re.MULTILINE)

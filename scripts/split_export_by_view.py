@@ -13,7 +13,7 @@ other folders; neither may hold anything yet.
 The rule is scripts/class_orientations.py's, at the picks' own poses, the source's
 initial.tbl: a particle's fourfold axis, the reference's z axis turned by its angles,
 is the normal of the membrane under a RyR1, and that membrane was measured when some
-view of the particle's series saw it edge-on (cryoet_pipeline.wedge's rule, with the
+view of the particle's series saw it edge-on (tomobear.wedge's rule, with the
 series' tilt range from the manifest). Side: measured. Top: not; the membrane lies
 too close to the lamella's plane, and the missing wedge removed it. Decoys are split
 by the same rule on their own poses, so each group's decoys point as its particles
@@ -41,10 +41,10 @@ from typing import Any
 
 from class_orientations import axis_of, measured
 
-from cryoet_pipeline.reports.dynamo_project import read_table
+from tomobear.reports.dynamo_project import read_table
 
 RULE = ("side when the particle's axis (the reference's z axis turned by its initial.tbl "
-        "angles) is a direction its series' tilt range measured, by cryoet_pipeline.wedge's "
+        "angles) is a direction its series' tilt range measured, by tomobear.wedge's "
         "rule: the membrane under it was seen edge-on; top otherwise")
 
 

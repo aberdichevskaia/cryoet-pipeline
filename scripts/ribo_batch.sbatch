@@ -28,7 +28,7 @@
 
 set -euo pipefail
 
-REPO=/lustre/groups/shared/users/peng_marr/a.berdichevskaia/cryoet-pipeline
+REPO=/lustre/groups/shared/users/peng_marr/a.berdichevskaia/tomobear
 PROJECT=outputs/ribo
 CONFIG=configs/lanes/ribo-bin8.toml
 
@@ -48,7 +48,7 @@ set -u
 
 echo "host        $(hostname)"
 echo "started     $(date -Is)"
-echo "cryoet      $(command -v cryoet)"
+echo "tomobear      $(command -v tomobear)"
 echo "imod        $(command -v tiltxcorr)"
 echo "ctffind     $(command -v ctffind)"
 echo

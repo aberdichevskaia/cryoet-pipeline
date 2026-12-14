@@ -95,7 +95,7 @@ An index, if one is ever needed, is rebuilt from the files.
     content hash for "the same thing?";
   - that database does not exist yet.
 - **Not in this repository.** Three reasons:
-  - the repository is public: github.com/aberdichevskaia/cryoet-pipeline
+  - the repository is public: github.com/peng-lab/TomoBEAR2
     answered without sign-in on 2026-11-04;
   - the sources carry their own licences;
   - some site wikis sit behind a sign-in.
@@ -392,10 +392,10 @@ checked.
      `cat`, `head`, `tail`, `grep`, `ls`, `find` without its actions, `wc`,
      `stat` and the like. No output may be redirected into the library either.
    - "Names" covers the folder in the text, its variables
-     (`$CRYOET_LIBRARY_SNAPSHOT`), and any word that resolves into it: globs
+     (`$TOMOBEAR_LIBRARY_SNAPSHOT`), and any word that resolves into it: globs
      expanded, links followed, and a relative path taken from the folder the
      call runs in.
-   - It guards the session's library (`CRYOET_LIBRARY_ROOT`) and the sites'
+   - It guards the session's library (`TOMOBEAR_LIBRARY_ROOT`) and the sites'
      folders, also when a session names none.
 4. **The launcher** refuses options that would drop layer 2 or 3, as it does for
    `--settings` and the bypass modes.
@@ -443,11 +443,11 @@ The folder is decided; the rest is proposed.
   case's cluster, not one built on the Mac. The cluster is the `cluster` field
   in [cases.toml](agent/cases/cases.toml).
 - **Finding it, for now** (built in `scripts/assistant`):
-  1. `CRYOET_LIBRARY` names the folder of snapshots, or `none` for a session
+  1. `TOMOBEAR_LIBRARY` names the folder of snapshots, or `none` for a session
      without the library.
   2. Unset, a session for a person takes the first site folder in
      `LIBRARY_SITES` that exists.
-  3. A headless run (`-p`) takes a library only when `CRYOET_LIBRARY` names
+  3. A headless run (`-p`) takes a library only when `TOMOBEAR_LIBRARY` names
      one. An evaluation therefore reads it only when it says so, and
      scripts/run_cases.py does not pass the variable on.
 
@@ -456,7 +456,7 @@ The folder is decided; the rest is proposed.
   then:
   - gives that snapshot with `--add-dir`, read-only;
   - adds `assistant/library.md` and the snapshot's path to the instructions;
-  - exports `CRYOET_LIBRARY_ROOT` and `CRYOET_LIBRARY_SNAPSHOT` for the guard;
+  - exports `TOMOBEAR_LIBRARY_ROOT` and `TOMOBEAR_LIBRARY_SNAPSHOT` for the guard;
   - prints the snapshot's name.
 
   With no library it adds nothing, and the instructions are the same as
@@ -498,7 +498,7 @@ The folder is decided; the rest is proposed.
 ## Versions the pipeline records today
 
 What `software_versions` in a step's record says, from 2026-11-05 on. The
-functions are in `cryoet_pipeline.tool_versions`, and each is asked once per
+functions are in `tomobear.tool_versions`, and each is asked once per
 step:
 
 ```text

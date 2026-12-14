@@ -11,9 +11,9 @@ import numpy as np
 import zarr
 from numpy.typing import NDArray
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.protocols import BackendContext, TiltStackBackend
-from cryoet_pipeline.models import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.protocols import BackendContext, TiltStackBackend
+from tomobear.models import (
     Artifact,
     ArtifactKind,
     AxisOrder,
@@ -21,8 +21,8 @@ from cryoet_pipeline.models import (
     StorageRole,
     TiltSeriesManifest,
 )
-from cryoet_pipeline.mrc_validation import validate_complete_mrc
-from cryoet_pipeline.storage import ArtifactFormat
+from tomobear.mrc_validation import validate_complete_mrc
+from tomobear.storage import ArtifactFormat
 
 
 class SimpleTiltStackBackend:

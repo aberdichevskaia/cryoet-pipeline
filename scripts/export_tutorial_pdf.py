@@ -136,7 +136,7 @@ def to_html(source: Path, exported: set[Path], stamp: str) -> str:
         from markdown_it.token import Token
     except ImportError as error:
         raise ExportError(
-            "markdown-it-py is missing: activate the cryoet-pipeline environment"
+            "markdown-it-py is missing: activate the tomobear environment"
         ) from error
 
     text = source.read_text()
@@ -206,7 +206,7 @@ def stamp_for(source: Path, today: date | None = None) -> str:
     else:
         version = commit
     day = today or date.today()
-    return f"cryoet-pipeline · {here} · {version} · exported {day.day} {day:%B %Y}"
+    return f"tomobear · {here} · {version} · exported {day.day} {day:%B %Y}"
 
 
 def find_browser(given: str | None) -> str:

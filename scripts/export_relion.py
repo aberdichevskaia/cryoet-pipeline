@@ -116,9 +116,9 @@ from typing import Any
 import mrcfile
 import numpy as np
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.models import ArtifactKind
-from cryoet_pipeline.relion_export import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.models import ArtifactKind
+from tomobear.relion_export import (
     ParticleSet,
     RelionParticle,
     RunClass,
@@ -141,7 +141,7 @@ from cryoet_pipeline.relion_export import (
     write_particles,
     write_tomogram_set,
 )
-from cryoet_pipeline.runs import RunInput, completed, files_fingerprint, writing
+from tomobear.runs import RunInput, completed, files_fingerprint, writing
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import run_series  # noqa: E402  (a lane config, read as submit_lanes.py reads it)
@@ -1099,8 +1099,8 @@ def particles_average(plan: ExportPlan, mask: np.ndarray) -> tuple[np.ndarray, i
 
     import zarr
 
-    from cryoet_pipeline.backends.dynamo_search import average_class, dynamo_ytilt
-    from cryoet_pipeline.tomogram_export import tilt_angles_of
+    from tomobear.backends.dynamo_search import average_class, dynamo_ytilt
+    from tomobear.tomogram_export import tilt_angles_of
 
     chosen = plan.chosen
     box = chosen.box
@@ -1312,7 +1312,7 @@ def before_after_plan(folder: Path, project: str) -> tuple[BeforeAfterPlan | Non
     """The export's last Refine3D job and what its reconstructions need, or the problems
     that stop them."""
 
-    from cryoet_pipeline.particles import read_star_blocks
+    from tomobear.particles import read_star_blocks
 
     jobs = sorted(path for path in (folder / "Refine3D").glob("job*") if path.is_dir())
     if not jobs:
@@ -1527,7 +1527,7 @@ def round_plan(
 
     import show_relion
 
-    from cryoet_pipeline.particles import read_star_blocks
+    from tomobear.particles import read_star_blocks
 
     refines = sorted(path for path in (folder / "Refine3D").glob("job*") if path.is_dir())
     if not refines:

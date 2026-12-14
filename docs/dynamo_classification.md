@@ -16,7 +16,7 @@ EXPORT=<export folder> NAME=mra_nss SEEDS="subset subset noise" sbatch --export=
 ```
 
 The job makes the plan from the export with the pipeline's setup
-(`cryoet_pipeline.mra_setup`, `scripts/dynamo_mra_setup.m` in Python), computes
+(`tomobear.mra_setup`, `scripts/dynamo_mra_setup.m` in Python), computes
 it with the pipeline's port of Dynamo's MRA on the job's GPUs as `<EXPORT>/<NAME>`
 in the run-record layout ([run_records.md](run_records.md): `plan.json`, then
 `setup/`, `ite_0001/`, ... each with its `run.json`, the poses as Parquet and the
@@ -194,7 +194,7 @@ all real particles.
 python scripts/decoy_picks.py --registry outputs/ribo-mdc/artifacts.json --series TS_0306 --real-variant bin8 --count 120 --variant bin8-decoy --out outputs/ribo-mdc/picks/TS_0306
 ```
 
-then, per series, `cryoet extract-particles ... --box-size-px 48 --variant
+then, per series, `tomobear extract-particles ... --box-size-px 48 --variant
 bin8-decoy`, and the export with `--variant bin8 --decoy-variant bin8-decoy`.
 120 decoys per tomogram make about 18% of the set: enough to count, few enough
 to leave the real set mostly as it was. The reading, written before the run: a
@@ -210,7 +210,7 @@ around it, and an average of such boxes looks like the template.
 `scripts/null_decoys.py` makes decoys the same way. Per series it writes a copy
 of the picks' tomogram with every Fourier phase replaced by white noise's (the
 same amplitudes, so the same spectrum, wedge, CTF zeros and variance, and
-nothing anywhere; `src/cryoet_pipeline/null_volumes.py`), registers it as a full
+nothing anywhere; `src/tomobear/null_volumes.py`), registers it as a full
 tomogram labelled `bin8-null`, runs the lane's own pick on it with the template
 and mask the real picks were matched with, keeping the 120 best peaks with no
 score floor, and extracts them with the lane's box. It refuses a lane config that
@@ -385,7 +385,7 @@ blob- or noise-seeded ones), how the two groups overlap against the
 hypergeometric chance. Particles are matched by tag after checking, in both
 export manifests, that each tag names the same series, stack and index; decoys
 are left out. `--out` also writes the numbers as JSON. The statistics are in
-`src/cryoet_pipeline/class_comparison.py`, shared with
+`src/tomobear/class_comparison.py`, shared with
 `scripts/compare_classifications.py`.
 
 ## The report
@@ -432,5 +432,5 @@ column 34 of the refined table of a channel that the next iteration still lists
 and an iteration is finished once the project's log.txt says `iteration N ok`.
 The next iteration's list of channels is not enough: Dynamo writes it while the
 MRA plugin is still rewriting tables and averages, with every channel in it.
-The code is `src/cryoet_pipeline/reports/dynamo_project.py` (reading) and
-`src/cryoet_pipeline/reports/classification.py` (pages).
+The code is `src/tomobear/reports/dynamo_project.py` (reading) and
+`src/tomobear/reports/classification.py` (pages).

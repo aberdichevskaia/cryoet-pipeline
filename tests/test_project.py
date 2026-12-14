@@ -5,9 +5,9 @@ import mrcfile
 import numpy as np
 import pytest
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.models import ProjectConfig
-from cryoet_pipeline.project import initialize_project
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.models import ProjectConfig
+from tomobear.project import initialize_project
 
 
 def _mdoc_text(series: str, num_subframes: int, count: int = 41) -> str:

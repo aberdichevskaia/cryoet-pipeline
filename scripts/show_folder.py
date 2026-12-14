@@ -11,7 +11,7 @@ Read-only: it lists files, reads headers and mdocs, and writes nothing.
 It answers the three questions of docs/agent/data_folders.md: how the files are
 named, what one file holds, and which lane input they make. The verdict is the
 pipeline's own, not a second reading. Series, tilts, frames and pixel size come
-from the functions `cryoet init` runs (find_tilt_series,
+from the functions `tomobear init` runs (find_tilt_series,
 load_tilt_series_manifest, validate_tilt_series_manifest), and a stack's from
 the checks import-tilt-stack makes before it writes anything
 (check_external_tilt_stack). A refusal is printed in their words. What this
@@ -48,13 +48,13 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from cryoet_pipeline.external_stack import check_external_tilt_stack
-from cryoet_pipeline.ingest import parse_mdoc_text
-from cryoet_pipeline.ingest.frame_names import compile_frame_pattern, match_frames
-from cryoet_pipeline.models import ProjectConfig, TiltImage, TiltSeriesManifest
-from cryoet_pipeline.movies import inspect_movie
-from cryoet_pipeline.mrc_validation import inspect_mrc_file
-from cryoet_pipeline.project import (
+from tomobear.external_stack import check_external_tilt_stack
+from tomobear.ingest import parse_mdoc_text
+from tomobear.ingest.frame_names import compile_frame_pattern, match_frames
+from tomobear.models import ProjectConfig, TiltImage, TiltSeriesManifest
+from tomobear.movies import inspect_movie
+from tomobear.mrc_validation import inspect_mrc_file
+from tomobear.project import (
     find_tilt_series,
     load_tilt_series_manifest,
     validate_tilt_series_manifest,

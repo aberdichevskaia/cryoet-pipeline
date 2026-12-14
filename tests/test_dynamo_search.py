@@ -14,22 +14,22 @@ import zarr
 from test_wedge import _granular_phantom, _manifest, _particle_stack
 from typer.testing import CliRunner
 
-from cryoet_pipeline import cli
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends import dynamo_search as core
-from cryoet_pipeline.backends.protocols import BackendContext
-from cryoet_pipeline.backends.subtomogram import average_and_register
-from cryoet_pipeline.models import ArtifactKind
-from cryoet_pipeline.particles import read_particle_star
-from cryoet_pipeline.rotations import (
+from tomobear import cli
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends import dynamo_search as core
+from tomobear.backends.protocols import BackendContext
+from tomobear.backends.subtomogram import average_and_register
+from tomobear.models import ArtifactKind
+from tomobear.particles import read_particle_star
+from tomobear.rotations import (
     center_particle_volume,
     matrix_to_relion_euler,
     perturbation_matrix,
     relion_euler_to_matrix,
     resample_volume_zyx,
 )
-from cryoet_pipeline.runtime import DevicePreference
-from cryoet_pipeline.wedge import (
+from tomobear.runtime import DevicePreference
+from tomobear.wedge import (
     WEDGE_BOUNDARY_POLICY,
     WedgeGeometry,
     wedge_present_mask_rfft,
@@ -1136,8 +1136,8 @@ def test_dynamo_is_given_the_tomograms_tilt_range_negated() -> None:
 
     import torch
 
-    from cryoet_pipeline.backends.dynamo_search import dynamo_ytilt, wedge
-    from cryoet_pipeline.wedge import WedgeGeometry, wedge_present_mask_rfft
+    from tomobear.backends.dynamo_search import dynamo_ytilt, wedge
+    from tomobear.wedge import WedgeGeometry, wedge_present_mask_rfft
 
     size = 32
     ours = wedge_present_mask_rfft(

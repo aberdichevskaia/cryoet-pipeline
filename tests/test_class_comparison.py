@@ -19,7 +19,7 @@ from test_classification_report import (
     write_table,
 )
 
-from cryoet_pipeline.class_comparison import (
+from tomobear.class_comparison import (
     ShuffledNull,
     adjusted_rand_index,
     contingency,

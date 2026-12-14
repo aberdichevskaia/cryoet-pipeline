@@ -25,12 +25,12 @@ import pytest
 import zarr
 from typer.testing import CliRunner
 
-from cryoet_pipeline import cli, tool_versions
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends import aretomo_alignment as at
-from cryoet_pipeline.backends.alignment import ImodTiltXcorrAlignmentBackend, _views_at_angles
-from cryoet_pipeline.backends.protocols import BackendContext
-from cryoet_pipeline.models import (
+from tomobear import cli, tool_versions
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends import aretomo_alignment as at
+from tomobear.backends.alignment import ImodTiltXcorrAlignmentBackend, _views_at_angles
+from tomobear.backends.protocols import BackendContext
+from tomobear.models import (
     AlignmentTransform,
     AretomoAlignmentQc,
     Artifact,
@@ -41,7 +41,7 @@ from cryoet_pipeline.models import (
     TiltImage,
     TiltSeriesManifest,
 )
-from cryoet_pipeline.runtime import DevicePreference
+from tomobear.runtime import DevicePreference
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))

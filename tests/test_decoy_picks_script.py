@@ -6,8 +6,8 @@ from pathlib import Path
 
 import numpy as np
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.models import Artifact, ArtifactKind
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.models import Artifact, ArtifactKind
 
 ROOT = Path(__file__).resolve().parents[1]
 COLUMNS = ("rlnCoordinateX", "rlnCoordinateY", "rlnCoordinateZ", "rlnAngleRot",

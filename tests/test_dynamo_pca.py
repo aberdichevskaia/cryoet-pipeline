@@ -8,8 +8,8 @@ import numpy as np
 import pytest
 from test_wedge import _granular_phantom
 
-from cryoet_pipeline import dynamo_pca as port
-from cryoet_pipeline.backends import dynamo_search as core
+from tomobear import dynamo_pca as port
+from tomobear.backends import dynamo_search as core
 
 BOX = 32
 TILTS = (-57.0, 60.0)

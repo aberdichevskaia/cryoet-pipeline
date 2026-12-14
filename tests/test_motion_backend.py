@@ -9,16 +9,16 @@ import numpy as np
 import pytest
 import zarr
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.motion import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.motion import (
     AverageMotionCorrectionBackend,
     MotionCor3MotionCorrectionBackend,
     PhaseCorrelationMotionCorrectionBackend,
     _estimate_frame_shifts,
     correct_and_register,
 )
-from cryoet_pipeline.backends.protocols import BackendContext
-from cryoet_pipeline.models import (
+from tomobear.backends.protocols import BackendContext
+from tomobear.models import (
     Artifact,
     ArtifactKind,
     AxisOrder,
@@ -27,8 +27,8 @@ from cryoet_pipeline.models import (
     TiltImage,
     TiltSeriesManifest,
 )
-from cryoet_pipeline.runtime import DevicePreference
-from cryoet_pipeline.storage import ArtifactFormat
+from tomobear.runtime import DevicePreference
+from tomobear.storage import ArtifactFormat
 
 
 def test_average_motion_correction_writes_projection_and_registers_artifact(

@@ -29,7 +29,7 @@ set -euo pipefail
 # repo root, and so does the README. Every relative path below is from there.
 REPO=${SLURM_SUBMIT_DIR:?not running under Slurm}
 [[ -f "$REPO/scripts/run_series.py" ]] \
-    || { echo "submit from the root of a cryoet-pipeline clone, not $REPO" >&2; exit 1; }
+    || { echo "submit from the root of a tomobear clone, not $REPO" >&2; exit 1; }
 cd "$REPO"
 
 for name in PROJECT CONFIG SERIES FROM UNTIL; do
@@ -60,7 +60,7 @@ STEPS=$(python3 scripts/run_series.py --project "$PROJECT" --config "$CONFIG" \
     --series X --from "$FROM" --until "$UNTIL" --list-steps-range)
 
 # The CTFFIND estimate-ctf will run, found the way its backend finds it
-# (cryoet_pipeline.backends.ctf._resolve_ctffind_executable): the lane's
+# (tomobear.backends.ctf._resolve_ctffind_executable): the lane's
 # [executables] ctffind, with its $VARs expanded as run_series.py expands them and
 # its ~ as the backend does, relative to the repo root; else ctffind5, then
 # ctffind, on PATH. Until 2026-11-08 the header line and the preflight looked at
@@ -90,7 +90,7 @@ echo "series      $SERIES"
 echo "steps       $(echo $STEPS)"
 echo "overwrite   $([[ -n "${OVERWRITE:-}" ]] && echo yes || echo no)"
 echo "env         $CONDA_PREFIX ($ENV_MANAGER)"
-echo "cryoet      $(command -v cryoet)"
+echo "tomobear      $(command -v tomobear)"
 echo "imod        $(command -v tiltxcorr || echo 'not on PATH')"
 echo "ctffind     $CTFFIND_FOUND"
 nvidia-smi --query-gpu=name,compute_cap,memory.total --format=csv,noheader 2>/dev/null || true
@@ -183,7 +183,7 @@ python3 - "$PROJECT/artifacts.json" <<'EOF' || fail "cannot lock the registry fr
 import sys
 from pathlib import Path
 
-from cryoet_pipeline.artifacts import registry_lock
+from tomobear.artifacts import registry_lock
 
 with registry_lock(Path(sys.argv[1]), timeout=60):
     pass

@@ -38,11 +38,11 @@ from typing import Any
 import numpy as np
 import zarr
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.dynamo_search import search_particles
-from cryoet_pipeline.models import Artifact, ArtifactKind, AxisOrder
-from cryoet_pipeline.mra_runs import node_folder, run_path, run_plan
-from cryoet_pipeline.particles import ParticleRecord, write_particle_star
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.dynamo_search import search_particles
+from tomobear.models import Artifact, ArtifactKind, AxisOrder
+from tomobear.mra_runs import node_folder, run_path, run_plan
+from tomobear.particles import ParticleRecord, write_particle_star
 
 sys.path.insert(0, str(Path("scripts").resolve()))
 from mra_port_run import lane_plan  # noqa: E402

@@ -28,11 +28,11 @@ import numpy as np
 import torch
 from matplotlib.figure import Figure
 
-from cryoet_pipeline.filters import low_pass_filter_volume
-from cryoet_pipeline.particles import pick_center_offset_px
-from cryoet_pipeline.reports import style
-from cryoet_pipeline.reports.collect import SeriesReport, TemplateInfo
-from cryoet_pipeline.reports.imaging import (
+from tomobear.filters import low_pass_filter_volume
+from tomobear.particles import pick_center_offset_px
+from tomobear.reports import style
+from tomobear.reports.collect import SeriesReport, TemplateInfo
+from tomobear.reports.imaging import (
     Band,
     central_views,
     crop_centered,
@@ -42,8 +42,8 @@ from cryoet_pipeline.reports.imaging import (
     smooth,
     stable_seed,
 )
-from cryoet_pipeline.reports.sections.tomogram import open_volume
-from cryoet_pipeline.rotations import (
+from tomobear.reports.sections.tomogram import open_volume
+from tomobear.rotations import (
     center_particle_volume,
     relion_euler_to_matrix,
     resample_volume_zyx,

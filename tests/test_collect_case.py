@@ -354,7 +354,7 @@ def _collectable(root: Path) -> None:
     os.utime(scores, (_at(13, 29).timestamp(), _at(13, 29).timestamp()))
     log = root / "slurm-p-cpu-123.log"
     _touch(log, _at(13, 31), log.read_text()
-           + "env         /fast/home/t/tester/micromamba/envs/cryoet-pipeline (micromamba)\n"
+           + "env         /fast/home/t/tester/micromamba/envs/tomobear (micromamba)\n"
            + f"cd {root}\n"
            + "stack /data/lab/Tess.Tester/EMPIAR-11538/B.mrc\n"
            + "# FAILED at pick-particles (exit 1) for A.\n")
@@ -427,7 +427,7 @@ def test_names_and_home_folders_become_placeholders(tmp_path):
     for gone in ("/fast/home", str(tmp_path)):
         assert gone not in everything
     log = (folder / "tree" / "slurm-p-cpu-123.log").read_text()
-    assert "env         {{HOME}}/micromamba/envs/cryoet-pipeline (micromamba)" in log
+    assert "env         {{HOME}}/micromamba/envs/tomobear (micromamba)" in log
     assert "cd {{ROOT}}\n" in log
     assert "stack /data/lab/{{USER}}/EMPIAR-11538/B.mrc" in log
     lane = (folder / "tree" / "configs" / "lanes" / "l.toml").read_text()

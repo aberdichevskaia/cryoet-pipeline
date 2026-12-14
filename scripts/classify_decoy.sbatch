@@ -51,7 +51,7 @@
 
 set -euo pipefail
 
-REPO=/lustre/groups/shared/users/peng_marr/a.berdichevskaia/cryoet-pipeline
+REPO=/lustre/groups/shared/users/peng_marr/a.berdichevskaia/tomobear
 PROJECT=outputs/ribo
 SERIES=(TS_0005 TS_0006 TS_0007 TS_0008 TS_0009)
 VARIANT=decoy
@@ -117,7 +117,7 @@ fi
 echo "preflight   ok, ${#SERIES[@]} series"
 echo
 
-cryoet average-particles \
+tomobear average-particles \
     "${MANIFESTS[@]}" \
     --registry "$REGISTRY" \
     --out "$PROJECT" \

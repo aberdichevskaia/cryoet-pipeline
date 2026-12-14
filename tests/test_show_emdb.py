@@ -13,9 +13,9 @@ import mrcfile
 import numpy as np
 import pytest
 
-from cryoet_pipeline.backends.protocols import BackendContext
-from cryoet_pipeline.backends.template import _box_size_from_diameter
-from cryoet_pipeline.runtime import DevicePreference
+from tomobear.backends.protocols import BackendContext
+from tomobear.backends.template import _box_size_from_diameter
+from tomobear.runtime import DevicePreference
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -308,7 +308,7 @@ def fetched(tmp_path, monkeypatch):
 
 
 def test_an_entrys_map_is_measured_at_the_authors_contour(fetched, tmp_path, capsys):
-    from cryoet_pipeline.map_size import measure_density
+    from tomobear.map_size import measure_density
 
     apis = FakeApis()
     apis.pages[ENTRY.format(number="90001")] = entry("90001")
@@ -344,7 +344,7 @@ def test_maps_go_to_the_users_cache_unless_told(fetched, tmp_path, monkeypatch):
     apis.pages[ENTRY.format(number="90001")] = entry("90001")
     assert show_emdb.main(["measure", "90001"], read=apis) == 0
 
-    assert fetched.asked == [("EMD-90001", tmp_path / "cache" / "cryoet-pipeline" / "emdb")]
+    assert fetched.asked == [("EMD-90001", tmp_path / "cache" / "tomobear" / "emdb")]
 
 
 def test_a_map_file_needs_a_level_and_reads_no_entry(fetched, tmp_path, capsys):

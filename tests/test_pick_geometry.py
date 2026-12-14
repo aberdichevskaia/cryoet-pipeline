@@ -14,17 +14,17 @@ import zarr
 from test_null_decoys import SERIES, _membrane_lane, project  # noqa: F401
 from typer.testing import CliRunner
 
-from cryoet_pipeline import cli
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.models import (
+from tomobear import cli
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.models import (
     Artifact,
     ArtifactKind,
     AxisOrder,
     TiltImage,
     TiltSeriesManifest,
 )
-from cryoet_pipeline.particles import read_star_loop
-from cryoet_pipeline.pick_geometry import (
+from tomobear.particles import read_star_loop
+from tomobear.pick_geometry import (
     MembraneRule,
     PickGeometry,
     measure_picks,
@@ -32,7 +32,7 @@ from cryoet_pipeline.pick_geometry import (
     unrelated_angles,
     write_star_subset,
 )
-from cryoet_pipeline.rotations import matrix_to_relion_euler, relion_euler_to_matrix
+from tomobear.rotations import matrix_to_relion_euler, relion_euler_to_matrix
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import run_series  # noqa: E402

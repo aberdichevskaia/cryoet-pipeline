@@ -151,7 +151,7 @@ def test_each_series_is_checked_against_its_mdoc_and_a_command_is_given():
         assert row["size_bytes"] == 5 * 456 * 1024**2 + 21 * 1024
         assert (row["mdoc"]["tilts"], row["mdoc"]["frames_taken"]) == (5, 5)
         assert row["mdoc"]["missing_count"] == row["mdoc"]["extra_count"] == 0
-    assert report["command"] == ("cryoet download-empiar --empiar-id 10164 --out "
+    assert report["command"] == ("tomobear download-empiar --empiar-id 10164 --out "
                                  "data/empiar-10164 --tilt-series TS_01 --tilt-series TS_03")
 
 

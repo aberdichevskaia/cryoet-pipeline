@@ -19,10 +19,10 @@ from test_class_visualization import SETUP, _classes, _project  # noqa: E402
 from test_classification_report import SECOND, TAGS, make_project, row, write_table  # noqa: E402
 from test_mra_from_registry import QUIET, SERIES, _short  # noqa: E402
 
-from cryoet_pipeline.backends.dynamo_search import native_to_dynamo  # noqa: E402
-from cryoet_pipeline.mra_runs import PARTICLES, node_folder, run_plan  # noqa: E402
-from cryoet_pipeline.mra_setup import plan_from_registry  # noqa: E402
-from cryoet_pipeline.particle_tables import read_particle_table  # noqa: E402
+from tomobear.backends.dynamo_search import native_to_dynamo  # noqa: E402
+from tomobear.mra_runs import PARTICLES, node_folder, run_plan  # noqa: E402
+from tomobear.mra_setup import plan_from_registry  # noqa: E402
+from tomobear.particle_tables import read_particle_table  # noqa: E402
 
 LABEL = "bin8-mftest"
 HEADER = ("row\tx_px\ty_px\tz_px\tscore\tdistance_angstrom\taxis_angle_deg\t"

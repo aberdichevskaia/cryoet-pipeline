@@ -15,7 +15,7 @@ subunit, can then treat the four subunits of one channel apart.
 `[mra] symmetry_expansion = N` in a lane, `--symmetry-expansion N` by hand, or
 `SYMMETRY_EXPANSION=N` in `scripts/mra_port_run.sbatch` reads every particle of a
 registry or of a split N times (`RegistryParticles.expanded`,
-`cryoet_pipeline.symmetry_expansion`):
+`tomobear.symmetry_expansion`):
 
 - **Tags.** Copy k of tag t is tag t + k * stride, the stride being the power of ten
   above every tag (10,000 for up to 9,999 particles). Copy 0 keeps the particle's tag;

@@ -5,7 +5,7 @@
         -- bash scripts/mra_port_run.sbatch
 
 scripts/mra_port_run.sbatch runs the rest of its job so, the setup, the port and the
-report (cryoet_pipeline.run_lock). A second job of the same run prints
+report (tomobear.run_lock). A second job of the same run prints
 
     REFUSED: outputs/.../mra_pad_ssn_g2atan2_port is taken by job 3790159
     (mra_pad_ssn_g2atan2) on maxg17, pid 81234, since 2026-10-29T19:55:18+01:00;
@@ -27,7 +27,7 @@ import sys
 from pathlib import Path
 from types import FrameType
 
-from cryoet_pipeline.run_lock import RunLockError, run_lock
+from tomobear.run_lock import RunLockError, run_lock
 
 PASSED_ON = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
 

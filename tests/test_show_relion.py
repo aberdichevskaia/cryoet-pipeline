@@ -13,8 +13,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from cryoet_pipeline.relion_export import RelionParticle, star_text, write_particles
-from cryoet_pipeline.rotations import matrix_to_relion_euler, relion_euler_to_matrix
+from tomobear.relion_export import RelionParticle, star_text, write_particles
+from tomobear.rotations import matrix_to_relion_euler, relion_euler_to_matrix
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))

@@ -8,7 +8,7 @@ import pytest
 import torch
 import zarr
 
-from cryoet_pipeline.fsc import (
+from tomobear.fsc import (
     RISE_MIN_SIGMA,
     _shell_voxel_counts,
     build_half_set_average,
@@ -19,13 +19,13 @@ from cryoet_pipeline.fsc import (
     plot_fsc_curve,
     rise_toward_nyquist,
 )
-from cryoet_pipeline.particles import ParticleRecord, write_particle_star
+from tomobear.particles import ParticleRecord, write_particle_star
 
 
 @pytest.mark.parametrize("sizes", [(32, 37), (33, 38), (32, 38), (33, 37)])
 @pytest.mark.parametrize("reverse", [False, True])
 def test_common_box_padding_preserves_geometric_center(sizes, reverse):
-    from cryoet_pipeline.cli import _pad_to_common_box
+    from tomobear.cli import _pad_to_common_box
 
     def density(size):
         axis = torch.arange(size, dtype=torch.float64) - (size - 1) / 2
@@ -44,7 +44,7 @@ def test_common_box_padding_preserves_geometric_center(sizes, reverse):
 
 
 def test_common_box_same_parity_is_exact_zero_padding():
-    from cryoet_pipeline.cli import _pad_to_common_box
+    from tomobear.cli import _pad_to_common_box
 
     small = torch.randn(8, 8, 8, generator=torch.Generator().manual_seed(3))
     large = torch.zeros(12, 12, 12)
@@ -57,7 +57,7 @@ def test_common_box_same_parity_is_exact_zero_padding():
 
 @pytest.mark.parametrize("target", [11, 12])
 def test_half_voxel_padding_preserves_fourier_amplitudes_except_nyquist(target):
-    from cryoet_pipeline.cli import _pad_to_common_box
+    from tomobear.cli import _pad_to_common_box
 
     small = torch.randn(
         target - 3, target - 3, target - 3,
@@ -154,7 +154,7 @@ def test_a_curve_that_dips_at_low_frequency_and_recovers_says_so() -> None:
     says it is rather than wherever two amplitudes happen to cross.
     """
 
-    from cryoet_pipeline.filters import low_pass_filter_volume
+    from tomobear.filters import low_pass_filter_volume
 
     size = 16
     apix = 2.0
@@ -209,7 +209,7 @@ def _two_maps(*, shared_outer: bool, seed: int = 5) -> tuple[torch.Tensor, torch
     at 7, and the shared band reaches 0.59 at shell 13 and 0.8 from 14 on.
     """
 
-    from cryoet_pipeline.filters import low_pass_filter_volume
+    from tomobear.filters import low_pass_filter_volume
 
     size, apix = 32, 2.0
     torch.manual_seed(seed)
@@ -653,10 +653,10 @@ def test_cli_imports_without_the_optional_fsc_package(
 
     # Blocking a name with None makes `import name` raise ImportError.
     monkeypatch.setitem(sys.modules, "torch_fourier_shell_correlation", None)
-    for name in [n for n in list(sys.modules) if n.startswith("cryoet_pipeline")]:
+    for name in [n for n in list(sys.modules) if n.startswith("tomobear")]:
         monkeypatch.delitem(sys.modules, name, raising=False)
 
-    module = importlib.import_module("cryoet_pipeline.cli")
+    module = importlib.import_module("tomobear.cli")
     assert module.app is not None
 
 
@@ -677,7 +677,7 @@ def _noise_half_average(
 ) -> torch.Tensor:
     """Average `count` pure-noise particles at independent random orientations."""
 
-    from cryoet_pipeline.rotations import (
+    from tomobear.rotations import (
         center_particle_volume,
         relion_euler_to_matrix,
         resample_volume_zyx,

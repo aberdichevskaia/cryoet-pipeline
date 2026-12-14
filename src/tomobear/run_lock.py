@@ -28,7 +28,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
-from cryoet_pipeline.artifacts import node_local_lock
+from tomobear.artifacts import node_local_lock
 
 _HELD_ELSEWHERE = frozenset({errno.EAGAIN, errno.EACCES, errno.EWOULDBLOCK})
 """What a non-blocking POSIX lock fails with while another process holds it."""

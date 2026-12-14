@@ -453,7 +453,7 @@ views. The EMPIAR-11538 lanes, which are stack lanes, use 0.84.
 tiltalign's residual is not
 
 **Where it shows:** `last_pass_correction_mean_nm` in the fine-alignment QC, the
-tilt-alignment page of `cryoet report`, and the residual column of the report's
+tilt-alignment page of `tomobear report`, and the residual column of the report's
 summary table, marked `*`.
 
 **What it means:** AreTomo2 has no fiducials. Its projection matching compares

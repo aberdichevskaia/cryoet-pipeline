@@ -8,8 +8,8 @@ import pytest
 import torch
 from typer.testing import CliRunner
 
-from cryoet_pipeline.cli import app
-from cryoet_pipeline.map_comparison import (
+from tomobear.cli import app
+from tomobear.map_comparison import (
     ComparedMap,
     central_section,
     central_slab_weights,
@@ -66,7 +66,7 @@ def test_protein_bright_map_is_drawn_like_its_dark_twin(tmp_path, monkeypatch):
     dark = torch.as_tensor(-_blob(24, (11.5, 11.5, 11.5)), dtype=torch.float32)
     sections: list[np.ndarray] = []
 
-    import cryoet_pipeline.map_comparison as module
+    import tomobear.map_comparison as module
 
     original = module.central_section
 

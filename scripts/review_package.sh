@@ -14,7 +14,7 @@
 set -euo pipefail
 
 SERIES="${1:?usage: review_package.sh TS_0005}"
-REPO=/lustre/groups/shared/users/peng_marr/a.berdichevskaia/cryoet-pipeline
+REPO=/lustre/groups/shared/users/peng_marr/a.berdichevskaia/tomobear
 OUT=/lustre/groups/shared/users/peng_marr/a.berdichevskaia/review-$SERIES
 
 cd "$REPO"

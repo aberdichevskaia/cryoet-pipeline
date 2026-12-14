@@ -187,8 +187,8 @@ def test_a_class_of_an_earlier_run_is_run_again_alone(lane, capsys):
     from test_mra_class_runs import _fullest_class
     from test_mra_from_registry import QUIET, SERIES, _short
 
-    from cryoet_pipeline.mra_runs import run_plan
-    from cryoet_pipeline.mra_setup import plan_from_registry
+    from tomobear.mra_runs import run_plan
+    from tomobear.mra_setup import plan_from_registry
 
     project = _particles(lane)
     first = project / "mra" / "bin8-ssn"

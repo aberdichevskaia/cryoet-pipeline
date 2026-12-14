@@ -25,7 +25,7 @@ from typing import Any
 
 import numpy as np
 
-from cryoet_pipeline.score_preview import ScorePreview
+from tomobear.score_preview import ScorePreview
 
 SLAB_ANGSTROM = 100.0
 """How thick a tomogram picture's slab is: 10 nm, about the size of a ribosome."""

@@ -96,7 +96,7 @@ def holder(directory: Path, token: str) -> None:
 
 def _registry_lock():
     try:
-        from cryoet_pipeline.artifacts import registry_lock
+        from tomobear.artifacts import registry_lock
     except ImportError:
         return None
     return registry_lock
@@ -106,8 +106,8 @@ def try_registry_lock(directory: Path) -> str:
     name = "registry_lock (the registry's own)"
     registry_lock = _registry_lock()
     if registry_lock is None:
-        return f"{name}: not tried, cryoet_pipeline is not importable here"
-    from cryoet_pipeline.artifacts import RegistryLockError
+        return f"{name}: not tried, tomobear is not importable here"
+    from tomobear.artifacts import RegistryLockError
 
     try:
         with registry_lock(directory / "registry.json", timeout=1.0):

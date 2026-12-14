@@ -20,8 +20,8 @@ pytest.importorskip("matplotlib")
 from matplotlib import pyplot as plt  # noqa: E402
 from matplotlib.text import Text  # noqa: E402
 
-from cryoet_pipeline.backends.dynamo_search import average_class  # noqa: E402
-from cryoet_pipeline.reports.classification import (  # noqa: E402
+from tomobear.backends.dynamo_search import average_class  # noqa: E402
+from tomobear.reports.classification import (  # noqa: E402
     SEARCHED_DECOY_KIND,
     Volume,
     central_views,
@@ -41,7 +41,7 @@ from cryoet_pipeline.reports.classification import (  # noqa: E402
     write_classification_report,
     z_sections,
 )
-from cryoet_pipeline.reports.dynamo_project import (  # noqa: E402
+from tomobear.reports.dynamo_project import (  # noqa: E402
     read_dynamo_classification,
     read_em,
     read_table,
@@ -517,8 +517,8 @@ def _pipeline_with_tomograms(root: Path) -> tuple[Path, dict[int, tuple[float, f
 
     import zarr
 
-    from cryoet_pipeline.artifacts import ArtifactRegistry
-    from cryoet_pipeline.models import Artifact, ArtifactKind, AxisOrder
+    from tomobear.artifacts import ArtifactRegistry
+    from tomobear.models import Artifact, ArtifactKind, AxisOrder
 
     registry = ArtifactRegistry.empty()
     shape = (40, 64, 80)
@@ -558,7 +558,7 @@ def _manifest_naming(project: Path, pipeline: Path,
 
 def test_each_last_class_shows_where_its_particles_were_picked(project: Path,
                                                                tmp_path: Path) -> None:
-    from cryoet_pipeline.reports.classification import class_locations_page
+    from tomobear.reports.classification import class_locations_page
 
     pipeline, picks = _pipeline_with_tomograms(tmp_path / "pipeline")
     _manifest_naming(project, pipeline, picks)

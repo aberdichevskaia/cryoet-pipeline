@@ -12,30 +12,30 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.alignment import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.alignment import (
     CommandRunner,
     imod_environment,
     resolve_imod_executable,
     run_command,
     write_tilt_angles_file,
 )
-from cryoet_pipeline.backends.command_log import write_command_log
-from cryoet_pipeline.backends.protocols import (
+from tomobear.backends.command_log import write_command_log
+from tomobear.backends.protocols import (
     BackendContext,
     CtfCorrectionBackend,
     CtfEstimationBackend,
     variant_label,
     variant_suffix,
 )
-from cryoet_pipeline.imod_defocus import (
+from tomobear.imod_defocus import (
     CtffindRow,
     DefocusEntry,
     parse_ctffind_summary,
     read_imod_defocus_file,
     write_imod_defocus_file,
 )
-from cryoet_pipeline.models import (
+from tomobear.models import (
     Artifact,
     ArtifactKind,
     AxisOrder,
@@ -47,8 +47,8 @@ from cryoet_pipeline.models import (
     TiltAlignment,
     TiltSeriesManifest,
 )
-from cryoet_pipeline.mrc_validation import inspect_mrc_file, validate_complete_mrc
-from cryoet_pipeline.tool_versions import imod_version_of
+from tomobear.mrc_validation import inspect_mrc_file, validate_complete_mrc
+from tomobear.tool_versions import imod_version_of
 
 DEFAULT_DEFOCUS_SEARCH_WINDOW_ANGSTROM = 1000.0
 """Half-width of the narrow second-pass defocus search around the hint."""

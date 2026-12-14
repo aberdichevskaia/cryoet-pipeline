@@ -15,9 +15,9 @@ from typing import Any
 
 import numpy as np
 
-from cryoet_pipeline.runs import canonical_json
+from tomobear.runs import canonical_json
 
-METADATA_KEY = b"cryoet_pipeline"
+METADATA_KEY = b"tomobear"
 DYNAMO_POSES = {
     "angles": "tdrot, tilt, narot in degrees, as columns 7-9 of a Dynamo table",
     "shifts": "pixels of the particle's box, as columns 4-6 of a Dynamo table",

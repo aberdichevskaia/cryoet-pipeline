@@ -14,19 +14,19 @@ import pytest
 import tifffile
 from eer_files import DOSE_E_PER_PIXEL, write_eer_like
 
-from cryoet_pipeline.backends.alignment import _tilt_axis_angle
-from cryoet_pipeline.backends.motion import (
+from tomobear.backends.alignment import _tilt_axis_angle
+from tomobear.backends.motion import (
     AverageMotionCorrectionBackend,
     MotionCor3MotionCorrectionBackend,
     _motioncor3_settings,
     eer_fractions_for_dose,
     motioncor3_eer_fmint,
 )
-from cryoet_pipeline.backends.protocols import BackendContext
-from cryoet_pipeline.models import ProjectConfig, TiltImage, TiltSeriesManifest
-from cryoet_pipeline.movies import MovieFormat, inspect_movie, read_movie
-from cryoet_pipeline.project import find_tilt_series, initialize_project
-from cryoet_pipeline.runtime import DevicePreference
+from tomobear.backends.protocols import BackendContext
+from tomobear.models import ProjectConfig, TiltImage, TiltSeriesManifest
+from tomobear.movies import MovieFormat, inspect_movie, read_movie
+from tomobear.project import find_tilt_series, initialize_project
+from tomobear.runtime import DevicePreference
 
 EER_NAMES = [
     "Position_1_001_-15.01_20230801_175104_EER.eer",

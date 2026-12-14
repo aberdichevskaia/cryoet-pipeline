@@ -55,8 +55,8 @@ from typing import Any
 
 import numpy as np
 
-from cryoet_pipeline.dynamo_mra_project import CLASS, MraPlan, plan_from_dynamo
-from cryoet_pipeline.mra_setup import plan_from_export, read_export, search_rounds
+from tomobear.dynamo_mra_project import CLASS, MraPlan, plan_from_dynamo
+from tomobear.mra_setup import plan_from_export, read_export, search_rounds
 
 SEED_DIFFERENCE = 1e-5
 """A subset or blob seed's difference from Dynamo's over the whole box: the norm of the

@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from cryoet_pipeline.models import (
+from tomobear.models import (
     AlignmentTransform,
     Artifact,
     ArtifactKind,

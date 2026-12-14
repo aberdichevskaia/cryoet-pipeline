@@ -44,7 +44,7 @@ from typing import Any
 import numpy as np
 import zarr
 
-from cryoet_pipeline.tomogram_import import ImportRefused, import_tomogram
+from tomobear.tomogram_import import ImportRefused, import_tomogram
 
 
 def run(command: list[str], imod: Path, cwd: Path) -> None:

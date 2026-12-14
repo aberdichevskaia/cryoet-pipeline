@@ -235,14 +235,14 @@ run the recipe under other labels where it allows that.
 - `a POSIX lock on <file> failed with <error> (…). … On Lustre, ENOSYS means the
   client is mounted without -o flock.`
 - `<file> has been held by another command for over <n> s; a commit holds it for
-  well under a second, so look for a hung cryoet process. …`
+  well under a second, so look for a hung tomobear process. …`
 - `this command's changes no longer apply to the registry as it is now (<why>);
   nothing was registered`
 
 **Causes, common to rare:**
 1. Two jobs changed the same entries, for example two jobs on one series (E-2).
 2. A filesystem whose locks do not reach across nodes.
-3. A hung `cryoet` process holding the lock.
+3. A hung `tomobear` process holding the lock.
 
 **What to try:**
 - For cause 1, rerun the step after the other job has ended.

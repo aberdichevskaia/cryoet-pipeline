@@ -18,7 +18,7 @@ iteration; every iteration's classes as z sections, as Dynamo's dslices shows
 a map; the last classes by tilt-series and picking score; where each last
 class's particles were picked, a page per class and tomogram drawn as the
 lane report's picks page (the PI, 2026-10-26); particles of each last class at
-its own poses. See src/cryoet_pipeline/reports/classification.py. The
+its own poses. See src/tomobear/reports/classification.py. The
 where-picked pages need the pipeline project the export names (its manifest's
 source_project) and its tomograms: on the cluster they are there; elsewhere the
 pages are left out and the report says why.
@@ -45,15 +45,15 @@ from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as package_version
 from pathlib import Path
 
-from cryoet_pipeline.reports.classification import write_classification_report
-from cryoet_pipeline.reports.classification_reader import read_classification
+from tomobear.reports.classification import write_classification_report
+from tomobear.reports.classification_reader import read_classification
 
 
 def software() -> str:
     try:
-        description = f"cryoet-pipeline {package_version('cryoet-pipeline')}"
+        description = f"tomobear {package_version('tomobear')}"
     except PackageNotFoundError:
-        description = "cryoet-pipeline"
+        description = "tomobear"
     source = Path(__file__).resolve().parent
     commit = subprocess.run(["git", "-C", str(source), "rev-parse", "--short", "HEAD"],
                             capture_output=True, text=True, timeout=10, check=False)

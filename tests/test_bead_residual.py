@@ -20,8 +20,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.models import AlignmentTransform, Artifact, ArtifactKind, TiltAlignment
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.models import AlignmentTransform, Artifact, ArtifactKind, TiltAlignment
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))

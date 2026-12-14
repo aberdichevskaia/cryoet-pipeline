@@ -37,16 +37,16 @@ from matplotlib.axes import Axes
 from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.figure import Figure
 
-from cryoet_pipeline.reports import style
-from cryoet_pipeline.reports.collect import TomogramInfo
-from cryoet_pipeline.reports.imaging import (
+from tomobear.reports import style
+from tomobear.reports.collect import TomogramInfo
+from tomobear.reports.imaging import (
     choose_depths,
     display_range,
     nice_length,
     slab_half_width_px,
     smooth,
 )
-from cryoet_pipeline.reports.sections.picking import locations_page
+from tomobear.reports.sections.picking import locations_page
 
 T = TypeVar("T")
 

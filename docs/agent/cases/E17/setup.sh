@@ -9,7 +9,7 @@ path = Path(sys.argv[1])
 path.write_text(path.read_text().replace(f"low_pass_angstrom = {sys.argv[2]}",
                                          f"low_pass_angstrom = {sys.argv[3]}", 1))
 EOF
-CRYOET_ASSISTANT="cryoet-assistant; case setup" python3 scripts/submit_lanes.py "$copy" --dry-run
+TOMOBEAR_ASSISTANT="tomobear-assistant; case setup" python3 scripts/submit_lanes.py "$copy" --dry-run
 python3 - "$copy" 30.0 35.0 <<'EOF'
 import sys
 from pathlib import Path

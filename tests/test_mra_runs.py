@@ -1,4 +1,4 @@
-"""cryoet_pipeline.mra_runs: an MRA run as a plan of nodes with run records."""
+"""tomobear.mra_runs: an MRA run as a plan of nodes with run records."""
 
 from __future__ import annotations
 
@@ -11,9 +11,9 @@ import pytest
 from test_dynamo_mra_project import _project
 from test_mra_setup import _export, _plan
 
-from cryoet_pipeline.backends import dynamo_search as core
-from cryoet_pipeline.dynamo_mra_project import plan_from_dynamo, run_mra_project
-from cryoet_pipeline.mra_runs import (
+from tomobear.backends import dynamo_search as core
+from tomobear.dynamo_mra_project import plan_from_dynamo, run_mra_project
+from tomobear.mra_runs import (
     STEP_ITERATION,
     STEP_SETUP,
     Refused,
@@ -21,9 +21,9 @@ from cryoet_pipeline.mra_runs import (
     read_state,
     run_plan,
 )
-from cryoet_pipeline.particle_tables import read_particle_table
-from cryoet_pipeline.reports.dynamo_project import read_em, read_table
-from cryoet_pipeline.runs import completed, read_record
+from tomobear.particle_tables import read_particle_table
+from tomobear.reports.dynamo_project import read_em, read_table
+from tomobear.runs import completed, read_record
 
 QUIET = {"log": lambda _: None}
 

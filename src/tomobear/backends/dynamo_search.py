@@ -78,8 +78,8 @@ import mrcfile
 import numpy as np
 import torch
 
-from cryoet_pipeline.backends.protocols import BackendContext, variant_label, variant_suffix
-from cryoet_pipeline.backends.subtomogram import (
+from tomobear.backends.protocols import BackendContext, variant_label, variant_suffix
+from tomobear.backends.subtomogram import (
     _MINIMUM_PARTICLES_PER_HALF_FOR_RESOLUTION,
     _averaging_paths,
     _bool_parameter,
@@ -108,8 +108,8 @@ from cryoet_pipeline.backends.subtomogram import (
     torch_device_for_preference,
     wedge_ranges_by_series,
 )
-from cryoet_pipeline.fsc import compute_fsc_curve, rise_toward_nyquist
-from cryoet_pipeline.models import (
+from tomobear.fsc import compute_fsc_curve, rise_toward_nyquist
+from tomobear.models import (
     Artifact,
     ArtifactKind,
     AxisOrder,
@@ -120,9 +120,9 @@ from cryoet_pipeline.models import (
     StorageRole,
     TiltSeriesManifest,
 )
-from cryoet_pipeline.particles import ParticleRecord, write_particle_star
-from cryoet_pipeline.rotations import matrix_to_relion_euler, relion_euler_to_matrix
-from cryoet_pipeline.wedge import WEDGE_BOUNDARY_POLICY
+from tomobear.particles import ParticleRecord, write_particle_star
+from tomobear.rotations import matrix_to_relion_euler, relion_euler_to_matrix
+from tomobear.wedge import WEDGE_BOUNDARY_POLICY
 
 
 @dataclass(frozen=True)

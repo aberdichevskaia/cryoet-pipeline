@@ -33,7 +33,7 @@ enabled only after raw pixel size and per-frame/accumulated dose are validated.
 ## CLI
 
 ```bash
-cryoet prepare-tilt-series \
+tomobear prepare-tilt-series \
   --manifest outputs/dev/manifests/TS_01.json \
   --registry outputs/dev/artifacts.json \
   --out outputs/dev \
@@ -96,7 +96,7 @@ motion backends refuse them. Two settings apply:
   as `-FmDose` is: no dose weighting.
 
 An mdoc's `NumSubFrames` does not count EER frames (Tomography writes 1 for a
-movie of 728), so `cryoet init` takes the count from each file and keeps the
+movie of 728), so `tomobear init` takes the count from each file and keeps the
 mdoc's in the image's metadata as `mdoc_num_subframes`.
 
 The gain of a Falcon EER dataset is usually a TIFF named `*.gain`, 32-bit float

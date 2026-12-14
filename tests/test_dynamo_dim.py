@@ -7,9 +7,9 @@ import pytest
 import torch
 from test_dynamo_search_torch import BOX, SETTINGS, TILTS, _particle
 
-from cryoet_pipeline.backends import dynamo_search as core
-from cryoet_pipeline.backends import dynamo_search_torch as gpu
-from cryoet_pipeline.dynamo_mra import mra_iteration
+from tomobear.backends import dynamo_search as core
+from tomobear.backends import dynamo_search_torch as gpu
+from tomobear.dynamo_mra import mra_iteration
 
 SMALL = 18  # below BOX (24) and not dividing it: Dynamo interpolates
 

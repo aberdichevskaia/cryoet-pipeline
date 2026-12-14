@@ -21,15 +21,15 @@ import pytest
 import zarr
 from typer.testing import CliRunner
 
-from cryoet_pipeline import cli
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.ctf import (
+from tomobear import cli
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.ctf import (
     Ctffind5CtfEstimationBackend,
     ImodCtfPhaseFlipBackend,
 )
-from cryoet_pipeline.backends.final_stack import ImodFinalAlignedStackBackend
-from cryoet_pipeline.backends.reconstruction import ImodTiltReconstructionBackend
-from cryoet_pipeline.models import (
+from tomobear.backends.final_stack import ImodFinalAlignedStackBackend
+from tomobear.backends.reconstruction import ImodTiltReconstructionBackend
+from tomobear.models import (
     AlignmentTransform,
     Artifact,
     ArtifactKind,
@@ -422,7 +422,7 @@ def _install_fake_externals(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
     )
     monkeypatch.setattr(cli, "_resolve_ctffind_executable", lambda context: ctffind, raising=False)
     monkeypatch.setattr(
-        "cryoet_pipeline.backends.ctf._resolve_ctffind_executable", lambda context: ctffind
+        "tomobear.backends.ctf._resolve_ctffind_executable", lambda context: ctffind
     )
 
 

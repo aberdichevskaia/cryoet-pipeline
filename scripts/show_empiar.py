@@ -16,7 +16,7 @@ of them: the first, the middle and the last. A folder of mdocs is shown by the
 series ids its names give.
 
 With --layout and --series it checks a layout, written in the form of
-configs/empiar-layouts/example.yaml. The files are the ones `cryoet
+configs/empiar-layouts/example.yaml. The files are the ones `tomobear
 download-empiar` would take, chosen by the same function
 (build_empiar_file_list), and a refusal is printed in its words. The checks
 come from elsewhere:
@@ -45,7 +45,7 @@ from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, unquote, urljoin
 
-from cryoet_pipeline.empiar import (
+from tomobear.empiar import (
     DEFAULT_EMPIAR_10164_LAYOUT,
     DEFAULT_EMPIAR_ID,
     DatasetLayout,
@@ -58,7 +58,7 @@ from cryoet_pipeline.empiar import (
     load_dataset_layout,
     read_text_url,
 )
-from cryoet_pipeline.ingest import parse_mdoc_text
+from tomobear.ingest import parse_mdoc_text
 
 API_URL = "https://www.ebi.ac.uk/empiar/api/entry/{empiar_id}/"
 BROWSE_DEPTH = 2
@@ -439,7 +439,7 @@ def build(args: argparse.Namespace, reader: Reader) -> dict[str, Any]:
     accepted = all(row["verdict"] == "accepted" for row in report["check"]["series"])
     if accepted and "shared_refusal" not in report["check"]:
         report["exit"] = 0
-        command = ["cryoet", "download-empiar", "--empiar-id", args.empiar_id,
+        command = ["tomobear", "download-empiar", "--empiar-id", args.empiar_id,
                    "--out", args.out or f"data/empiar-{args.empiar_id}"]
         if args.layout is not None:
             command += ["--layout", str(args.layout)]

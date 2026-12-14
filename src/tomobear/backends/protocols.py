@@ -6,8 +6,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
-from cryoet_pipeline.models import Artifact, TiltSeriesManifest
-from cryoet_pipeline.runtime import DevicePreference
+from tomobear.models import Artifact, TiltSeriesManifest
+from tomobear.runtime import DevicePreference
 
 
 @dataclass(frozen=True)

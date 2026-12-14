@@ -182,7 +182,7 @@ by side; one of the same name is refused, as the run's lock would refuse it.
 
 After a run, a class may look worth more: "class 2 looks good; run only its
 particles again, perhaps with other settings". Where its particles lie, and at
-which poses, `cryoet visualize-classes --run <project>/mra/<name> --class 2` shows
+which poses, `tomobear visualize-classes --run <project>/mra/<name> --class 2` shows
 in ChimeraX and 3dmod, beside other classes if more are named. A run again is a
 config copy whose `[mra]`
 names the run and its classes, and anything else to change, submitted with
@@ -219,7 +219,7 @@ read them. A class smaller than two subsets of 300 particles needs
 `SOURCE` (the lane's project), `SERIES`, `NAME` and `CONFIG_SHA256`, and passes none
 of the MRA variables a shell may hold (`SEEDS`, `EXPORT`, `PROJECT`, ...): the
 dry run lists any it leaves out. The job reads `[mra]` through
-`cryoet_pipeline.mra_lane`, the function the dry run uses, and refuses a lane file
+`tomobear.mra_lane`, the function the dry run uses, and refuses a lane file
 that changed since the submission, so that what runs is what was shown. The run is
 `<project>/mra/<name>`, made by `mra_setup.plan_from_registry` as before, with the
 lane's prepared template drawn in its report.
@@ -246,7 +246,7 @@ what each iteration still to come searches: on max one rate held across both glo
 g2full (177.9 and 268.4 min of search for 21,561 and 32,583 orientations a search). Its
 header says the rest.
 
-**For the database and a GUI.** `cryoet_pipeline.mra_lane.MraSettings` is the step's
+**For the database and a GUI.** `tomobear.mra_lane.MraSettings` is the step's
 parameter schema in pydantic, as [database_design.md](database_design.md) asks of
 every step: typed, with defaults and limits, content parameters apart from where
 the job runs (the stage). A form can be drawn from it, and `create_run` can take it

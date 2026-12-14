@@ -11,8 +11,8 @@ from pathlib import Path
 import pytest
 import typer
 
-from cryoet_pipeline import cli
-from cryoet_pipeline.backends.picking import parse_volume_split
+from tomobear import cli
+from tomobear.backends.picking import parse_volume_split
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -479,7 +479,7 @@ def test_init_runs_only_for_a_new_frames_project():
     gag = _lane("gag-bin8")
     new = submit_lanes.Plan(Path("lane.toml"), "outputs/__no_such_project__", ("TS_01",), ())
     command = submit_lanes.init_command(gag, new)
-    assert command[:2] == ["cryoet", "init"]
+    assert command[:2] == ["tomobear", "init"]
     assert command[command.index("--tilt-series") + 1] == "TS_01"
     assert submit_lanes.init_command(_lane("ribo-bin8"), new) is None
 
@@ -513,7 +513,7 @@ def test_new_series_of_an_existing_project_are_refused_with_the_init_that_adds_t
     [refusal] = [one for one in submit_lanes.problems(cfg, both, ()) if "no manifest" in one]
     assert refusal.startswith("proj already exists but has no manifest for 2; ")
     command = shlex.split(refusal.split("with: ", 1)[1])
-    assert command[:2] == ["cryoet", "init"] and command[-1] == "--add-series"
+    assert command[:2] == ["tomobear", "init"] and command[-1] == "--add-series"
     assert [command[i + 1] for i, one in enumerate(command) if one == "--tilt-series"] == ["2"]
 
     added = CliRunner().invoke(cli.app, command[1:])

@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 
-from cryoet_pipeline.backends.protocols import (
+from tomobear.backends.protocols import (
     BackendContext,
     CoarseAlignmentQcBackend,
     DatasetExportBackend,
@@ -19,8 +19,8 @@ from cryoet_pipeline.backends.protocols import (
     TiltAlignmentBackend,
     TiltStackBackend,
 )
-from cryoet_pipeline.models import Artifact, ArtifactKind, AxisOrder, TiltImage, TiltSeriesManifest
-from cryoet_pipeline.runtime import DevicePreference
+from tomobear.models import Artifact, ArtifactKind, AxisOrder, TiltImage, TiltSeriesManifest
+from tomobear.runtime import DevicePreference
 
 
 class _FakeBackends:

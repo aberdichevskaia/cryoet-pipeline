@@ -1,4 +1,4 @@
-"""Classes of an MRA run over their tomograms (`cryoet visualize-classes`)."""
+"""Classes of an MRA run over their tomograms (`tomobear visualize-classes`)."""
 
 from __future__ import annotations
 
@@ -18,19 +18,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_export_dynamo_script import BOX, _series  # noqa: E402
 from test_mra_from_registry import QUIET, SERIES, _short  # noqa: E402
 
-from cryoet_pipeline.artifacts import ArtifactRegistry  # noqa: E402
-from cryoet_pipeline.backends.dynamo_search import dynamo_to_native  # noqa: E402
-from cryoet_pipeline.class_visualization import _contrast, read_chosen_classes  # noqa: E402
-from cryoet_pipeline.cli import app  # noqa: E402
-from cryoet_pipeline.models import Artifact, ArtifactKind, AxisOrder  # noqa: E402
-from cryoet_pipeline.mra_runs import PARTICLES, node_folder, run_plan  # noqa: E402
-from cryoet_pipeline.mra_setup import plan_from_registry  # noqa: E402
-from cryoet_pipeline.particle_tables import read_particle_table  # noqa: E402
-from cryoet_pipeline.particles import read_star_loop  # noqa: E402
-from cryoet_pipeline.picks_import import ImportRefused, import_edited_picks  # noqa: E402
-from cryoet_pipeline.picks_visualization import resolve_sphere_radius  # noqa: E402
-from cryoet_pipeline.reports.classification_reader import read_classification  # noqa: E402
-from cryoet_pipeline.rotations import relion_euler_to_matrix  # noqa: E402
+from tomobear.artifacts import ArtifactRegistry  # noqa: E402
+from tomobear.backends.dynamo_search import dynamo_to_native  # noqa: E402
+from tomobear.class_visualization import _contrast, read_chosen_classes  # noqa: E402
+from tomobear.cli import app  # noqa: E402
+from tomobear.models import Artifact, ArtifactKind, AxisOrder  # noqa: E402
+from tomobear.mra_runs import PARTICLES, node_folder, run_plan  # noqa: E402
+from tomobear.mra_setup import plan_from_registry  # noqa: E402
+from tomobear.particle_tables import read_particle_table  # noqa: E402
+from tomobear.particles import read_star_loop  # noqa: E402
+from tomobear.picks_import import ImportRefused, import_edited_picks  # noqa: E402
+from tomobear.picks_visualization import resolve_sphere_radius  # noqa: E402
+from tomobear.reports.classification_reader import read_classification  # noqa: E402
+from tomobear.rotations import relion_euler_to_matrix  # noqa: E402
 
 SETUP = {"subset": 3, "mask_radius": 3, "mask_edge": 2, "schedule": "coarse_to_fine",
          "first_lowpass": 30.0, "last_lowpass": 22.0}

@@ -7,10 +7,10 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from cryoet_pipeline.backends.dynamo_search import dynamo_angles_from_matrix, dynamo_to_native
-from cryoet_pipeline.imod_defocus import CtffindRow, write_imod_defocus_file
-from cryoet_pipeline.models import AlignmentTransform, Artifact, ArtifactKind
-from cryoet_pipeline.relion_export import (
+from tomobear.backends.dynamo_search import dynamo_angles_from_matrix, dynamo_to_native
+from tomobear.imod_defocus import CtffindRow, write_imod_defocus_file
+from tomobear.models import AlignmentTransform, Artifact, ArtifactKind
+from tomobear.relion_export import (
     ImodReconstruction,
     RelionOptics,
     RelionParticle,
@@ -528,7 +528,7 @@ def test_defocus_is_read_by_z_value_from_the_ctf_model(tmp_path) -> None:
 
 
 def test_box_start_is_where_extraction_cut_the_box() -> None:
-    from cryoet_pipeline.backends.subtomogram import _unclipped_start
+    from tomobear.backends.subtomogram import _unclipped_start
 
     rng = np.random.default_rng(5)
     picks = list(rng.uniform(0, 300, size=(200, 3))) + [np.array([10.5, 11.5, 12.5])]
@@ -653,7 +653,7 @@ def _export_manifest(path, tags, *, decoys=(), project="/fast/p/outputs/ryr1"):
 
 
 def test_origins_come_from_an_export_manifest(tmp_path) -> None:
-    from cryoet_pipeline.relion_export import origins_from_manifest
+    from tomobear.relion_export import origins_from_manifest
 
     _export_manifest(tmp_path / "export_manifest.json", [1, 7])
     project, box, pixel, origins = origins_from_manifest(tmp_path / "export_manifest.json")
@@ -668,7 +668,7 @@ def test_a_class_of_a_dynamo_project_in_an_export_is_read_through_its_manifest(t
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from test_classification_report import BOX, SECOND, TAGS, make_project, sphere
 
-    from cryoet_pipeline.relion_export import read_run_class
+    from tomobear.relion_export import read_run_class
 
     project = make_project(tmp_path)
     _export_manifest(project.parent / "export_manifest.json", TAGS, decoys=(2,))
@@ -685,7 +685,7 @@ def test_a_class_of_a_dynamo_project_in_an_export_is_read_through_its_manifest(t
 
 
 def test_a_run_nothing_traces_is_refused(tmp_path) -> None:
-    from cryoet_pipeline.relion_export import read_run_class
+    from tomobear.relion_export import read_run_class
 
     (tmp_path / "lonely").mkdir()
     with pytest.raises(ValueError, match="nothing says where"):
@@ -697,9 +697,9 @@ def test_sources_follow_the_reconstruction_not_every_ancestor(tmp_path) -> None:
     # another lane's final stack, so the tomogram has two final stacks as ancestors.
     import json
 
-    from cryoet_pipeline.artifacts import ArtifactRegistry
-    from cryoet_pipeline.models import Artifact, ArtifactKind
-    from cryoet_pipeline.relion_export import series_sources
+    from tomobear.artifacts import ArtifactRegistry
+    from tomobear.models import Artifact, ArtifactKind
+    from tomobear.relion_export import series_sources
 
     project = tmp_path / "ryr1"
     (project / "manifests").mkdir(parents=True)
@@ -827,7 +827,7 @@ def _centre_of_mass(volume: np.ndarray) -> np.ndarray:
 
 @pytest.mark.parametrize("size, box", [(52, 104), (52, 26), (48, 96), (52, 52)])
 def test_a_resampled_map_keeps_relions_centre_and_its_grey_values(size, box):
-    from cryoet_pipeline.relion_export import resample_map
+    from tomobear.relion_export import resample_map
 
     offset = np.array([5.0, -3.0, 7.0])
     volume = _blob(size, size // 2 + offset, sigma=3.0)
@@ -843,7 +843,7 @@ def test_a_resampled_map_keeps_relions_centre_and_its_grey_values(size, box):
 
 
 def test_a_map_resampled_up_and_back_is_the_map():
-    from cryoet_pipeline.relion_export import resample_map
+    from tomobear.relion_export import resample_map
 
     volume = _blob(52, (30.0, 22.0, 27.5), sigma=3.0)  # no power at Nyquist to share
     assert np.allclose(resample_map(resample_map(volume, 104), 52), volume, atol=1e-9)
@@ -853,7 +853,7 @@ def test_a_map_resampled_up_and_back_is_the_map():
 def test_a_resampled_mask_stays_soft_between_zero_and_one_where_it_was(size, box):
     """An odd box too, whose centre int(N/2) is not N/2: RELION's boxes are even, but
     the centre is RELION's either way."""
-    from cryoet_pipeline.relion_export import resample_mask
+    from tomobear.relion_export import resample_mask
 
     centre = size // 2
     z, y, x = np.mgrid[:size, :size, :size].astype(float)
@@ -876,6 +876,6 @@ def test_a_resampled_mask_stays_soft_between_zero_and_one_where_it_was(size, box
      (50, 13.44, 26.88, None)],  # 25 voxels: odd
 )
 def test_a_box_rescales_only_to_an_even_whole_number(box, from_pixel, to_pixel, expected):
-    from cryoet_pipeline.relion_export import rescaled_box
+    from tomobear.relion_export import rescaled_box
 
     assert rescaled_box(box, from_pixel, to_pixel) == expected

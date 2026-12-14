@@ -131,7 +131,7 @@ def main() -> int:
           f"edge {args.edge:g} px; {int((mask > 0.5).sum())} voxels above 0.5")
 
     if args.average is not None:
-        from cryoet_pipeline.reports.dynamo_project import read_map
+        from tomobear.reports.dynamo_project import read_map
 
         average = read_map(args.average)
         if average.shape != mask.shape:

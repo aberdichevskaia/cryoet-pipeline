@@ -43,7 +43,7 @@ FSC finer than 16 A was 0.27 masked, 0.17 corrected from a 30.9 A cutoff and
 and 0.003 and -0.003 corrected. Where the corrected curve does not move with
 the cutoff, the correction is not what decides the answer.
 
-Curves come from `cryoet_pipeline.fsc.compute_fsc_curve`, the function
+Curves come from `tomobear.fsc.compute_fsc_curve`, the function
 `compute-fsc` uses, so its shells and numbers match the reports. Crossings are
 read off the curve by interpolating in frequency, as `fsc_table.py` does. When
 the curve falls through a level more than once, the first and the last fall are
@@ -63,7 +63,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from cryoet_pipeline.fsc import compute_fsc_curve, load_mask, load_mrc_volume
+from tomobear.fsc import compute_fsc_curve, load_mask, load_mrc_volume
 
 
 def shell_radius(shape: tuple[int, ...]) -> np.ndarray:

@@ -18,7 +18,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
-from cryoet_pipeline.models import Artifact, ArtifactKind, Provenance, StorageRole
+from tomobear.models import Artifact, ArtifactKind, Provenance, StorageRole
 
 LOCK_TIMEOUT_SECONDS = 600.0
 """How long a commit waits for the registry lock before giving up.
@@ -509,7 +509,7 @@ def _acquire(descriptor: int, lock_path: Path, timeout: float) -> None:
             if time.monotonic() >= deadline:
                 raise RegistryLockError(
                     f"{lock_path} has been held by another command for over {timeout:g} s; "
-                    "a commit holds it for well under a second, so look for a hung cryoet "
+                    "a commit holds it for well under a second, so look for a hung tomobear "
                     "process. The registry was left as it was."
                 ) from None
             time.sleep(delay * random.uniform(0.5, 1.5))

@@ -16,7 +16,7 @@ python3 scripts/show_setup.py
 
 | Option | What it adds |
 |---|---|
-| `--env <name or folder>` | ask that environment instead of the one named `cryoet-pipeline` |
+| `--env <name or folder>` | ask that environment instead of the one named `tomobear` |
 | `--config <lane config>` | find the tools as that lane names them, and need what it needs (Python 3.11 or later) |
 | `--folder <path>` | show the room of another folder, such as where the data will go |
 | `--sizes` | also measure what each place holds, with `du` (up to a minute each) |
@@ -33,8 +33,8 @@ Then the problems and the notes, each with its playbook entry.
 
 | Part | What it is | Where it goes | Who installs it |
 |---|---|---|---|
-| the clone | this repository; the lanes write their outputs inside it | a folder of yours on a large filesystem (`$CRYOET_WORK` at MDC) | you, with `git clone` |
-| the `cryoet-pipeline` environment | Python and the pipeline, which brings PyTorch with its CUDA libraries and matplotlib for the reports, with the `library` extra (the reference library); `io`, `gpu` and `viz` are empty since 22 November 2026 | the environments' folder, `$MAMBA_ROOT_PREFIX/envs` with micromamba | you |
+| the clone | this repository; the lanes write their outputs inside it | a folder of yours on a large filesystem (`$TOMOBEAR_WORK` at MDC) | you, with `git clone` |
+| the `tomobear` environment | Python and the pipeline, which brings PyTorch with its CUDA libraries and matplotlib for the reports, with the `library` extra (the reference library); `io`, `gpu` and `viz` are empty since 22 November 2026 | the environments' folder, `$MAMBA_ROOT_PREFIX/envs` with micromamba | you |
 | the `pytom_tm` environment | Python 3.12, CuPy for CUDA 12 from conda-forge, and pytom-match-pick 0.14.0 | beside it | you |
 | IMOD, CTFFIND 5, MotionCor3, AreTomo2, MemBrain-seg | the programs the steps run | a shared install: at MDC the group's software folder | the site, once |
 | the reference library | the tools' manuals at the versions the site installed, and NVIDIA's, CuPy's and PyTorch's pages for its CUDA versions, as read-only snapshots of some 20 MB (19 MB on the Mac, 17 November 2026) | a folder the group can read: at MDC `/fast/AG_Kudryashev/cryoet-library` | one person of the group, once per site, and again when the tools change |
@@ -47,7 +47,7 @@ is submitted from and reads no `~/.bashrc` of its own (E-9). At MDC,
 `/fast/AG_Kudryashev/software/cryoet-tools.sh` names the group's tools: IMOD,
 MotionCor3, CTFFIND 5 and MemBrain-seg.
 
-Every `cryoet` command imports PyTorch, mrcfile, zarr and matplotlib: the CLI
+Every `tomobear` command imports PyTorch, mrcfile, zarr and matplotlib: the CLI
 imports the averaging backend, which imports PyTorch (I-1). They are the
 pipeline's own dependencies since 22 November 2026; before, they were the `io`,
 `gpu` and `viz` extras, which are now empty and kept so that the install command
@@ -75,8 +75,8 @@ has one already: the assistant runs from it. In order:
    itself (I-2). From the clone:
 
    ```bash
-   micromamba create -n cryoet-pipeline -c conda-forge python=3.13
-   micromamba activate cryoet-pipeline
+   micromamba create -n tomobear -c conda-forge python=3.13
+   micromamba activate tomobear
    python -m pip install --resume-retries 10 -e ".[io,viz,gpu,library]"
    ```
 
@@ -142,7 +142,7 @@ has one already: the assistant runs from it. In order:
 
    `--gpu-node-report` adds what `nvidia-smi` printed on a GPU node (library.md,
    "How a snapshot is built"). Each person then names the folder with
-   `export CRYOET_LIBRARY=<folder>` in `~/.bashrc` or the setup file: by itself
+   `export TOMOBEAR_LIBRARY=<folder>` in `~/.bashrc` or the setup file: by itself
    `scripts/assistant` looks only in MDC's. Build again when a tool, its version
    or the site's CUDA changes. The new snapshot becomes `current`, and each
    session reads the one that was current when it started.
@@ -205,7 +205,7 @@ python3 scripts/show_setup.py --find
   module whose name says which tool it holds);
 - in `/opt`, `/usr/local`, `~/software`, `~/apps`, `~/opt`, `~/bin`,
   `~/.local/bin`, MDC's group folder `/fast/AG_Kudryashev/software`,
-  `$CRYOET_WORK`, and every `--search` folder: five folders deep, and for at
+  `$TOMOBEAR_WORK`, and every `--search` folder: five folders deep, and for at
   most 20 seconds each.
 
 It asks each copy found for its version, ranks the ones a lane can use first
@@ -270,7 +270,7 @@ Three rules follow:
 - **`MAMBA_ROOT_PREFIX` is set after micromamba's own block in `~/.bashrc`**,
   which sets it to the home (I-4).
 
-At MDC the README's `.bashrc` block sets `CRYOET_WORK`, `MAMBA_ROOT_PREFIX`,
+At MDC the README's `.bashrc` block sets `TOMOBEAR_WORK`, `MAMBA_ROOT_PREFIX`,
 `PIP_CACHE_DIR`, `ENV_MANAGER`, the group's tools and `PYTOMO_MP_DIR`.
 
 ### How to look

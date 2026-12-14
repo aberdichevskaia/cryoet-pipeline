@@ -17,9 +17,9 @@ from matplotlib.gridspec import GridSpec, GridSpecFromSubplotSpec, SubplotSpec
 from matplotlib.patches import Circle
 from matplotlib.ticker import FuncFormatter
 
-from cryoet_pipeline.reports import style, timing
-from cryoet_pipeline.reports.collect import PickTable, SeriesReport, TomogramInfo
-from cryoet_pipeline.reports.imaging import (
+from tomobear.reports import style, timing
+from tomobear.reports.collect import PickTable, SeriesReport, TomogramInfo
+from tomobear.reports.imaging import (
     Band,
     Depth,
     block_max,
@@ -29,8 +29,8 @@ from cryoet_pipeline.reports.imaging import (
     slab_half_width_px,
     sphere_sections,
 )
-from cryoet_pipeline.reports.sections.gallery import TILES_PER_BAND
-from cryoet_pipeline.reports.sections.tomogram import (
+from tomobear.reports.sections.gallery import TILES_PER_BAND
+from tomobear.reports.sections.tomogram import (
     DEPTH_LETTERS,
     Z_NOTE,
     add_scale_bar,

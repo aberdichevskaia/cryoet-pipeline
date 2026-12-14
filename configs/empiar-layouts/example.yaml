@@ -1,4 +1,4 @@
-# Template for `cryoet download-empiar --layout <this file>`.
+# Template for `tomobear download-empiar --layout <this file>`.
 #
 # Copy this to a new, non-tracked file (e.g. 11538-untreated.yaml) and edit it
 # for your deposition. Only this example.yaml and 11830.yaml are committed;

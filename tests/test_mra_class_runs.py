@@ -17,18 +17,18 @@ pytest.importorskip("pyarrow")
 
 from test_mra_from_registry import QUIET, SERIES, _project, _short  # noqa: E402
 
-from cryoet_pipeline.mra_lane import config_sha256  # noqa: E402
-from cryoet_pipeline.mra_runs import PARTICLES, node_folder, run_plan  # noqa: E402
-from cryoet_pipeline.mra_setup import (  # noqa: E402
+from tomobear.mra_lane import config_sha256  # noqa: E402
+from tomobear.mra_runs import PARTICLES, node_folder, run_plan  # noqa: E402
+from tomobear.mra_setup import (  # noqa: E402
     class_selection,
     plan_from_classes,
     plan_from_registry,
     selected_particles,
 )
-from cryoet_pipeline.particle_sources import ANGLES, SHIFTS, registry_particles  # noqa: E402
-from cryoet_pipeline.particle_tables import read_particle_table  # noqa: E402
-from cryoet_pipeline.particles import read_particle_star, write_particle_star  # noqa: E402
-from cryoet_pipeline.runs import completed  # noqa: E402
+from tomobear.particle_sources import ANGLES, SHIFTS, registry_particles  # noqa: E402
+from tomobear.particle_tables import read_particle_table  # noqa: E402
+from tomobear.particles import read_particle_star, write_particle_star  # noqa: E402
+from tomobear.runs import completed  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 SETUP = {"subset": 3, "mask_radius": 3, "mask_edge": 2, "schedule": "coarse_to_fine",

@@ -17,8 +17,8 @@ import mrcfile
 import numpy as np
 import pytest
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.motion import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.motion import (
     PATCH_SHIFT_TOLERANCE_NM,
     MotionCor3MotionCorrectionBackend,
     MotionCor3PatchLog,
@@ -26,15 +26,15 @@ from cryoet_pipeline.backends.motion import (
     motion_qc_and_register,
     read_motioncor3_patch_log,
 )
-from cryoet_pipeline.backends.protocols import BackendContext
-from cryoet_pipeline.models import (
+from tomobear.backends.protocols import BackendContext
+from tomobear.models import (
     Artifact,
     ArtifactKind,
     MotionCorrectionQc,
     TiltImage,
     TiltSeriesManifest,
 )
-from cryoet_pipeline.runtime import DevicePreference
+from tomobear.runtime import DevicePreference
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -486,8 +486,8 @@ def test_prepare_tilt_series_prints_the_verdict_and_registers_the_report(
 ) -> None:
     from typer.testing import CliRunner
 
-    from cryoet_pipeline import cli
-    from cryoet_pipeline.models import AxisOrder
+    from tomobear import cli
+    from tomobear.models import AxisOrder
 
     tilts = [(0, -15.0, _judged(False)), (39, -75.0, _judged(True, frames=3, median=472.3))]
 

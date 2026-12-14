@@ -1,4 +1,4 @@
-"""cryoet_pipeline.reports.classification_reader: one reader for a classification in
+"""tomobear.reports.classification_reader: one reader for a classification in
 either layout, a run of the run-record layout or a Dynamo project."""
 
 from __future__ import annotations
@@ -15,15 +15,15 @@ pytest.importorskip("pyarrow")
 
 from test_mra_setup import _export, _plan  # noqa: E402
 
-from cryoet_pipeline.backends import dynamo_search as core  # noqa: E402
-from cryoet_pipeline.dynamo_mra_project import run_mra_project  # noqa: E402
-from cryoet_pipeline.mra_runs import pixel_size, run_plan  # noqa: E402
-from cryoet_pipeline.reports.classification import (  # noqa: E402
+from tomobear.backends import dynamo_search as core  # noqa: E402
+from tomobear.dynamo_mra_project import run_mra_project  # noqa: E402
+from tomobear.mra_runs import pixel_size, run_plan  # noqa: E402
+from tomobear.reports.classification import (  # noqa: E402
     ClassificationRun,
     plan_pages,
     write_classification_report,
 )
-from cryoet_pipeline.reports.classification_reader import read_classification  # noqa: E402
+from tomobear.reports.classification_reader import read_classification  # noqa: E402
 
 QUIET = {"log": lambda _: None}
 

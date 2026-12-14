@@ -7,9 +7,9 @@ import mrcfile
 import numpy as np
 import pytest
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.external_stack import import_external_tilt_stack
-from cryoet_pipeline.models import ArtifactKind, AxisOrder
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.external_stack import import_external_tilt_stack
+from tomobear.models import ArtifactKind, AxisOrder
 
 
 def _mdoc_text(tilt_count: int) -> str:

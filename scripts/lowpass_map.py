@@ -38,7 +38,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from cryoet_pipeline.filters import low_pass_filter_volume
+from tomobear.filters import low_pass_filter_volume
 
 
 def main() -> int:

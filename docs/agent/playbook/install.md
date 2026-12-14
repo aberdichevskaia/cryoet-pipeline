@@ -16,7 +16,7 @@ rules are in [setup.md](../setup.md). Three entries about the environment are
 in [cluster.md](cluster.md): a full temporary folder (E-1), a program not found
 (E-9), and another person's environment that cannot be read (E-10).
 
-- **What is installed.** The clone, two environments (`cryoet-pipeline` and
+- **What is installed.** The clone, two environments (`tomobear` and
   `pytom_tm`), the tools' variables, and the assistant's client. The tools
   themselves are shared installs.
 - **Who installs.** The person, in their own shell. The assistant checks and
@@ -54,13 +54,13 @@ in [cluster.md](cluster.md): a full temporary folder (E-1), a program not found
 
 ## Problems
 
-### I-1. Every `cryoet` command stops: no module named 'torch'
+### I-1. Every `tomobear` command stops: no module named 'torch'
 
 **Kind:** crash · **Evidence:** measured
 
 **Error text:** `ModuleNotFoundError: No module named 'torch'`
 
-**Where it shows:** every `cryoet` command, `cryoet init` included, in the
+**Where it shows:** every `tomobear` command, `tomobear init` included, in the
 terminal and in every step of a job.
 
 **How to confirm:** `python3 scripts/show_setup.py` lists torch among the
@@ -85,7 +85,7 @@ the GPU (I-6).
 **Applies to:** since the averaging backend became part of the CLI; checked in
 the code on 16 November 2026.
 
-**Source:** MDC, 13 October 2026: with PyTorch blocked, no `cryoet` command
+**Source:** MDC, 13 October 2026: with PyTorch blocked, no `tomobear` command
 started. In the code, `cli.py` imports `backends/dynamo_search.py`, which
 imports PyTorch.
 
@@ -282,7 +282,7 @@ the environment was installed from.
 
 **How to confirm:** `python3 scripts/show_setup.py`: its "pipeline" line says
 "NOT this clone". Or
-`python -c "import cryoet_pipeline; print(cryoet_pipeline.__file__)"`.
+`python -c "import tomobear; print(tomobear.__file__)"`.
 
 **Causes, common to rare:**
 1. `pip install -e` from another clone, or a worktree, into the same

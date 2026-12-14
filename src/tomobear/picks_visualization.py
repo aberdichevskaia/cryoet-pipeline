@@ -53,16 +53,16 @@ import mrcfile  # type: ignore[import-untyped]
 import numpy as np
 import zarr
 
-from cryoet_pipeline.backends.alignment import (
+from tomobear.backends.alignment import (
     CommandRunner,
     imod_environment,
     resolve_imod_executable,
     run_command,
 )
-from cryoet_pipeline.backends.command_log import write_command_log
-from cryoet_pipeline.backends.protocols import BackendContext
-from cryoet_pipeline.models import Artifact, ArtifactKind
-from cryoet_pipeline.particles import read_star_loop
+from tomobear.backends.command_log import write_command_log
+from tomobear.backends.protocols import BackendContext
+from tomobear.models import Artifact, ArtifactKind
+from tomobear.particles import read_star_loop
 
 CHIMERAX_STAR_FORMAT = "star"
 """The nickname ChimeraX gives to ArtiaX's RELION 3.1 star reader (module docstring)."""

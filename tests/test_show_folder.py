@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 import tifffile
 
-from cryoet_pipeline.movies import inspect_movie
+from tomobear.movies import inspect_movie
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))

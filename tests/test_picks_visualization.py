@@ -9,13 +9,13 @@ import numpy as np
 import pytest
 import zarr
 
-from cryoet_pipeline.backends.protocols import BackendContext
-from cryoet_pipeline.models import Artifact, ArtifactKind, AxisOrder
-from cryoet_pipeline.picks_visualization import (
+from tomobear.backends.protocols import BackendContext
+from tomobear.models import Artifact, ArtifactKind, AxisOrder
+from tomobear.picks_visualization import (
     resolve_sphere_radius,
     write_picks_visualization,
 )
-from cryoet_pipeline.runtime import DevicePreference
+from tomobear.runtime import DevicePreference
 
 _VOXEL_SIZE = 9.504
 _RADIUS = 7

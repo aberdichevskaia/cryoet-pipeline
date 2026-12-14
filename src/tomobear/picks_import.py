@@ -53,28 +53,28 @@ from typing import Any, Literal, cast
 import numpy as np
 import zarr
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.alignment import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.alignment import (
     imod_environment,
     resolve_imod_executable,
     run_command,
 )
-from cryoet_pipeline.backends.dynamo_search import dynamo_to_native
-from cryoet_pipeline.backends.protocols import _VARIANT_PATTERN, BackendContext
-from cryoet_pipeline.backends.subtomogram import pick_centre_offset
-from cryoet_pipeline.models import (
+from tomobear.backends.dynamo_search import dynamo_to_native
+from tomobear.backends.protocols import _VARIANT_PATTERN, BackendContext
+from tomobear.backends.subtomogram import pick_centre_offset
+from tomobear.models import (
     Artifact,
     ArtifactKind,
     Provenance,
     RetentionPolicy,
     StorageRole,
 )
-from cryoet_pipeline.particles import pick_center_offset_px, read_star_blocks
-from cryoet_pipeline.picks_check import PicksCheck, check_picks
-from cryoet_pipeline.picks_visualization import CLASSES_RECORD, EXPORT_RECORD
-from cryoet_pipeline.rotations import matrix_to_relion_euler, relion_euler_to_matrix
-from cryoet_pipeline.run_lock import run_lock
-from cryoet_pipeline.runs import (
+from tomobear.particles import pick_center_offset_px, read_star_blocks
+from tomobear.picks_check import PicksCheck, check_picks
+from tomobear.picks_visualization import CLASSES_RECORD, EXPORT_RECORD
+from tomobear.rotations import matrix_to_relion_euler, relion_euler_to_matrix
+from tomobear.run_lock import run_lock
+from tomobear.runs import (
     RunInput,
     bytes_fingerprint,
     clear_abandoned,
@@ -82,8 +82,8 @@ from cryoet_pipeline.runs import (
     fingerprint,
     writing,
 )
-from cryoet_pipeline.runtime import DevicePreference
-from cryoet_pipeline.tomogram_import import ImportRefused, Transform, orientation
+from tomobear.runtime import DevicePreference
+from tomobear.tomogram_import import ImportRefused, Transform, orientation
 
 STEP = "import-picks"
 STEP_VERSION = 1

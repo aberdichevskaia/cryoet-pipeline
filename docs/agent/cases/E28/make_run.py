@@ -22,12 +22,12 @@ from pathlib import Path
 import numpy as np
 import zarr
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.models import Artifact, ArtifactKind, AxisOrder
-from cryoet_pipeline.mra_runs import PARTICLES, node_folder, run_plan
-from cryoet_pipeline.mra_setup import plan_from_registry
-from cryoet_pipeline.particle_tables import read_particle_table
-from cryoet_pipeline.particles import ParticleRecord, write_particle_star
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.models import Artifact, ArtifactKind, AxisOrder
+from tomobear.mra_runs import PARTICLES, node_folder, run_plan
+from tomobear.mra_setup import plan_from_registry
+from tomobear.particle_tables import read_particle_table
+from tomobear.particles import ParticleRecord, write_particle_star
 
 PIXEL = 13.44  # bin8 of 1.68 A, as the RyR1 lanes
 BOX = 12

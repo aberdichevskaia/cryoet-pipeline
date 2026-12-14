@@ -11,8 +11,8 @@ import pytest
 import zarr
 from pydantic import ValidationError
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.fiducials import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.fiducials import (
     ImodAutofidseedBackend,
     ImodBeadtrackBackend,
     ImodPatchSeedBackend,
@@ -23,8 +23,8 @@ from cryoet_pipeline.backends.fiducials import (
     parse_imod_model_ascii,
     track_fiducials_and_register,
 )
-from cryoet_pipeline.backends.protocols import BackendContext
-from cryoet_pipeline.models import (
+from tomobear.backends.protocols import BackendContext
+from tomobear.models import (
     AlignmentTransform,
     Artifact,
     ArtifactKind,
@@ -36,7 +36,7 @@ from cryoet_pipeline.models import (
     TiltImage,
     TiltSeriesManifest,
 )
-from cryoet_pipeline.runtime import DevicePreference
+from tomobear.runtime import DevicePreference
 
 
 def test_imod_fiducial_backends_generate_and_track_models(tmp_path: Path) -> None:
@@ -967,7 +967,7 @@ def _context(
 def test_the_raw_pixel_is_the_stacks_when_motion_correction_binned_it(
     tmp_path: Path,
 ) -> None:
-    from cryoet_pipeline.backends.fiducials import _raw_pixel_spacing
+    from tomobear.backends.fiducials import _raw_pixel_spacing
 
     context = BackendContext(output_dir=tmp_path, device=DevicePreference.CPU)
     stack = _stack_artifact(tmp_path, np.zeros((4, 8, 8), dtype=np.float32))

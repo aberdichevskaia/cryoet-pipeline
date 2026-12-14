@@ -5,9 +5,9 @@ from pathlib import Path
 import pytest
 import typer
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.protocols import BackendContext, variant_label, variant_suffix
-from cryoet_pipeline.cli import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.protocols import BackendContext, variant_label, variant_suffix
+from tomobear.cli import (
     _ctf_model_artifact,
     _ctf_weighting_for_tomogram,
     _derived_low_pass_angstrom,
@@ -21,8 +21,8 @@ from cryoet_pipeline.cli import (
     _tilt_angles_for_tomogram,
     _tomogram_artifact,
 )
-from cryoet_pipeline.models import Artifact, ArtifactKind, TiltImage, TiltSeriesManifest
-from cryoet_pipeline.runtime import DevicePreference
+from tomobear.models import Artifact, ArtifactKind, TiltImage, TiltSeriesManifest
+from tomobear.runtime import DevicePreference
 
 
 def _context(**parameters: object) -> BackendContext:

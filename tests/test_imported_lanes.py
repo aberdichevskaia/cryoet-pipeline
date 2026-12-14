@@ -36,12 +36,12 @@ from test_picks_import import (  # noqa: F401  (scene is a fixture)
 )
 from test_run_series_lanes import _assert_valid_commands
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.dynamo_search import dynamo_ytilt
-from cryoet_pipeline.models import ArtifactKind
-from cryoet_pipeline.particle_sources import registry_particles
-from cryoet_pipeline.particles_import import import_particles
-from cryoet_pipeline.tomogram_import import ImportRefused
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.dynamo_search import dynamo_ytilt
+from tomobear.models import ArtifactKind
+from tomobear.particle_sources import registry_particles
+from tomobear.particles_import import import_particles
+from tomobear.tomogram_import import ImportRefused
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -166,7 +166,7 @@ box_size_px = 48
         [sys.executable, str(ROOT / "scripts" / "run_series.py"), "--project", "p", "--config",
          str(config), "--series", "TS_01", "--overwrite"],
         capture_output=True, text=True, check=True).stdout
-    commands = [line for line in shown.splitlines() if line.startswith("cryoet ")]
+    commands = [line for line in shown.splitlines() if line.startswith("tomobear ")]
     assert [line.split()[1] for line in commands] == [
         "import-tomogram", "import-picks", "visualize-picks", "extract-particles"]
     assert [line.endswith(" --overwrite") for line in commands] == [False, False, True, True]
@@ -380,7 +380,7 @@ def test_the_dry_run_holds_the_table_to_the_particles_series(tmp_path, particles
 
 
 def _execute(config: Path, project: Path, *series: str) -> subprocess.CompletedProcess[str]:
-    # The steps run `cryoet` from PATH, as the jobs do.
+    # The steps run `tomobear` from PATH, as the jobs do.
     path = os.pathsep.join([str(Path(sys.executable).parent), os.environ.get("PATH", "")])
     return subprocess.run(
         [sys.executable, str(ROOT / "scripts" / "run_series.py"), "--project", str(project),

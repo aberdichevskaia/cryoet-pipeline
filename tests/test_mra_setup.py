@@ -13,10 +13,10 @@ import numpy as np
 import pytest
 from test_dynamo_mra_project import BOX, _project
 
-from cryoet_pipeline.backends.dynamo_search import SearchSettings, average_class
-from cryoet_pipeline.dynamo_mra_project import _particle, run_mra_project
-from cryoet_pipeline.mra_setup import plan_from_export, search_rounds, seed_draws, soft_sphere
-from cryoet_pipeline.reports.dynamo_project import read_dynamo_classification, read_table
+from tomobear.backends.dynamo_search import SearchSettings, average_class
+from tomobear.dynamo_mra_project import _particle, run_mra_project
+from tomobear.mra_setup import plan_from_export, search_rounds, seed_draws, soft_sphere
+from tomobear.reports.dynamo_project import read_dynamo_classification, read_table
 
 PIXEL = 10.0
 

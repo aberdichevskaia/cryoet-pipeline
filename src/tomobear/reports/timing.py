@@ -26,7 +26,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from cryoet_pipeline.models import Artifact, ArtifactKind
+from tomobear.models import Artifact, ArtifactKind
 
 TIMINGS_FILE = "step_timings.jsonl"
 """Where scripts/run_series.py writes its timings, in the project directory."""

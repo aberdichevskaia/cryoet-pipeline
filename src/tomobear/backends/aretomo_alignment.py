@@ -80,20 +80,20 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.alignment import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.alignment import (
     CommandRunner,
     run_command,
     write_binned_mrc_stack,
     write_tilt_angles_file,
 )
-from cryoet_pipeline.backends.command_log import write_command_log
-from cryoet_pipeline.backends.protocols import (
+from tomobear.backends.command_log import write_command_log
+from tomobear.backends.protocols import (
     BackendContext,
     variant_label,
     variant_suffix,
 )
-from cryoet_pipeline.models import (
+from tomobear.models import (
     AlignmentTransform,
     AretomoAlignmentQc,
     Artifact,
@@ -104,7 +104,7 @@ from cryoet_pipeline.models import (
     TiltAlignment,
     TiltSeriesManifest,
 )
-from cryoet_pipeline.tool_versions import EXTERNAL, aretomo_version_of
+from tomobear.tool_versions import EXTERNAL, aretomo_version_of
 
 # AreTomo2's own default (CInput.cpp, m_iAlignZ), in pixels of the stack it reads.
 ARETOMO_DEFAULT_ALIGN_Z_PX = 600

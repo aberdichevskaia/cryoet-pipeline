@@ -288,7 +288,7 @@ def host(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", f"{bin_}:{pytom}:{imod / 'bin'}:/usr/bin:/bin")
     monkeypatch.setenv("PYTOMO_MP_DIR", str(pytom))
     for variable in ("IMOD_DIR", "CTFFIND5", "MOTIONCOR3", "ARETOMO", "MEMBRAIN_EXE",
-                     "CRYOET_LIBRARY", "CONDA_EXE", "MAMBA_EXE"):
+                     "TOMOBEAR_LIBRARY", "CONDA_EXE", "MAMBA_EXE"):
         monkeypatch.delenv(variable, raising=False)
     monkeypatch.setattr(bl, "SRC", src)
     monkeypatch.setattr(bl, "today", lambda: DAY)

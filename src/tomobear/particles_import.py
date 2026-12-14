@@ -40,10 +40,10 @@ import mrcfile  # type: ignore[import-untyped]
 import numpy as np
 import zarr
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.dynamo_search import dynamo_to_native
-from cryoet_pipeline.backends.protocols import _VARIANT_PATTERN
-from cryoet_pipeline.models import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.dynamo_search import dynamo_to_native
+from tomobear.backends.protocols import _VARIANT_PATTERN
+from tomobear.models import (
     Artifact,
     ArtifactKind,
     AxisOrder,
@@ -53,12 +53,12 @@ from cryoet_pipeline.models import (
     StorageRole,
     TiltSeriesManifest,
 )
-from cryoet_pipeline.particles import CROP_POSE_CONVENTION, ParticleRecord, write_particle_star
-from cryoet_pipeline.picks_import import _dynamo_number
-from cryoet_pipeline.reports.dynamo_project import read_em
-from cryoet_pipeline.rotations import matrix_to_relion_euler
-from cryoet_pipeline.run_lock import run_lock
-from cryoet_pipeline.runs import (
+from tomobear.particles import CROP_POSE_CONVENTION, ParticleRecord, write_particle_star
+from tomobear.picks_import import _dynamo_number
+from tomobear.reports.dynamo_project import read_em
+from tomobear.rotations import matrix_to_relion_euler
+from tomobear.run_lock import run_lock
+from tomobear.runs import (
     RunInput,
     bytes_fingerprint,
     clear_abandoned,
@@ -67,8 +67,8 @@ from cryoet_pipeline.runs import (
     fingerprint,
     writing,
 )
-from cryoet_pipeline.tomogram_import import ImportRefused
-from cryoet_pipeline.wedge_check import WedgeMeasurement, measure_particles_wedge
+from tomobear.tomogram_import import ImportRefused
+from tomobear.wedge_check import WedgeMeasurement, measure_particles_wedge
 
 STEP = "import-particles"
 STEP_VERSION = 1

@@ -12,7 +12,7 @@ It answers the questions of docs/entry_and_exit.md ("Same questions, listed
 answers") from the files, as show_folder.py does for frames. For each question it
 gives the answer the files give and where that comes from, or leaves the question
 for the person with the answers on the list. The lists, the readers and the
-measurements are the imports' own (cryoet_pipeline.tomogram_import, picks_import,
+measurements are the imports' own (tomobear.tomogram_import, picks_import,
 particles_import, wedge_check), so what this script cannot read is what an import
 would refuse to guess. It ends with the [lane] input and the [data] lines of a lane
 config (scripts/run_series.py), each question left as a commented line to answer.
@@ -59,8 +59,8 @@ from typing import Any
 import mrcfile
 import numpy as np
 
-from cryoet_pipeline.particles import pytom_template_shape, read_star_blocks
-from cryoet_pipeline.particles_import import (
+from tomobear.particles import pytom_template_shape, read_star_blocks
+from tomobear.particles_import import (
     APIX,
     FTYPE,
     TAG,
@@ -72,7 +72,7 @@ from cryoet_pipeline.particles_import import (
     _read_particle,
     _table,
 )
-from cryoet_pipeline.picks_import import (
+from tomobear.picks_import import (
     CSV_NAMES,
     FORMATS,
     UNMEASURED_FORMATS,
@@ -81,7 +81,7 @@ from cryoet_pipeline.picks_import import (
     read_imod_model,
     read_pytom_star,
 )
-from cryoet_pipeline.tomogram_import import (
+from tomobear.tomogram_import import (
     ORIENTATIONS,
     PROCESSING_STEPS,
     ImportRefused,
@@ -90,7 +90,7 @@ from cryoet_pipeline.tomogram_import import (
     read_tilt_angles,
     wedge_in_volume,
 )
-from cryoet_pipeline.wedge_check import measure_particles_wedge
+from tomobear.wedge_check import measure_particles_wedge
 
 ROOT = Path(__file__).resolve().parents[1]
 VOLUME_SUFFIXES = (".mrc", ".rec")

@@ -9,7 +9,7 @@
 For a site without 3dmod, before a lane exists: it answers lane_questions'
 question 3 (beads or patches, and the bead size) and question 7 (`[align]
 tilt_axis_angle`) from the tilts themselves. It reads the folder the way
-`cryoet init` does (find_tilt_series, load_tilt_series_manifest,
+`tomobear init` does (find_tilt_series, load_tilt_series_manifest,
 validate_tilt_series_manifest), or a stack the way import-tilt-stack does
 (check_external_tilt_stack), so the arguments are the ones show_folder.py's
 fragment holds.
@@ -17,8 +17,8 @@ fragment holds.
 Per series it reads at most nine tilts: the one nearest 0°, the lowest, the
 highest, and the four highest on each side of 0°, which give the axis. Frames
 are added up without gain or motion correction. What it measures and how is
-cryoet_pipeline.tilt_preview's docstring; the pages are
-cryoet_pipeline.reports.tilts.
+tomobear.tilt_preview's docstring; the pages are
+tomobear.reports.tilts.
 
 Without --series or --all, only the first series is read: on K3 TIFF movies a
 series is about nine gigabytes to read.
@@ -42,20 +42,20 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from cryoet_pipeline.external_stack import check_external_tilt_stack
-from cryoet_pipeline.models import ProjectConfig
-from cryoet_pipeline.project import (
+from tomobear.external_stack import check_external_tilt_stack
+from tomobear.models import ProjectConfig
+from tomobear.project import (
     find_tilt_series,
     load_tilt_series_manifest,
     validate_tilt_series_manifest,
 )
-from cryoet_pipeline.reports.tilts import (
+from tomobear.reports.tilts import (
     beads_line,
     measured_axis_line,
     recorded_axis_line,
     write_tilt_preview,
 )
-from cryoet_pipeline.tilt_preview import SeriesPreview, preview_series
+from tomobear.tilt_preview import SeriesPreview, preview_series
 
 ROOT = Path(__file__).resolve().parents[1]
 # init never writes here; ProjectConfig only needs a path.
@@ -105,9 +105,9 @@ def _print(line: str) -> None:
 
 def _software() -> str:
     try:
-        description = f"cryoet-pipeline {package_version('cryoet-pipeline')}"
+        description = f"tomobear {package_version('tomobear')}"
     except PackageNotFoundError:
-        description = "cryoet-pipeline"
+        description = "tomobear"
     try:
         commit = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"],
                                 capture_output=True, text=True, timeout=10, check=False)

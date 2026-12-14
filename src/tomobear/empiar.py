@@ -15,7 +15,7 @@ from urllib.request import Request, urlopen
 
 import yaml
 
-from cryoet_pipeline.mrc_validation import IncompleteMrcError, validate_complete_mrc
+from tomobear.mrc_validation import IncompleteMrcError, validate_complete_mrc
 
 EMPIAR_BASE_URL_TEMPLATE = "https://ftp.ebi.ac.uk/empiar/world_availability/{empiar_id}/data/"
 DEFAULT_EMPIAR_ID = "10164"

@@ -25,7 +25,7 @@ import argparse
 import math
 from pathlib import Path
 
-from cryoet_pipeline.imod_defocus import parse_ctffind_summary, read_imod_defocus_file
+from tomobear.imod_defocus import parse_ctffind_summary, read_imod_defocus_file
 
 
 def _tilt_columns(summary: Path) -> list[tuple[float, float] | None]:

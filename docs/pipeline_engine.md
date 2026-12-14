@@ -60,7 +60,7 @@ execution layer trivial: there are no Python closures to serialize and ship to a
 worker. A cluster job is one line.
 
 ```bash
-cryoet execute-run --run-id 7f3a2c
+tomobear execute-run --run-id 7f3a2c
 ```
 
 The job reads its own parameters, does the work, writes its artifacts, and
@@ -257,7 +257,7 @@ login node, since many sites kill long-running login-node processes — see
   cross-correlation-by-iteration plots possible for troubleshooting.
 - The controller emits a progress summary per loop: counts by state, per step and
   per selection.
-- `cryoet status` reports the same view from the database, so progress is
+- `tomobear status` reports the same view from the database, so progress is
   inspectable without attaching to the controller.
 
 ## What we deliberately do not build
@@ -297,16 +297,16 @@ rather than an event system.
 
 ## Consequences for the current code
 
-- **`cryoet run` stops being a stub** and becomes plan-and-control: resolve the
+- **`tomobear run` stops being a stub** and becomes plan-and-control: resolve the
   plan for a project and selection, then run the controller loop.
-- **`cryoet execute-run` is new** and is the only thing a cluster job invokes.
+- **`tomobear execute-run` is new** and is the only thing a cluster job invokes.
 - **Every existing per-step command keeps working unchanged** as the manual
   interface. Both routes call the same step function through the step registry.
 - **Steps must become idempotent where they are not**, and every step must write
   through a temporary directory plus atomic rename.
 - **Steps must declare resource hints** alongside their existing parameter
   schemas.
-- **`cryoet qc` and `cryoet export`**, also stubs today, become the roll-up and
+- **`tomobear qc` and `tomobear export`**, also stubs today, become the roll-up and
   conversion surfaces the controller and UI read from.
 
 Order of work, after the data-model steps listed in

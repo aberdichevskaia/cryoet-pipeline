@@ -101,7 +101,7 @@ def _rebased_job(job: Path, work: Path, args) -> dict:
                 f"match's temporary directory and is gone:\n  {recorded_tomogram}\n"
                 "Pass --tomogram with the canonical Zarr and it will be rebuilt here."
             )
-        from cryoet_pipeline.backends.picking import _write_zarr_to_mrc
+        from tomobear.backends.picking import _write_zarr_to_mrc
 
         rebuilt = work / Path(recorded_tomogram).name
         print(f"  rebuilding {rebuilt.name} from {args.tomogram} ...", flush=True)

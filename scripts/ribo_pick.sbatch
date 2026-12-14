@@ -22,7 +22,7 @@
 
 set -euo pipefail
 
-REPO=/lustre/groups/shared/users/peng_marr/a.berdichevskaia/cryoet-pipeline
+REPO=/lustre/groups/shared/users/peng_marr/a.berdichevskaia/tomobear
 PROJECT=outputs/ribo
 CONFIG=configs/lanes/ribo-bin8.toml
 SERIES=(TS_0005)

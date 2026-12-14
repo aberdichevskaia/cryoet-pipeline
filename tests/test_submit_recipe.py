@@ -264,7 +264,7 @@ def test_what_would_stop_the_job_at_once_is_refused_in_its_dry_run(
 def test_the_assistant_submits_the_recipe_dry_run_it_showed_and_only_once(
     lane, capsys, monkeypatch
 ):
-    monkeypatch.setenv("CRYOET_ASSISTANT", "test-client 1.0")
+    monkeypatch.setenv("TOMOBEAR_ASSISTANT", "test-client 1.0")
     with pytest.raises(SystemExit, match="needs --reason"):
         submit_recipe.main(["ctf-window", str(lane), "--series", "TS_A"])
     code, _, err = _run(capsys, lane, *CTF_A, *REASON)
@@ -289,14 +289,14 @@ def test_the_assistant_submits_the_recipe_dry_run_it_showed_and_only_once(
 def test_a_recipe_submission_that_differs_from_its_dry_run_is_refused(
     lane, capsys, monkeypatch, change, words
 ):
-    monkeypatch.setenv("CRYOET_ASSISTANT", "test-client 1.0")
+    monkeypatch.setenv("TOMOBEAR_ASSISTANT", "test-client 1.0")
     assert _run(capsys, lane, *CTF_A, "--dry-run")[0] == 0
     code, _, err = _run(capsys, lane, *CTF_A, *change, *REASON)
     assert code == 1 and words in err and not _calls(lane)
 
 
 def test_a_changed_script_or_input_file_is_not_what_was_shown(lane, capsys, monkeypatch, tmp_path):
-    monkeypatch.setenv("CRYOET_ASSISTANT", "test-client 1.0")
+    monkeypatch.setenv("TOMOBEAR_ASSISTANT", "test-client 1.0")
     thresholds = tmp_path / "thresholds.json"
     thresholds.write_text(json.dumps({"TS_A": 0.2, "TS_B": 0.3}))
     average = ["average", "--set", f"THRESHOLDS={thresholds}", "--set", "MASK=380"]
@@ -321,7 +321,7 @@ def test_a_changed_script_or_input_file_is_not_what_was_shown(lane, capsys, monk
 def test_a_dry_run_counts_for_its_lane_or_its_recipe_on_its_series(lane, capsys, monkeypatch):
     # Dry runs of a lane and of recipes on one config interleave; each submission
     # finds its own.
-    monkeypatch.setenv("CRYOET_ASSISTANT", "test-client 1.0")
+    monkeypatch.setenv("TOMOBEAR_ASSISTANT", "test-client 1.0")
     ctf_b = ["ctf-window", "--series", "TS_B"]
     assert _run(capsys, lane, *CTF_A, "--dry-run")[0] == 0
     assert submit_lanes.main([str(lane), "--dry-run"]) == 0
@@ -409,19 +409,19 @@ RUN_SERIES = """import sys
 step = sys.argv[sys.argv.index("--from") + 1]
 print("# " + step)
 print({
-    "build-ctf-stack": "cryoet build-ctf-stack --series TS_A",
-    "estimate-ctf": "cryoet estimate-ctf --series TS_A"
+    "build-ctf-stack": "tomobear build-ctf-stack --series TS_A",
+    "estimate-ctf": "tomobear estimate-ctf --series TS_A"
                     " --ctffind-defocus-search-window-angstrom 1000",
-    "prepare-template": "cryoet prepare-template --series TS_A --template-box-size-px 60"
+    "prepare-template": "tomobear prepare-template --series TS_A --template-box-size-px 60"
                         " --template-mask-sigma-px 1 --template-mask-radius-px 18",
-    "pick-particles": "cryoet pick-particles --series TS_A --pytom-random-phase-correction"
+    "pick-particles": "tomobear pick-particles --series TS_A --pytom-random-phase-correction"
                       " --pytom-low-pass 35 --pytom-cut-off 0",
 }[step])
 """
 
 
 def _run_script(tmp_path: Path, script: str, env: dict[str, str]) -> list[str]:
-    """Run a recipe's batch script in a stand-in repo, where `cryoet` notes its
+    """Run a recipe's batch script in a stand-in repo, where `tomobear` notes its
     arguments and does nothing; return what it was asked to run."""
     repo = tmp_path / "repo"
     (repo / "scripts").mkdir(parents=True, exist_ok=True)
@@ -435,16 +435,16 @@ def _run_script(tmp_path: Path, script: str, env: dict[str, str]) -> list[str]:
     (imod / "IMOD-linux.sh").write_text("")
     tools = tmp_path / "tools"
     tools.mkdir(exist_ok=True)
-    (tools / "cryoet").write_text('#!/bin/bash\necho "$*" >> "$CRYOET_CALLS"\n')
-    (tools / "cryoet").chmod(0o755)
-    calls = tmp_path / "cryoet_calls"
+    (tools / "tomobear").write_text('#!/bin/bash\necho "$*" >> "$TOMOBEAR_CALLS"\n')
+    (tools / "tomobear").chmod(0o755)
+    calls = tmp_path / "tomobear_calls"
     calls.unlink(missing_ok=True)
     result = subprocess.run(
         ["bash", str(repo / "scripts" / script)], cwd=repo, capture_output=True, text=True,
         env={
             "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}", "HOME": str(tmp_path),
             "SLURM_SUBMIT_DIR": str(repo), "SLURM_JOB_NAME": "test", "SLURM_JOB_ID": "1",
-            "IMOD_DIR": str(imod), "CRYOET_CALLS": str(calls), "SERIES": "TS_A", **env,
+            "IMOD_DIR": str(imod), "TOMOBEAR_CALLS": str(calls), "SERIES": "TS_A", **env,
         },
     )
     assert result.returncode == 0, result.stderr

@@ -34,13 +34,13 @@ def library(tmp_path, monkeypatch):
     (snapshot / "text" / "slurm" / "sbatch.md").write_text(page(
         "slurm", "26.05.4", "", "# sbatch\n\n--gres=gpu:a40:1\n"))
     (tmp_path / "library" / "current").symlink_to("site-2026-11-05")
-    for name in ("CRYOET_LIBRARY", "CRYOET_LIBRARY_SNAPSHOT"):
+    for name in ("TOMOBEAR_LIBRARY", "TOMOBEAR_LIBRARY_SNAPSHOT"):
         monkeypatch.delenv(name, raising=False)
     return snapshot
 
 
 def test_pages_with_more_matches_come_first_with_their_source(library, monkeypatch, capsys):
-    monkeypatch.setenv("CRYOET_LIBRARY_SNAPSHOT", str(library))
+    monkeypatch.setenv("TOMOBEAR_LIBRARY_SNAPSHOT", str(library))
     assert sl.main(["-e", "-bin"]) == 0
     printed = capsys.readouterr().out
     assert printed == "\n".join([
@@ -63,7 +63,7 @@ def test_a_plain_pattern_is_taken_as_written(library, capsys):
 
 
 def test_the_header_is_not_searched_and_case_is_ignored(library, monkeypatch, capsys):
-    monkeypatch.setenv("CRYOET_LIBRARY", str(library.parent))
+    monkeypatch.setenv("TOMOBEAR_LIBRARY", str(library.parent))
     assert sl.main(["IMOD", "--tool", "imod"]) == 0
     assert "0 of 2 pages match" in capsys.readouterr().out
     assert sl.main(["localfile"]) == 0

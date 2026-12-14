@@ -15,11 +15,11 @@ import pytest
 import torch
 from test_classification_report import write_em
 
-from cryoet_pipeline.dynamo_mra_project import run_mra_project
-from cryoet_pipeline.filters import low_pass_filter_volume
-from cryoet_pipeline.mra_runs import run_plan
-from cryoet_pipeline.mra_setup import plan_from_export
-from cryoet_pipeline.reports.dynamo_project import read_dynamo_classification, read_em
+from tomobear.dynamo_mra_project import run_mra_project
+from tomobear.filters import low_pass_filter_volume
+from tomobear.mra_runs import run_plan
+from tomobear.mra_setup import plan_from_export
+from tomobear.reports.dynamo_project import read_dynamo_classification, read_em
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "consensus_halves.py"

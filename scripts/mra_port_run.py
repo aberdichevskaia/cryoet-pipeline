@@ -85,15 +85,15 @@ from typing import Any
 
 import numpy as np
 
-from cryoet_pipeline.backends.dynamo_search import euler_matrix, search_particles
-from cryoet_pipeline.dynamo_mra_project import (
+from tomobear.backends.dynamo_search import euler_matrix, search_particles
+from tomobear.dynamo_mra_project import (
     MraPlan,
     plan_from_dynamo,
     run_mra_project,
     torch_search,
 )
-from cryoet_pipeline.mra_runs import Refused, run_plan
-from cryoet_pipeline.mra_setup import (
+from tomobear.mra_runs import Refused, run_plan
+from tomobear.mra_setup import (
     SHIFT_LIMIT,
     class_selection,
     plan_from_classes,
@@ -102,10 +102,10 @@ from cryoet_pipeline.mra_setup import (
     plan_from_split,
     selected_particles,
 )
-from cryoet_pipeline.mra_stop import EARLY_STOP, EarlyStop
-from cryoet_pipeline.reports.classification import ClassificationRun, PoseTable
-from cryoet_pipeline.reports.classification_reader import read_classification
-from cryoet_pipeline.symmetry_expansion import SymmetryExpansion
+from tomobear.mra_stop import EARLY_STOP, EarlyStop
+from tomobear.reports.classification import ClassificationRun, PoseTable
+from tomobear.reports.classification_reader import read_classification
+from tomobear.symmetry_expansion import SymmetryExpansion
 
 
 def _angle(first: np.ndarray, second: np.ndarray) -> float:
@@ -176,7 +176,7 @@ def _kernel(args: argparse.Namespace) -> tuple[Any, str, dict[str, Any]]:
     layout, and the execution parameters a run record keeps."""
 
     if args.device == "numpy":
-        return (search_particles, f"cryoet-pipeline numpy, {args.workers} workers",
+        return (search_particles, f"tomobear numpy, {args.workers} workers",
                 {"kernel": "numpy", "workers": args.workers})
     devices = max(1, args.gpus)
     if args.device == "cuda" and args.gpus == 0:
@@ -185,7 +185,7 @@ def _kernel(args: argparse.Namespace) -> tuple[Any, str, dict[str, Any]]:
         devices = max(1, torch.cuda.device_count())
     search = torch_search(args.device, args.dtype, args.chunk, devices=devices,
                           per_device=args.per_gpu)
-    destination = f"cryoet-pipeline torch {args.device} {args.dtype} x{devices}"
+    destination = f"tomobear torch {args.device} {args.dtype} x{devices}"
     if args.per_gpu > 1:
         destination += f", {args.per_gpu} processes each"
     return search, destination, {"kernel": "torch", "device": args.device, "dtype": args.dtype,
@@ -267,8 +267,8 @@ def lane_plan(args: argparse.Namespace) -> tuple[MraPlan, Path, EarlyStop | None
 
     import tomllib
 
-    from cryoet_pipeline.mra_lane import LaneMraError, config_sha256, lane_mra
-    from cryoet_pipeline.particle_sources import registry_particles
+    from tomobear.mra_lane import LaneMraError, config_sha256, lane_mra
+    from tomobear.particle_sources import registry_particles
 
     text = args.config.read_text()
     digest = config_sha256(text)
@@ -485,7 +485,7 @@ def main() -> int:
     setup.add_argument("--early-stop", default=None, choices=EARLY_STOP,
                        help="fsc: end a round once no class's even/odd FSC at 0.5 reaches a "
                        "finer shell than its best, and go on with the next round; off "
-                       "(default) computes every iteration (cryoet_pipeline.mra_stop)")
+                       "(default) computes every iteration (tomobear.mra_stop)")
     setup.add_argument("--stop-patience", type=int, default=None,
                        help="with --early-stop fsc: iterations in a row without a finer shell "
                        "that end a round (default 1, as RELION's auto-refine)")

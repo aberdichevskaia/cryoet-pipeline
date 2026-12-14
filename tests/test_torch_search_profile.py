@@ -10,8 +10,8 @@ import numpy as np
 from test_classification_report import write_em
 from test_dynamo_mra_project import CARD, _project
 
-from cryoet_pipeline.backends import dynamo_search as core
-from cryoet_pipeline.reports.dynamo_project import read_em
+from tomobear.backends import dynamo_search as core
+from tomobear.reports.dynamo_project import read_em
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "torch_search_profile.py"

@@ -1,49 +1,49 @@
-from cryoet_pipeline.backends.alignment import (
+from tomobear.backends.alignment import (
     ImodTiltXcorrAlignmentBackend,
     align_and_register,
     parse_imod_xf,
 )
-from cryoet_pipeline.backends.alignment_qc import (
+from tomobear.backends.alignment_qc import (
     ImodCoarseAlignmentQcBackend,
     evaluate_coarse_alignment_and_register,
 )
-from cryoet_pipeline.backends.ctf import (
+from tomobear.backends.ctf import (
     Ctffind5CtfEstimationBackend,
     ImodCtfPhaseFlipBackend,
     ImodCtfPlotterEstimationBackend,
     correct_ctf_and_register,
     estimate_ctf_and_register,
 )
-from cryoet_pipeline.backends.defocus_hint import (
+from tomobear.backends.defocus_hint import (
     Ctffind5DefocusHintBackend,
     estimate_defocus_hint_and_register,
 )
-from cryoet_pipeline.backends.fiducials import (
+from tomobear.backends.fiducials import (
     ImodAutofidseedBackend,
     ImodBeadtrackBackend,
     generate_seed_and_register,
     track_fiducials_and_register,
 )
-from cryoet_pipeline.backends.final_stack import (
+from tomobear.backends.final_stack import (
     ImodFinalAlignedStackBackend,
     build_final_stack_and_register,
 )
-from cryoet_pipeline.backends.fine_alignment import (
+from tomobear.backends.fine_alignment import (
     ImodTiltalignBackend,
     fine_align_and_register,
     parse_tiltalign_log,
 )
-from cryoet_pipeline.backends.motion import (
+from tomobear.backends.motion import (
     AverageMotionCorrectionBackend,
     MotionCor3MotionCorrectionBackend,
     PhaseCorrelationMotionCorrectionBackend,
     correct_and_register,
 )
-from cryoet_pipeline.backends.picking import (
+from tomobear.backends.picking import (
     PytomMatchPickBackend,
     pick_and_register,
 )
-from cryoet_pipeline.backends.protocols import (
+from tomobear.backends.protocols import (
     BackendContext,
     CoarseAlignmentQcBackend,
     CtfCorrectionBackend,
@@ -63,24 +63,24 @@ from cryoet_pipeline.backends.protocols import (
     TiltAlignmentBackend,
     TiltStackBackend,
 )
-from cryoet_pipeline.backends.reconstruction import (
+from tomobear.backends.reconstruction import (
     ImodTiltReconstructionBackend,
     reconstruct_and_register,
 )
-from cryoet_pipeline.backends.restoration import (
+from tomobear.backends.restoration import (
     IsoNet2RestorationBackend,
     restore_and_register,
 )
-from cryoet_pipeline.backends.segmentation import (
+from tomobear.backends.segmentation import (
     MemBrainSegSegmentationBackend,
     segment_and_register,
 )
-from cryoet_pipeline.backends.stack import (
+from tomobear.backends.stack import (
     SimpleTiltStackBackend,
     build_stack_and_register,
     write_tilt_angles,
 )
-from cryoet_pipeline.backends.template import (
+from tomobear.backends.template import (
     PytomTemplateBackend,
     prepare_template_and_register,
 )
