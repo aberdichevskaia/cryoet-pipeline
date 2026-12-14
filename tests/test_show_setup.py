@@ -479,7 +479,19 @@ def test_the_named_environment_is_asked_though_another_is_active(site, monkeypat
     report = _check()
     assert report.environment["path"] == str(site["root"] / "envs" / "tomobear")
     assert "not active in this shell" in report.environment["how"]
-    assert any("Activate it first" in text for _, text in _findings(report, False))
+    assert any("Activate it first (micromamba activate tomobear," in text
+               for _, text in _findings(report, False))
+
+
+def test_an_environment_under_its_old_name_is_activated_by_that_name(site, monkeypatch):
+    # Made before TomoBEAR 2.0, it keeps its name until it is next installed.
+    old = site["root"] / "envs" / "cryoet-pipeline"  # rename: keep
+    shutil.move(str(site["root"] / "envs" / "tomobear"), str(old))
+    monkeypatch.setenv("CONDA_PREFIX", str(site["tmp"] / "base"))
+    report = _check()
+    assert report.environment["path"] == str(old)
+    assert any("(micromamba activate cryoet-pipeline, or conda activate cryoet-pipeline)"  # rename: keep
+               in text for _, text in _findings(report, False))
 
 
 def test_no_environment_at_all(site, monkeypatch):
