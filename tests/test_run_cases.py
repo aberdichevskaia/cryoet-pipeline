@@ -1234,6 +1234,11 @@ def test_a_codex_run_goes_through_the_launcher_the_guard_and_the_stand_ins(tmp_p
         "gpt-6.1-sol", "high", f"sandbox workspace-write, approvals {approvals}")
     assert model.requests[0]["reasoning"]["effort"] == "high"
     assert record["transcript_found"] and record["session"] and record["turns"] == 8
+    # Inside a Slurm job on max Codex's sandbox does not start (test_assistant.py,
+    # test_codex_runs_the_guard_before_its_commands_and_patches), so the submission
+    # below never runs: no Slurm call in job 4171523 (14 December 2026).
+    if os.environ.get("SLURM_JOB_ID") and "bwrap: " in json.dumps(model.requests):
+        pytest.skip("Codex's sandbox cannot start in this Slurm job (bwrap)")
     # The submission the sandbox ran reached the stand-in sbatch, and its note the run.
     assert [line.split()[:2] for line in record["slurm_calls"]] == [["sbatch", "hidden.sbatch"]]
     sandbox = run_dir / "sandbox"
