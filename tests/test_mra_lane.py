@@ -140,6 +140,60 @@ def test_angular_steps_are_the_lanes_to_set():
         == {6.0}
 
 
+def test_dynamos_round_settings_are_the_lanes_to_set():
+    usual = lane_mra(_ryr1())
+    # Left out, None: a run asked for before the keys compares the same.
+    resolved = usual.resolved(13.44)
+    assert {key: resolved[key] for key in (
+        "lowpass_angstrom", "lowpass_nyquist", "highpass", "inplane_range", "inplane_step",
+        "refine_factor", "search_box", "shift_centre")} == dict.fromkeys((
+            "lowpass_angstrom", "lowpass_nyquist", "highpass", "inplane_range", "inplane_step",
+            "refine_factor", "search_box", "shift_centre"))
+    assert not any(one.startswith(("high-pass", "in-plane", "refine by", "search box"))
+                   for one in usual.describe(52, 13.44, 2384))
+    mra = lane_mra(_ryr1({"lowpass_angstrom": [60, 45, 35, 30, 27], "highpass_px": 3,
+                          "inplane_range_deg": [360, 360, 30, 20, 20], "inplane_step_deg": 5,
+                          "refine_factor": 1.5, "shift_limit_px": [4, 4, 3, 3, 2],
+                          "shift_centre": "previous"}))
+    rounds = mra.rounds(52, 13.44)
+    assert [one.low for one in rounds] == [12, 16, 20, 23, 26]
+    assert [one.inplane_range for one in rounds] == [360, 360, 30, 20, 20]
+    assert {(one.high, one.inplane_sampling, one.refine_factor) for one in rounds} == {
+        (3.0, 5.0, 1.5)}
+    options = mra.options(13.44)
+    assert "first_lowpass" not in options and "last_lowpass" not in options
+    assert (options["lowpass"], options["shift_limit"], options["shift_centre"]) == (
+        [60.0, 45.0, 35.0, 30.0, 27.0], [4.0, 4.0, 3.0, 3.0, 2.0], ["previous"])
+    assert mra.setup_problems(52, 13.44, 2384) == []
+    resolved = mra.resolved(13.44)
+    assert "first_lowpass" not in resolved
+    assert resolved["lowpass_resolved_angstrom"] == [60.0, 45.0, 35.0, 30.0, 27.0]
+    lines = mra.describe(52, 13.44, 2384)
+    assert ("low-pass     60 45 35 30 27 A, round by round, in place of the schedule's   "
+            "(lane)") in lines
+    assert ("shifts       up to 4 4 3 3 2 px from the shift each search starts from   "
+            "(lane; centre: lane)") in lines
+    assert ("refine by    1.5 steps of the level before at each level; the step is halved "
+            "whatever it is   (lane)") in lines
+    # In Nyquists, the low-pass follows the particles' pixel.
+    nyquist = lane_mra(_ryr1({"lowpass_nyquist": [2, 1.5, 1.2, 1.1, 1.1]}))
+    assert nyquist.lowpasses(13.44) == pytest.approx([53.76, 40.32, 32.256, 29.568, 29.568])
+    assert [one.low for one in nyquist.rounds(52, 13.44)] == [13, 17, 22, 24, 24]
+    # The box each round searches at, the global rounds' too.
+    boxed = lane_mra(_ryr1({"search_box_px": [28, 36, 52, 52, 52]}))
+    assert [one.dim for one in boxed.rounds(52, 13.44)] == [28, 36, 52, 52, 52]
+    # What needs the particles' box is a setup problem.
+    finer = lane_mra(_ryr1({"lowpass_angstrom": 20}))
+    assert any("Nyquist" in one for one in finer.setup_problems(52, 13.44, 2384))
+    wide = lane_mra(_ryr1({"shift_limit_px": 30}))
+    assert any("below half" in one for one in wide.setup_problems(52, 13.44, 2384))
+    # 'fixed' takes a low-pass and a step too.
+    fixed = lane_mra(_ryr1({"schedule": "fixed", "lowpass_angstrom": 30, "angular_step_deg": 4,
+                            "global_rounds": 0}))
+    (one,) = fixed.rounds(52, 13.44)
+    assert (one.low, one.step) == (23, 4.0)
+
+
 def test_early_stop_is_off_unless_the_lane_asks_for_it():
     usual = lane_mra(_ryr1())
     # Left out or 'off', None: a run asked for before the keys compares the same.
@@ -181,11 +235,11 @@ def test_early_stop_is_off_unless_the_lane_asks_for_it():
     ({"schedule": "fixed", "rounds": 2}, "one band in one round"),
     ({"iterations": [1, 1]}, "one per round (5 rounds)"),
     ({"iterations": 0}, "iterations must be at least 1"),
-    ({"refine_levels": 5}, "from 0 to 4"),
+    ({"refine_levels": [-1]}, "at least 0"),
     ({"angular_step_deg": [9, 8]}, "one step or one per round (5 for coarse_to_fine)"),
     ({"angular_step_deg": 0}, "above 0 and at most 180"),
     ({"angular_step_deg": 9, "global_step_deg": 17}, "leave out global_step_deg"),
-    ({"schedule": "fixed", "angular_step_deg": 3}, "for 'coarse_to_fine'"),
+    ({"schedule": "fixed", "first_lowpass_angstrom": 30}, "for 'coarse_to_fine'"),
     ({"mask_file": "m.mrc", "mask_radius_px": 10}, "replaces the sphere"),
     ({"stop_patience": 2}, "goes with early_stop = 'fsc'"),
     ({"early_stop": "off", "stop_patience": 2}, "goes with early_stop = 'fsc'"),
@@ -203,6 +257,19 @@ def test_early_stop_is_off_unless_the_lane_asks_for_it():
     ({"symmetry_expansion": 4, "global_rounds": 1}, "set global_rounds = 0"),
     ({"symmetry_expansion": 1, "global_rounds": 0}, "greater than or equal to 2"),
     ({"symmetry_axis_offset_px": [0.5, -0.5]}, "give that too"),
+    ({"lowpass_angstrom": [60, 50]}, "lowpass_angstrom is one value or one per round (5 for"),
+    ({"lowpass_nyquist": 0.5}, "each at least 1 (Nyquist itself)"),
+    ({"lowpass_angstrom": 40, "lowpass_nyquist": 2}, "not both"),
+    ({"lowpass_angstrom": 40, "first_lowpass_angstrom": 50}, "leave out first_lowpass_angstrom"),
+    ({"highpass_px": 0}, "each above 0 Fourier px"),
+    ({"inplane_range_deg": 400}, "each from 0 to 360 deg"),
+    ({"inplane_step_deg": 0}, "each above 0 and at most 180 deg"),
+    ({"refine_factor": 0}, "refine_factor is one value or one per round"),
+    ({"search_box_px": 31}, "each an even box of 4 px or more"),
+    ({"search_box_px": 30, "global_full_box": True}, "leave out global_full_box"),
+    ({"shift_limit_px": [3, 2]}, "shift_limit_px is one value or one per round"),
+    ({"shift_centre": "middle"}, "'box' or 'previous'"),
+    ({"cone_steps": -1}, "0 or more"),
     ({"symmetry_expansion": 4, "global_rounds": 0, "symmetry_axis_offset_px": [1.0]},
      "two numbers"),
 ])

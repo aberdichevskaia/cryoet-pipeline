@@ -140,6 +140,44 @@ def test_angular_steps_are_asked_for_by_flag(tmp_path: Path) -> None:
     assert both.returncode == 1 and "leave out global_step" in both.stderr
 
 
+def test_dynamos_round_settings_are_asked_for_by_flag(tmp_path: Path) -> None:
+    export = _export(tmp_path)
+    base = ("--export", str(export), "--name", "mra_d", "--seeds", "noise noise",
+            "--mask-radius", "5", "--schedule", "coarse_to_fine", "--rounds", "2")
+    result = _run(*base, "--lowpass", "50 30", "--highpass", "1", "--inplane-range", "30 20",
+                  "--inplane-step", "3", "--refine-factor", "1.5", "--search-box", "12 16",
+                  "--shift-limit", "3 2", "--shift-centre", "previous", "--iterations", "1",
+                  "--device", "numpy")
+    assert result.returncode == 0, result.stderr
+    asked = json.loads((export / "mra_d" / "plan.json").read_text())
+    assert asked["setup"]["variables"]["lowpass_angstrom"] == [50.0, 30.0]
+    assert asked["setup"]["variables"]["first_lowpass_angstrom"] is None
+    search = asked["iterations"][0]["search"]
+    assert (search["low"], search["high"], search["inplane_range"], search["inplane_sampling"],
+            search["refine_factor"], search["dim"], search["shift_limit"],
+            search["area_search_modus"]) == (3.0, 1.0, 30.0, 3.0, 1.5, 12, 3.0, 2)
+    second = asked["setup"]["derived"]["rounds"][1]
+    assert (second["low_px"], second["inplane_range_deg"], second["dim_px"]) == (5, 20.0, 16)
+    assert "particles at 12 px of 16; in-plane 30.0 deg in 3.0 deg steps" in result.stdout
+    # Refused before anything is read: what --lowpass replaces, and a box beside the
+    # global rounds' full one.
+    both = _run(*base, "--lowpass", "50 30", "--first-lowpass", "60", "--device", "numpy")
+    assert both.returncode == 2 and "leave out --first-lowpass" in both.stderr
+    boxes = _run(*base, "--search-box", "12", "--global-full-box", "--device", "numpy")
+    assert boxes.returncode == 2 and "leave out --global-full-box" in boxes.stderr
+    # Refused by the setup.
+    wrong = _run(*base, "--highpass", "low", "--device", "numpy")
+    assert wrong.returncode == 1 and "REFUSED: --highpass takes Fourier px" in wrong.stderr
+    centre = _run(*base, "--shift-centre", "middle", "--device", "numpy")
+    assert centre.returncode == 1 and "shift_centre is 'box'" in centre.stderr
+    # A Dynamo project searches as Dynamo set it up; a lane's [mra] gives them.
+    project = _run(str(export / "mra_t"), "--refine-factor", "1.5", "--device", "numpy")
+    assert project.returncode == 2 and "--refine-factor sets up a new run" in project.stderr
+    lane = _run("--config", str(tmp_path / "lane.toml"), "--source", str(tmp_path), "--series",
+                "a", "--name", "n", "--shift-centre", "previous")
+    assert lane.returncode == 2 and "leave out --shift-centre" in lane.stderr
+
+
 def test_a_computed_project_is_run_again_and_compared(tmp_path: Path) -> None:
     # A computed project in Dynamo's layout, made by the port itself: the same code again,
     # in the run-record layout, agrees everywhere.

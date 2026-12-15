@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from tomobear.backends.dynamo_search import average_class, euler_matrix, resample
+from tomobear.mra_setup import Round
 from tomobear.symmetry_expansion import (
     SymmetryExpansion,
     copy_disagreement,
@@ -205,10 +206,21 @@ def test_copies_that_went_over_to_another_turn_are_found() -> None:
 
 def test_searches_that_reach_another_turn_are_named() -> None:
     expansion = SymmetryExpansion(4)
-    rounds = [SimpleNamespace(is_global=False, cone_range=27.0, sampling=9.0),
-              SimpleNamespace(is_global=True, cone_range=360.0, sampling=9.0),
-              SimpleNamespace(is_global=False, cone_range=72.0, sampling=9.0)]
+    rounds = [SimpleNamespace(is_global=False, inplane_range_deg=27.0, inplane_sampling_deg=9.0),
+              SimpleNamespace(is_global=True, inplane_range_deg=360.0, inplane_sampling_deg=9.0),
+              SimpleNamespace(is_global=False, inplane_range_deg=72.0, inplane_sampling_deg=9.0)]
     problems = expansion.reach_problems(rounds)
     assert problems == ["round 2 searches every orientation",
                         "round 3 turns in plane by up to 45 deg, not below 45"]
     assert SymmetryExpansion(2).reach_problems(rounds[2:]) == []
+
+
+def test_the_in_plane_reach_is_the_in_plane_range_not_the_cone() -> None:
+    """A cone wider than the turn between copies is no problem when the in-plane range
+    [mra] inplane_range_deg gives is narrow, and a narrow cone is one when it is wide."""
+
+    narrow = Round(1, 20, 9.0, 72.0, 9.0, 2, 64, False, inplane_range=18.0)
+    wide = Round(1, 20, 9.0, 18.0, 9.0, 2, 64, False, inplane_range=72.0)
+    assert SymmetryExpansion(4).reach_problems([narrow]) == []
+    assert SymmetryExpansion(4).reach_problems([wide]) == [
+        "round 1 turns in plane by up to 45 deg, not below 45"]

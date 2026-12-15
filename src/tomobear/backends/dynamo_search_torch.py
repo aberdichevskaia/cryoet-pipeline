@@ -56,6 +56,7 @@ from tomobear.backends.dynamo_search import (
     angle_list,
     bandpass,
     euler_matrix,
+    next_level,
     wedge,
 )
 
@@ -453,8 +454,7 @@ def _refine(p: np.ndarray, shared: _Shared, angles: np.ndarray | Sequence[float]
                 "cone_sampling": cs,
             }
         )
-        cr, ir = settings.refine_factor * cs, settings.refine_factor * ins
-        cs, ins = cs / settings.refine_factor, ins / settings.refine_factor
+        cr, cs, ir, ins = next_level(cr, cs, ir, ins, settings.refine_factor)
     return SearchResult(best_angles.copy(), best_shift.copy(), best_score, tuple(trace))
 
 

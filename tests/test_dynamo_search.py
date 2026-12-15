@@ -216,7 +216,8 @@ def test_invalid_volumes_are_refused(bad):
         {"shift_limit": 0},
         {"refine": 1.5},
         {"low": float("nan")},
-        {"refine_factor": 1},
+        {"refine_factor": 0},
+        {"refine": -1},
         {"area_search_modus": 0},
         {"area_search_modus": 3},
         {"area_search_modus": 2.0},
@@ -1203,3 +1204,32 @@ def test_coordinates_in_double_give_the_mex_s_values(angles, shift, reached, tot
     assert float(values[valid].sum()) == pytest.approx(total, rel=1e-12)
     values, valid = core.resample(volume, angles, shift)
     assert float(values[valid].sum()) != pytest.approx(total, rel=1e-9)
+
+
+def test_a_refinement_level_halves_the_step_whatever_the_factor():
+    # dynamo__multigrid_convention.m (1.1.511 and 1.1.591): the next range is the factor
+    # times this step, a range of 0 stays 0, and the step is halved, not divided by the
+    # factor.
+    assert core.next_level(30.0, 10.0, 20.0, 4.0, 1.5) == (15.0, 5.0, 6.0, 2.0)
+    assert core.next_level(0.0, 10.0, 360.0, 5.0, 2.0) == (0.0, 5.0, 10.0, 2.5)
+    assert core.next_level(12.0, 6.0, 0.0, 6.0, 3.0) == (18.0, 3.0, 0.0, 3.0)
+
+
+def test_a_closed_cone_keeps_the_axis_at_every_level():
+    # Cone 0 with in-plane open: every level turns the particle about its starting axis
+    # only, as Dynamo keeps a range of 0 closed; before 2026-12-15 the port opened it to
+    # refine_factor steps at the second level.
+    box, truth, tilts = 24, np.array([30.0, 60.0, -45.0]), (-60, 60)
+    phantom = _granular_phantom(box).numpy().astype(float)
+    rotated, _ = core.resample(phantom, truth)
+    wedged = core.apply_filter(rotated, core.wedge(box, tilts))
+    start = truth + np.array([6.0, -5.0, 10.0])
+    settings = core.SearchSettings(cone_aperture=0, cone_sampling=5, inplane_range=30,
+                                   inplane_sampling=5, refine=2, low=8, area_search_modus=1)
+    found = core.refine_particle(wedged, phantom, core.search_mask(box, 18.0), start,
+                                 [0, 0, 0], tilts, settings)
+    # tdrot and tilt place the axis; only narot may move.
+    np.testing.assert_allclose(found.angles[:2], start[:2], atol=1e-9)
+    assert found.angles[2] != pytest.approx(start[2])
+    assert [level["candidate_count"] for level in found.levels][1:] == [5, 5]
+    assert core.grid_reach_deg(settings) == pytest.approx(15 + 5 + 2.5)

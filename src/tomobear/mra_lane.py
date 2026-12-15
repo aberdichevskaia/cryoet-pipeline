@@ -19,6 +19,7 @@ import hashlib
 import json
 import math
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -26,7 +27,9 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from tomobear.mra_setup import (
+    HIGHPASS,
     ITERATIONS,
+    REFINE_FACTOR,
     REFINE_LEVELS,
     ROUNDS,
     SHIFT_LIMIT,
@@ -53,6 +56,21 @@ MASK_EDGE = 2.0
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 
+_PER_ROUND_CHECKS: tuple[tuple[str, Callable[[Any], bool], str], ...] = (
+    ("lowpass_angstrom", lambda one: one > 0, "each above 0 A"),
+    ("lowpass_nyquist", lambda one: one >= 1, "each at least 1 (Nyquist itself)"),
+    ("highpass_px", lambda one: one > 0, "each above 0 Fourier px"),
+    ("inplane_range_deg", lambda one: 0 <= one <= 360, "each from 0 to 360 deg"),
+    ("inplane_step_deg", lambda one: 0 < one <= 180, "each above 0 and at most 180 deg"),
+    ("refine_factor", lambda one: one > 0, "each above 0"),
+    ("search_box_px", lambda one: one >= 4 and one % 2 == 0, "each an even box of 4 px or more"),
+    ("shift_limit_px", lambda one: one > 0, "each above 0 px"),
+    ("shift_centre", lambda one: True, "each 'box' or 'previous'"),
+)
+"""The keys of 2026-12-15 that take one value or one per round, and what each value must
+be; the rest of their checks needs the particles' box (`LaneMra.setup_problems`)."""
+
+
 class MraSettings(BaseModel):
     """[mra]: what differs from the defaults. A key left out is None, its default."""
 
@@ -73,8 +91,8 @@ class MraSettings(BaseModel):
     'coarse_to_fine', 5 for 'fixed'. Each iteration averages its classes once."""
     refine_levels: int | list[int] | None = None
     """How often each iteration refines its angular grid around a particle's best angle,
-    halving the step, one number (0 to 4) or one per round; default 2: three passes over
-    the angles, all against that iteration's one reference."""
+    halving the step, one number (0 or more) or one per round; default 2: three passes
+    over the angles, all against that iteration's one reference."""
     first_lowpass_nyquist: float | None = Field(default=None, ge=1.0)
     """The first round's low-pass in multiples of the particles' Nyquist; default 2."""
     last_lowpass_nyquist: float | None = Field(default=None, ge=1.0)
@@ -82,6 +100,15 @@ class MraSettings(BaseModel):
     first_lowpass_angstrom: float | None = Field(default=None, gt=0)
     last_lowpass_angstrom: float | None = Field(default=None, gt=0)
     lowpass_steps: Literal["angstrom", "fourier"] | None = None
+    lowpass_angstrom: float | list[float] | None = None
+    """Each round's low-pass in A, one or one per round, in any order, in place of the
+    first and last low-pass and the equal steps between them ('fixed''s 16 Fourier px
+    too); each round's atan step then follows from its own."""
+    lowpass_nyquist: float | list[float] | None = None
+    """The same in multiples of the particles' Nyquist."""
+    highpass_px: float | list[float] | None = None
+    """Each round's high-pass in Fourier pixels of the particles' box, one or one per
+    round; default 2 (Dynamo's high)."""
     diameter_angstrom: float | None = Field(default=None, gt=0)
     """The particle where it is widest; default [pick] particle_diameter_angstrom."""
     global_rounds: int | None = Field(default=None, ge=0)
@@ -93,9 +120,28 @@ class MraSettings(BaseModel):
     a cone is cone_steps of it wide, and each refines refine_levels times, no more."""
     global_full_box: bool | None = None
     cone_steps: float | list[float] | None = None
-    """Each cone's width in angular steps, one number or one per round; default 3."""
+    """Each cone's width in angular steps, one number or one per round; default 3. 0
+    searches no other axis: each particle only turns about its own."""
+    inplane_range_deg: float | list[float] | None = None
+    """Each round's in-plane range in deg, its full opening, one or one per round;
+    default the cone's width, 360 in a global round (Dynamo's inplane_range)."""
+    inplane_step_deg: float | list[float] | None = None
+    """Each round's in-plane step in deg, one or one per round; default the round's
+    angular step (Dynamo's inplane_sampling)."""
+    refine_factor: float | list[float] | None = None
+    """How many of the level before's steps each refinement level searches, one or one
+    per round; default 2 (Dynamo's refine_factor). The step is halved whatever it is."""
+    search_box_px: int | list[int] | None = None
+    """The box in px each round searches at, one or one per round (Dynamo's dim);
+    default: a global round at 2 x (its low-pass + 2) Fourier px, a cone at the full box.
+    Not with global_full_box."""
     antialias: bool | None = None
-    shift_limit_px: float | None = Field(default=None, gt=0)
+    shift_limit_px: float | list[float] | None = None
+    """How far a particle may move, in px, one or one per round; default 3."""
+    shift_centre: Literal["box", "previous"] | list[Literal["box", "previous"]] | None = None
+    """Where each round's shift sphere is centred, one or one per round: 'box', the box
+    centre (default), or 'previous', the shift the particle had when the search began
+    (Dynamo's area_search_modus 1 and 2)."""
     mask_radius_px: float | None = Field(default=None, gt=0)
     mask_edge_px: float | None = Field(default=None, ge=0)
     mask_file: str | None = None
@@ -174,14 +220,19 @@ class MraSettings(BaseModel):
                                            or self.mask_edge_px is not None):
             raise ValueError("mask_file replaces the sphere; leave out mask_radius_px and "
                              "mask_edge_px")
-        if self.schedule == "fixed":
-            given = [key for key in ("first_lowpass_nyquist", "last_lowpass_nyquist",
-                                     "first_lowpass_angstrom", "last_lowpass_angstrom",
-                                     "lowpass_steps")
-                     if getattr(self, key) is not None]
-            if given:
-                raise ValueError(f"the 'fixed' schedule searches one band (2..16 Fourier px) "
-                                 f"in 5 deg steps; {', '.join(given)} is for 'coarse_to_fine'")
+        ends = [key for key in ("first_lowpass_nyquist", "last_lowpass_nyquist",
+                                "first_lowpass_angstrom", "last_lowpass_angstrom",
+                                "lowpass_steps")
+                if getattr(self, key) is not None]
+        if self.lowpass_angstrom is not None and self.lowpass_nyquist is not None:
+            raise ValueError("give lowpass_angstrom or lowpass_nyquist, not both")
+        if (self.lowpass_angstrom is not None or self.lowpass_nyquist is not None) and ends:
+            raise ValueError(f"lowpass_angstrom and lowpass_nyquist give every round's "
+                             f"low-pass; leave out {', '.join(ends)}")
+        if self.schedule == "fixed" and ends:
+            raise ValueError(f"the 'fixed' schedule searches one band (2..16 Fourier px "
+                             f"unless lowpass_angstrom or lowpass_nyquist gives its low-pass) "
+                             f"in 5 deg steps; {', '.join(ends)} is for 'coarse_to_fine'")
         schedule = self.schedule or "coarse_to_fine"
         count, _, _ = schedule_shape(schedule, self.rounds, self.iterations,
                                      self.refine_levels)
@@ -190,17 +241,25 @@ class MraSettings(BaseModel):
                              f"{count} for {schedule}")
         steps = self.cone_steps
         if isinstance(steps, list) and (len(steps) not in (1, count)
-                                        or not all(step > 0 for step in steps)):
-            raise ValueError(f"cone_steps is one positive number or one per round "
+                                        or not all(step >= 0 for step in steps)):
+            raise ValueError(f"cone_steps is one number, 0 or more, or one per round "
                              f"({count} for {schedule}); got {steps}")
-        if isinstance(steps, (int, float)) and not steps > 0:
-            raise ValueError(f"cone_steps must be positive; got {steps}")
+        if isinstance(steps, (int, float)) and not steps >= 0:
+            raise ValueError(f"cone_steps must be 0 or more; got {steps}")
+        for key, allowed, words in _PER_ROUND_CHECKS:
+            value = getattr(self, key)
+            if value is None:
+                continue
+            each = value if isinstance(value, list) else [value]
+            if len(each) not in (1, count) or not all(allowed(one) for one in each):
+                raise ValueError(f"{key} is one value or one per round ({count} for "
+                                 f"{schedule}), {words}; got {value}")
+        if self.search_box_px is not None and self.global_full_box:
+            raise ValueError("search_box_px sets the box of every round, the global ones too; "
+                             "leave out global_full_box")
         angles = self.angular_step_deg
         if angles is not None:
             each = angles if isinstance(angles, list) else [angles]
-            if schedule != "coarse_to_fine":
-                raise ValueError("angular_step_deg is for 'coarse_to_fine'; the 'fixed' "
-                                 "schedule searches in 5 deg steps")
             if self.global_step_deg is not None:
                 raise ValueError("angular_step_deg sets the global rounds' step too; leave "
                                  "out global_step_deg")
@@ -306,6 +365,17 @@ class LaneMra:
             found.append(float(number) if kind == "angstrom" else float(number) * nyquist)
         return found[0], found[1]
 
+    def lowpasses(self, pixel_size: float) -> list[float] | None:
+        """Each round's low-pass in A when lowpass_angstrom or lowpass_nyquist gives it,
+        for particles of this pixel size; None for the schedule's own."""
+        angstrom = self.values["lowpass_angstrom"].value
+        if angstrom is not None:
+            return [float(one) for one in angstrom]
+        nyquist = self.values["lowpass_nyquist"].value
+        if nyquist is not None:
+            return [float(one) * 2 * pixel_size for one in nyquist]
+        return None
+
     def options(self, pixel_size: float) -> dict[str, Any]:
         """`mra_setup.make_plan`'s arguments besides the particles, the seeds and `log`."""
         values = {key: value.value for key, value in self.values.items()}
@@ -315,7 +385,9 @@ class LaneMra:
             "global_step": values["global_step"],
             "global_full_box": bool(values["global_full_box"]),
             "cone_steps": [float(step) for step in values["cone_steps"]],
-            "shift_limit": float(values["shift_limit"]),
+            "shift_limit": (float(values["shift_limit"])
+                            if not isinstance(values["shift_limit"], list)
+                            else [float(one) for one in values["shift_limit"]]),
             "antialias": bool(values["antialias"]),
             "mask_radius": values["mask_radius"], "mask_edge": float(values["mask_edge"]),
             "mask_file": Path(values["mask_file"]) if values["mask_file"] else None,
@@ -324,8 +396,12 @@ class LaneMra:
             "rounds": values["rounds"], "iterations": values["iterations"],
             "refine_levels": values["refine_levels"],
             "angular_steps": values["angular_step"],
+            "lowpass": self.lowpasses(pixel_size),
+            "highpass": values["highpass"], "inplane_range": values["inplane_range"],
+            "inplane_step": values["inplane_step"], "refine_factor": values["refine_factor"],
+            "search_box": values["search_box"], "shift_centre": values["shift_centre"],
         }
-        if values["schedule"] == "coarse_to_fine":
+        if values["schedule"] == "coarse_to_fine" and options["lowpass"] is None:
             first, last = self.lowpass_angstrom(pixel_size)
             options |= {"first_lowpass": first, "last_lowpass": last,
                         "lowpass_steps": values["lowpass_steps"]}
@@ -348,10 +424,18 @@ class LaneMra:
         pixel size, found without reading their voxels: the dry run's check."""
         found = []
         options = self.options(pixel_size)
-        if not 0 < options["shift_limit"] < box / 2:
-            found.append(f"a shift limit of {options['shift_limit']:g} px is not below half "
-                         f"the {box} px box")
-        if options["schedule"] == "coarse_to_fine":
+        limits = options["shift_limit"]
+        for limit in sorted(set(limits if isinstance(limits, list) else [limits])):
+            if not 0 < limit < box / 2:
+                found.append(f"a shift limit of {limit:g} px is not below half the {box} px "
+                             "box")
+        lows = options["lowpass"]
+        if lows is not None:
+            finer = [one for one in lows if one < 2 * pixel_size]
+            if finer:
+                found.append(f"a low-pass finer than the particles' Nyquist "
+                             f"({2 * pixel_size:g} A): {' '.join(f'{one:.2f}' for one in finer)} A")
+        elif options["schedule"] == "coarse_to_fine":
             first, last = options["first_lowpass"], options["last_lowpass"]
             if not 2 * pixel_size <= last < first:
                 found.append(f"the low-pass must go from coarser to finer, no finer than the "
@@ -378,6 +462,10 @@ class LaneMra:
             if self.expansion is not None:
                 found += [f"symmetry expansion: {problem}; give fewer cone_steps"
                           for problem in self.expansion.reach_problems(rounds)]
+            if (options["antialias"] and options["search_box"] is not None
+                    and not any(one.dim < box for one in rounds)):
+                found.append(f"antialias changes only rounds searched at a smaller box than "
+                             f"the particles' {box} px, and search_box_px gives none")
         return found
 
     def rounds(self, box: int, pixel_size: float) -> list[Round]:
@@ -385,7 +473,8 @@ class LaneMra:
         options = self.options(pixel_size)
         keys = ("schedule", "first_lowpass", "last_lowpass", "diameter", "lowpass_steps",
                 "global_rounds", "global_step", "global_full_box", "cone_steps", "antialias",
-                "rounds", "iterations", "refine_levels", "angular_steps")
+                "rounds", "iterations", "refine_levels", "angular_steps", "lowpass",
+                "highpass", "inplane_range", "inplane_step", "refine_factor", "search_box")
         return search_rounds(box, pixel_size, **{key: options[key] for key in keys
                                                  if key in options})
 
@@ -393,13 +482,20 @@ class LaneMra:
         """Every setting as the run will take it: the low-pass in A when the pixel size
         is known, else as asked. What the dry run compares with an existing run."""
         out: dict[str, Any] = {}
+        # With lowpass_angstrom or lowpass_nyquist the first and last low-pass are not
+        # used, and not named.
+        listed = (self.values["lowpass_angstrom"].value is not None
+                  or self.values["lowpass_nyquist"].value is not None)
         for key, value in self.values.items():
             if key in ("first_lowpass", "last_lowpass"):
-                kind, number = value.value
-                out[f"{key}_{kind}"] = float(number)
+                if not listed:
+                    kind, number = value.value
+                    out[f"{key}_{kind}"] = float(number)
             else:
                 out[key] = value.value
-        if pixel_size is not None and self.values["schedule"].value == "coarse_to_fine":
+        if pixel_size is not None and listed:
+            out["lowpass_resolved_angstrom"] = self.lowpasses(pixel_size)
+        elif pixel_size is not None and self.values["schedule"].value == "coarse_to_fine":
             first, last = self.lowpass_angstrom(pixel_size)
             out["first_lowpass_resolved_angstrom"] = first
             out["last_lowpass_resolved_angstrom"] = last
@@ -480,7 +576,15 @@ class LaneMra:
             if values["stop_patience"].value is not None:
                 source += f"; patience: {values['stop_patience'].source}"
             lines.append(f"{'early stop':<12} {text}   ({source})")
-        if schedule == "coarse_to_fine":
+        listed = [key for key in ("lowpass_angstrom", "lowpass_nyquist")
+                  if values[key].value is not None]
+        if listed:
+            unit = " A" if listed[0] == "lowpass_angstrom" else " x Nyquist"
+            lines.append(line("low-pass", " ".join(f"{one:g}" for one in values[listed[0]].value)
+                              + unit + (", every round's" if len(values[listed[0]].value) == 1
+                                        else ", round by round")
+                              + ", in place of the schedule's", listed[0]))
+        elif schedule == "coarse_to_fine":
             ends = []
             for end in ("first", "last"):
                 kind, number = values[f"{end}_lowpass"].value
@@ -518,8 +622,29 @@ class LaneMra:
                               + ("the particle's radius + 3 px" if radius is None
                                  else f"{radius:g} px")
                               + f", {values['mask_edge'].value:g} px soft edge", "mask_radius"))
-        lines.append(line("shifts", f"up to {values['shift_limit'].value:g} px from the box "
-                          "centre", "shift_limit"))
+        limit = values["shift_limit"].value
+        centres = values["shift_centre"].value
+        where = ("the box centre" if centres is None or set(centres) == {"box"}
+                 else "the shift each search starts from" if set(centres) == {"previous"}
+                 else f"{' '.join(centres)} (box: the box centre; previous: the shift each "
+                      "search starts from)")
+        source = values["shift_limit"].source
+        if centres is not None:
+            source += f"; centre: {values['shift_centre'].source}"
+        lines.append(f"{'shifts':<12} up to "
+                     + (f"{limit:g}" if not isinstance(limit, list)
+                        else " ".join(f"{one:g}" for one in limit))
+                     + f" px from {where}   ({source})")
+        for key, label, text in (
+                ("highpass", "high-pass", "Fourier px of the particles' box"),
+                ("inplane_range", "in-plane", "deg wide, in place of the cone's width"),
+                ("inplane_step", "in-plane", "deg steps, in place of the round's angular step"),
+                ("refine_factor", "refine by", "steps of the level before at each level; the "
+                                               "step is halved whatever it is"),
+                ("search_box", "search box", "px, the box each round searches at")):
+            if values[key].value is not None:
+                lines.append(line(label, " ".join(f"{one:g}" for one in values[key].value)
+                                  + f" {text}", key))
         expansion = self.expansion
         if expansion is not None:
             text = expansion.describe()
@@ -539,7 +664,10 @@ class LaneMra:
                 how_many += f"({count * expansion.order:,} copies) "
             lines.append(f"{'particles':<12} {how_many}at {pixel_size:g} A/px in a {box} px "
                          f"box (Nyquist {2 * pixel_size:g} A)")
-            if schedule == "coarse_to_fine":
+            lows = self.lowpasses(pixel_size)
+            if lows is not None:
+                lines.append(f"{'':<12} low-pass {' '.join(f'{one:.2f}' for one in lows)} A")
+            elif schedule == "coarse_to_fine":
                 first, last = self.lowpass_angstrom(pixel_size)
                 lines.append(f"{'':<12} low-pass {first:.2f} -> {last:.2f} A")
             try:
@@ -553,6 +681,12 @@ class LaneMra:
             lines.append(f"{'particles':<12} not there yet: the job reads their pixel size "
                          "and box, and the low-pass in A follows from them")
         return lines
+
+
+def _one_or_list(values: list[float]) -> float | list[float]:
+    """One number when every round has the same, else the list."""
+    numbers = [float(one) for one in values]
+    return numbers[0] if len(set(numbers)) == 1 else numbers
 
 
 class LaneMraError(ValueError):
@@ -597,6 +731,15 @@ def lane_mra(cfg: dict[str, Any]) -> LaneMra:
     def given(key: str, default: Any, rule: str) -> Value:
         value = getattr(settings, key)
         return Value(default, rule) if value is None else Value(value, "lane")
+
+    def listed(key: str, rule: str, kind: Callable[[Any], Any] = float) -> Value:
+        """A key that takes one value or one per round: None and the rule when not given,
+        else always a list."""
+        value = getattr(settings, key)
+        if value is None:
+            return Value(None, rule)
+        return Value([kind(one) for one in (value if isinstance(value, list) else [value])],
+                     "lane")
 
     schedule = given("schedule", "coarse_to_fine", "rule: coarse to fine")
     seeds = given("seeds", list(DEFAULT_SEEDS), "rule: subset, subset, noise")
@@ -668,7 +811,11 @@ def lane_mra(cfg: dict[str, Any]) -> LaneMra:
                        Value([float(step) for step in (cone if isinstance(cone, list)
                                                        else [cone])], "lane")),
         "antialias": given("antialias", False, "rule: off, as Dynamo"),
-        "shift_limit": given("shift_limit_px", SHIFT_LIMIT, f"rule: {SHIFT_LIMIT:g} px"),
+        # One number as before; a list only when it differs between rounds, so that a
+        # run asked for with [4] compares as one asked for with 4.
+        "shift_limit": given("shift_limit_px", SHIFT_LIMIT, f"rule: {SHIFT_LIMIT:g} px")
+        if not isinstance(settings.shift_limit_px, list) else
+        Value(_one_or_list(settings.shift_limit_px), "lane"),
         "mask_radius": given("mask_radius_px", None, "rule: the particle's radius + 3 px"),
         "mask_edge": given("mask_edge_px", MASK_EDGE, f"rule: {MASK_EDGE:g} px"),
         "mask_file": given("mask_file", None, "rule: the sphere"),
@@ -695,14 +842,30 @@ def lane_mra(cfg: dict[str, Any]) -> LaneMra:
                           Value([int(one) for one in (settings.refine_levels
                                                       if isinstance(settings.refine_levels, list)
                                                       else [settings.refine_levels])], "lane")),
+        # The keys of 2026-12-15, Dynamo's per-round settings that dynamo_mra_setup.m
+        # fixed: None when not given, so a run asked for before them compares the same.
+        "lowpass_angstrom": listed("lowpass_angstrom", "rule: the schedule's low-passes"),
+        "lowpass_nyquist": listed("lowpass_nyquist", "rule: the schedule's low-passes"),
+        "highpass": listed("highpass_px", f"rule: {HIGHPASS:g} Fourier px"),
+        "inplane_range": listed("inplane_range_deg",
+                                "rule: the cone's width, 360 in a global round"),
+        "inplane_step": listed("inplane_step_deg", "rule: the round's angular step"),
+        "refine_factor": listed("refine_factor", f"rule: {REFINE_FACTOR:g}"),
+        "search_box": listed("search_box_px", "rule: a global round at 2 x (its low-pass + 2) "
+                             "Fourier px, a cone at the full box", int),
+        "shift_centre": listed("shift_centre", "rule: the box centre", str),
     }
+    if values["lowpass_angstrom"].value is not None or values["lowpass_nyquist"].value is not None:
+        for end in ("first", "last"):
+            values[f"{end}_lowpass"] = Value(values[f"{end}_lowpass"].value,
+                                             "not used: lowpass_* gives every round's")
     if values["decoy_label"].value == label:
         raise LaneMraError(f"[mra] decoy_label must differ from the particles' label, {label!r}")
     if values["global_full_box"].value and not values["global_rounds"].value:
         raise LaneMraError("[mra] global_full_box changes only global rounds; it needs "
                            "global_rounds")
-    if values["antialias"].value and (not values["global_rounds"].value
-                                      or values["global_full_box"].value):
+    if values["antialias"].value and values["search_box"].value is None and (
+            not values["global_rounds"].value or values["global_full_box"].value):
         raise LaneMraError("[mra] antialias changes only global rounds searched at a smaller "
                            "box: it needs global_rounds, without global_full_box")
     if schedule.value == "coarse_to_fine":

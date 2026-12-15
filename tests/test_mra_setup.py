@@ -197,7 +197,6 @@ def test_angular_steps_replace_the_atan_step_and_refine_from_it() -> None:
     ({"schedule": "coarse_to_fine", "angular_steps": [0]}, "above 0 and at most 180"),
     ({"schedule": "coarse_to_fine", "global_rounds": 1, "global_step": 18,
       "angular_steps": [9]}, "leave out global_step"),
-    ({"schedule": "fixed", "angular_steps": [3]}, "Dynamo's 5 deg steps"),
     ({"schedule": "fixed", "rounds": 2}, "one band in one round, not 2"),
     ({"schedule": "coarse_to_fine", "rounds": 1}, "at least 2 rounds"),
     ({"schedule": "coarse_to_fine", "rounds": 0}, "whole number above 0"),
@@ -207,8 +206,7 @@ def test_angular_steps_replace_the_atan_step_and_refine_from_it() -> None:
     ({"schedule": "coarse_to_fine", "iterations": [1, 2]}, r"one per round \(5 rounds\)"),
     ({"schedule": "coarse_to_fine", "rounds": 3, "iterations": [1, 1, 1, 1, 1]},
      r"one per round \(3 rounds\)"),
-    ({"schedule": "coarse_to_fine", "refine_levels": 5}, "from 0 to 4"),
-    ({"schedule": "coarse_to_fine", "refine_levels": [-1]}, "from 0 to 4"),
+    ({"schedule": "coarse_to_fine", "refine_levels": [-1]}, "at least 0"),
     ({"schedule": "coarse_to_fine", "rounds": 3, "cone_steps": [3, 3, 3, 3, 3]},
      r"one per round \(3 rounds\)"),
     ({"schedule": "coarse_to_fine", "rounds": 3, "global_rounds": 4}, "schedule's 3 rounds"),
@@ -422,3 +420,108 @@ def test_the_shift_limit_reaches_every_round_and_only_the_search(tmp_path: Path)
     for wrong in (0, 8):
         with pytest.raises(ValueError, match="shift_limit must be above 0 and below half"):
             _plan(export, shift_limit=wrong)
+
+
+def test_dynamos_round_settings_reach_the_search_round_by_round() -> None:
+    # What Dynamo sets in every round and dynamo_mra_setup.m fixed (2026-12-15): one
+    # value for every round or one per round.
+    rounds = search_rounds(*CZII, schedule="coarse_to_fine", global_rounds=1,
+                           lowpass=[45, 40, 30, 25, 22], highpass=[1, 2, 2, 3, 3],
+                           inplane_range=[360, 30, 20, 20, 0], inplane_step=4,
+                           refine_factor=1.5, search_box=[28, 48, 48, 40, 48])
+    found = [r.settings(48, limit, centre) for r, limit, centre in zip(
+        rounds, [4, 3, 3, 2, 2], ["box", "box", "previous", "previous", "previous"],
+        strict=True)]
+    # 480.6 A of box over each low-pass, rounded as MATLAB rounds.
+    assert [s.low for s in found] == [11, 12, 16, 19, 22]
+    assert [s.high for s in found] == [1, 2, 2, 3, 3]
+    assert [s.inplane_range for s in found] == [360, 30, 20, 20, 0]
+    assert {s.inplane_sampling for s in found} == {4}
+    assert {s.refine_factor for s in found} == {1.5}
+    assert [s.dim for s in found] == [28, 0, 0, 40, 0]
+    assert [(s.shift_limit, s.area_search_modus) for s in found] == [
+        (4, 1), (3, 1), (3, 2), (2, 2), (2, 2)]
+    # The cone stays the schedule's: three of each round's atan step, from its low-pass.
+    assert found[0].cone_aperture == 360
+    assert [s.cone_aperture for s in found[1:]] == pytest.approx([3 * r.step for r in rounds[1:]])
+    assert rounds[3].describe(4, *CZII) == (
+        "round 4: 1 iteration(s), high-pass 3 px, low-pass 19 px (25.3 A), cone 15.0 deg in "
+        "5.0 deg steps refined 2 times by 2 to 1.2 deg, particles at 40 px of 48; in-plane "
+        "20.0 deg in 4.0 deg steps refined to 1.0 deg; each level searches 1.5 steps of the "
+        "level before")
+    assert rounds[4].describe(5, *CZII).endswith("; no in-plane turn; each level searches 1.5 "
+                                                 "steps of the level before")
+    # Left out, every round as before.
+    assert search_rounds(*CZII, schedule="coarse_to_fine", global_rounds=1, highpass=None,
+                         inplane_range=None, refine_factor=None) == search_rounds(
+        *CZII, schedule="coarse_to_fine", global_rounds=1)
+
+
+def test_the_fixed_schedule_takes_a_low_pass_a_step_and_a_closed_cone() -> None:
+    (usual,) = search_rounds(*CZII, schedule="fixed")
+    assert (usual.low, usual.step, usual.cone_range) == (16, 5.0, 15.0)
+    (given,) = search_rounds(*CZII, schedule="fixed", lowpass=40, angular_steps=[4])
+    assert (given.low, given.step, given.cone_range) == (12, 4.0, 12.0)
+    # No cone: the axis stays and the particle turns about it, as far as given.
+    (axis,) = search_rounds(*CZII, schedule="fixed", cone_steps=[0], inplane_range=30)
+    settings = axis.settings(48)
+    assert (settings.cone_aperture, settings.inplane_range) == (0, 30)
+    assert "no cone: each particle keeps its axis; in-plane 30.0 deg" in axis.describe(1, *CZII)
+    (still,) = search_rounds(*CZII, schedule="fixed", cone_steps=[0])
+    assert still.settings(48).inplane_range == 0
+    assert "no angular search" in still.describe(1, *CZII)
+
+
+@pytest.mark.parametrize("given, refusal", [
+    ({"lowpass": [40, 30]}, r"one per round \(5 rounds\)"),
+    ({"lowpass": 0}, "above 0 A"),
+    ({"lowpass": 15}, "Nyquist"),
+    ({"lowpass": 40, "highpass": 12}, "between the high-pass"),
+    ({"highpass": 0}, "between the high-pass"),
+    ({"highpass": True}, "highpass takes Fourier px"),
+    ({"inplane_range": 400}, "from 0 to 360"),
+    ({"inplane_step": 0}, "above 0 and at most 180"),
+    ({"refine_factor": 0}, "refine_factor must be above 0"),
+    ({"search_box": 30.5}, "search_box takes whole px"),
+    ({"search_box": 50}, "at most the particles' 48 px box"),
+    ({"search_box": 24}, "which divides it"),
+    ({"search_box": 40, "global_rounds": 1, "global_full_box": True},
+     "leave out global_full_box"),
+])
+def test_dynamos_round_settings_out_of_range_are_refused(given, refusal) -> None:
+    with pytest.raises(ValueError, match=refusal):
+        search_rounds(*CZII, schedule="coarse_to_fine", **given)
+
+
+def test_a_low_pass_list_is_a_variable_and_the_rest_reach_only_the_search(
+        tmp_path: Path) -> None:
+    export = _export(tmp_path)
+    usual = _plan(export)
+    assert "lowpass_angstrom" not in usual.setup["variables"]
+    assert not {"high_px", "refine_factor", "inplane_range_deg"} & {
+        key for one in usual.setup["derived"]["rounds"] for key in one}
+    # The low-passes replace first to last, which the variables then leave empty.
+    listed = _plan(export, lowpass=[50, 40, 30, 25, 22])
+    assert listed.setup["variables"] == {
+        **usual.setup["variables"], "first_lowpass_angstrom": None,
+        "last_lowpass_angstrom": None, "lowpass_steps": None,
+        "lowpass_angstrom": [50.0, 40.0, 30.0, 25.0, 22.0]}
+    assert [s.low for s in listed.settings] == [3, 4, 5, 6, 7]
+    # The rest change the search and not the setup's results.
+    searched = _plan(export, highpass=1, inplane_step=3, refine_factor=1.5,
+                     shift_limit=[3, 3, 2, 2, 2], shift_centre="previous")
+    assert searched.setup["variables"] == usual.setup["variables"]
+    for channel, reference in usual.references.items():
+        np.testing.assert_array_equal(searched.references[channel], reference)
+    assert {(s.high, s.inplane_sampling, s.refine_factor, s.area_search_modus)
+            for s in searched.settings} == {(1.0, 3.0, 1.5, 2)}
+    assert [s.shift_limit for s in searched.settings] == [3, 3, 2, 2, 2]
+    assert [card["area_search"] for card in searched.cards] == ["3 3 3"] * 2 + ["2 2 2"] * 3
+    assert {(card["high"], card["inplane_sampling"], card["refine_factor"],
+             card["area_search_modus"]) for card in searched.cards} == {("1", "3", "1.5", "2")}
+    assert {(one["high_px"], one["inplane_sampling_deg"], one["refine_factor"])
+            for one in searched.setup["derived"]["rounds"]} == {(1.0, 3.0, 1.5)}
+    with pytest.raises(ValueError, match="shift_centre is 'box'"):
+        _plan(export, shift_centre="particle")
+    with pytest.raises(ValueError, match=r"one per round \(5 rounds\)"):
+        _plan(export, shift_limit=[3, 2])

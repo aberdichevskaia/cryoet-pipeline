@@ -231,7 +231,14 @@ _SETUP_OPTIONS = (
     "lowpass_steps", "mask_radius", "mask_edge", "mask_file", "global_rounds", "global_step",
     "global_full_box", "antialias", "cone_steps", "shift_limit", "data_folder",
     "symmetry_expansion", "symmetry_axis_offset", "rounds", "iterations_per_round",
-    "refine_levels", "early_stop", "stop_patience", "angular_step",
+    "refine_levels", "early_stop", "stop_patience", "angular_step", "lowpass", "highpass",
+    "inplane_range", "inplane_step", "refine_factor", "search_box", "shift_centre",
+)
+# What only a run the pipeline sets up has: each refused with a Dynamo project, whose
+# search is Dynamo's own.
+_NEW_RUN_OPTIONS = (
+    "rounds", "iterations_per_round", "refine_levels", "angular_step", "lowpass", "highpass",
+    "inplane_range", "inplane_step", "refine_factor", "search_box", "shift_centre",
 )
 
 
@@ -247,15 +254,16 @@ def _whole_numbers(text: str | None, flag: str) -> list[int] | None:
                          f"{text!r}") from None
 
 
-def _angles(text: str | None) -> list[float] | None:
-    """--angular-step: deg, one number or one per round."""
+def _numbers(text: str | None, flag: str, unit: str) -> list[float] | None:
+    """--angular-step, --lowpass and the rest given per round: numbers in `unit`, one or
+    one per round."""
 
     if text is None:
         return None
     try:
         return [float(one) for one in text.split()]
     except ValueError:
-        raise SystemExit(f"REFUSED: --angular-step takes degrees, one or one per round; got "
+        raise SystemExit(f"REFUSED: {flag} takes {unit}, one or one per round; got "
                          f"{text!r}") from None
 
 
@@ -344,11 +352,20 @@ def new_run(args: argparse.Namespace) -> int:
         global_rounds=args.global_rounds, global_step=args.global_step,
         global_full_box=args.global_full_box,
         cone_steps=[float(step) for step in args.cone_steps.split()],
-        shift_limit=args.shift_limit, antialias=args.antialias, workers=args.workers,
+        shift_limit=(SHIFT_LIMIT if args.shift_limit is None else
+                     _numbers(args.shift_limit, "--shift-limit", "px")),
+        antialias=args.antialias, workers=args.workers,
         rounds=args.rounds,
         iterations=_whole_numbers(args.iterations_per_round, "--iterations-per-round"),
         refine_levels=_whole_numbers(args.refine_levels, "--refine-levels"),
-        angular_steps=_angles(args.angular_step),
+        angular_steps=_numbers(args.angular_step, "--angular-step", "degrees"),
+        lowpass=_numbers(args.lowpass, "--lowpass", "A"),
+        highpass=_numbers(args.highpass, "--highpass", "Fourier px"),
+        inplane_range=_numbers(args.inplane_range, "--inplane-range", "degrees"),
+        inplane_step=_numbers(args.inplane_step, "--inplane-step", "degrees"),
+        refine_factor=_numbers(args.refine_factor, "--refine-factor", "numbers"),
+        search_box=_whole_numbers(args.search_box, "--search-box"),
+        shift_centre=None if args.shift_centre is None else args.shift_centre.split(),
     )
     if args.symmetry_expansion is not None:
         try:
@@ -448,6 +465,14 @@ def main() -> int:
     setup.add_argument("--schedule", default="fixed", choices=("fixed", "coarse_to_fine"))
     setup.add_argument("--first-lowpass", type=float, default=40.0, help="A (coarse_to_fine)")
     setup.add_argument("--last-lowpass", type=float, default=22.0, help="A (coarse_to_fine)")
+    setup.add_argument("--lowpass", default=None,
+                       help='A, one number or one per round, "40 33 28 25 22": each round\'s '
+                       "low-pass in place of the schedule's (first to last for coarse_to_fine, "
+                       "16 Fourier px for fixed), Dynamo's low; not with --first-lowpass, "
+                       "--last-lowpass or --lowpass-steps")
+    setup.add_argument("--highpass", default=None,
+                       help="Fourier px, one number or one per round: Dynamo's high, the band's "
+                       "low end (default 2)")
     setup.add_argument("--diameter", type=float, default=290.0,
                        help="A, the particle where it is widest: the angular steps and the mask")
     setup.add_argument("--lowpass-steps", default="angstrom", choices=("angstrom", "fourier"))
@@ -470,7 +495,23 @@ def main() -> int:
                        help="not Dynamo's: low-pass every map to the global rounds' smaller box "
                        "before shrinking it, so finer noise does not fold into their band")
     setup.add_argument("--cone-steps", default="3",
-                       help='the cones\' width in steps: one number or one per round, "5 5 3 3 3"')
+                       help='the cones\' width in steps: one number or one per round, "5 5 3 3 3"; '
+                       "0 keeps each particle's axis and turns it in plane only")
+    setup.add_argument("--inplane-range", default=None,
+                       help="deg, one number or one per round: Dynamo's inplane_range, how far "
+                       "the search turns a particle about its axis (default the cone's width; "
+                       "360 for the global rounds)")
+    setup.add_argument("--inplane-step", default=None,
+                       help="deg, one number or one per round: Dynamo's inplane_sampling "
+                       "(default the round's angular step)")
+    setup.add_argument("--refine-factor", default=None,
+                       help="one number or one per round: Dynamo's refine_factor, each "
+                       "refinement level's range in steps of the level before (default 2; the "
+                       "step halves whatever it is)")
+    setup.add_argument("--search-box", default=None,
+                       help="px, even, one number or one per round: Dynamo's dim, the box each "
+                       "round searches in, downsampled from the particles' (default the full box; "
+                       "the global rounds' own smaller box); not with --global-full-box")
     setup.add_argument("--rounds", type=int, default=None,
                        help="how many rounds (default the schedule's: 5 for coarse_to_fine, "
                        "its low-pass in equal steps from first to last; 1 for fixed)")
@@ -480,8 +521,9 @@ def main() -> int:
                        "which runs only the first so many of the plan")
     setup.add_argument("--refine-levels", default=None,
                        help="how often each iteration refines its angular grid around a "
-                       "particle's best angle, halving the step: 0 to 4, one number or one per "
-                       "round (default 2, three passes against the iteration's one reference)")
+                       "particle's best angle, halving the step: 0 or more, one number or one "
+                       "per round (default 2, three passes against the iteration's one "
+                       "reference)")
     setup.add_argument("--early-stop", default=None, choices=EARLY_STOP,
                        help="fsc: end a round once no class's even/odd FSC at 0.5 reaches a "
                        "finer shell than its best, and go on with the next round; off "
@@ -489,9 +531,14 @@ def main() -> int:
     setup.add_argument("--stop-patience", type=int, default=None,
                        help="with --early-stop fsc: iterations in a row without a finer shell "
                        "that end a round (default 1, as RELION's auto-refine)")
-    setup.add_argument("--shift-limit", type=float, default=SHIFT_LIMIT,
-                       help="px of the particles' box: how far a particle may move from its "
-                       f"box centre in every round (default {SHIFT_LIMIT:g})")
+    setup.add_argument("--shift-limit", default=None,
+                       help="px of the particles' box, one number or one per round: how far a "
+                       "particle may move from its shift centre, Dynamo's area_search "
+                       f"(default {SHIFT_LIMIT:g})")
+    setup.add_argument("--shift-centre", default=None,
+                       help="box or previous, one or one per round: where the shift limit is "
+                       "measured from, the box centre (default; Dynamo's area_search_modus 1) "
+                       "or the shift the iteration starts from (modus 2)")
     setup.add_argument("--data-folder", default="particles")
     setup.add_argument("--symmetry-expansion", type=int, default=None, metavar="N",
                        help="not Dynamo's: read every particle N times, turned by k * 360 / N "
@@ -508,6 +555,14 @@ def main() -> int:
         parser.error("--stop-patience goes with --early-stop fsc")
     if args.stop_patience is not None and args.stop_patience < 1:
         parser.error("--stop-patience is a whole number of iterations, at least 1")
+    if args.lowpass is not None:
+        ends = [name for name in ("first_lowpass", "last_lowpass", "lowpass_steps")
+                if getattr(args, name) != parser.get_default(name)]
+        if ends:
+            parser.error("--lowpass gives every round's low-pass; leave out "
+                         + ", ".join(f"--{name.replace('_', '-')}" for name in ends))
+    if args.search_box is not None and args.global_full_box:
+        parser.error("--search-box gives every round's box; leave out --global-full-box")
 
     given = [args.project is not None, args.export is not None, args.source is not None,
              args.split is not None]
@@ -558,9 +613,7 @@ def main() -> int:
     if args.antialias:
         parser.error("--antialias sets up a new run; a Dynamo project searches as Dynamo set "
                      "it up")
-    shaped = [name for name in ("rounds", "iterations_per_round", "refine_levels",
-                                "angular_step")
-              if getattr(args, name) is not None]
+    shaped = [name for name in _NEW_RUN_OPTIONS if getattr(args, name) is not None]
     if shaped:
         parser.error(", ".join(f"--{name.replace('_', '-')}" for name in shaped)
                      + " sets up a new run; a Dynamo project searches as Dynamo set it up "

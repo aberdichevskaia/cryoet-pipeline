@@ -95,12 +95,14 @@ class SymmetryExpansion:
         half_turn = 180.0 / self.order
         found = []
         for number, round_ in enumerate(rounds, 1):
+            # The in-plane range and step are the cone's unless [mra] inplane_range_deg or
+            # inplane_step_deg gave them (mra_setup.Round).
+            reach = round_.inplane_range_deg / 2 + round_.inplane_sampling_deg
             if round_.is_global:
                 found.append(f"round {number} searches every orientation")
-            elif round_.cone_range / 2 + round_.sampling >= half_turn:
-                found.append(f"round {number} turns in plane by up to "
-                             f"{round_.cone_range / 2 + round_.sampling:g} deg, not below "
-                             f"{half_turn:g}")
+            elif reach >= half_turn:
+                found.append(f"round {number} turns in plane by up to {reach:g} deg, not "
+                             f"below {half_turn:g}")
         return found
 
 

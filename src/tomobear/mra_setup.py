@@ -90,8 +90,23 @@ REFINE_LEVELS = 2
 halving the step, unless `refine_levels` is given: 2 is three passes over the angles,
 all against the one reference of that iteration (Dynamo's `refine`; dynamo_mra_setup.m's
 2). The reference changes only between iterations."""
-MAX_REFINE_LEVELS = 4
-"""The most `SearchSettings` takes."""
+HIGHPASS = 2.0
+"""Every round's high-pass in Fourier pixels of the particles' box unless `highpass` is
+given (Dynamo's `high` default, and dynamo_mra_setup.m's)."""
+REFINE_FACTOR = 2.0
+"""Each refinement level's range in steps of the level before unless `refine_factor` is
+given (Dynamo's `refine_factor` default, and dynamo_mra_setup.m's). The step is halved
+at every level whatever the factor (`dynamo_search.next_level`)."""
+FIXED_LOWPASS_PX = 16
+"""The 'fixed' schedule's low-pass in Fourier pixels unless `lowpass` is given."""
+FIXED_STEP = 5.0
+"""The 'fixed' schedule's angular step in deg unless `angular_steps` is given."""
+SHIFT_CENTRES = {"box": 1, "previous": 2}
+"""Where a round's shift sphere is centred, by Dynamo's `area_search_modus`: on the box
+centre (1, dynamo_mra_setup.m's, `SHIFT_CENTRE`), or on the shift the particle had when
+the search began, each refinement level then on the level before's (2). Dynamo's 0, 3
+and 4 are not ported."""
+SHIFT_CENTRE = "box"
 LOWPASS_STEPS = ("angstrom", "fourier")
 TAG, SHIFTS, ANGLES, FTYPE, TILTS, PIXEL = 0, slice(3, 6), slice(6, 9), 12, slice(13, 15), 35
 """The export table's columns the setup reads (Dynamo's 1, 4-6, 7-9, 13, 14-15, 36)."""
@@ -226,33 +241,94 @@ class Round:
     is_global: bool
     antialias: bool = False
     """Not Dynamo's: maps low-passed to the Nyquist of `dim` before they are shrunk."""
+    inplane_range: float | None = None
+    """The in-plane range's full opening in deg when `inplane_range` gave it; None: the
+    cone's, `cone_range`, as every round had it before 2026-12-15."""
+    inplane_sampling: float | None = None
+    """The in-plane step in deg when `inplane_step` gave it; None: the cone's,
+    `sampling`."""
+    high: float = HIGHPASS
+    """The high-pass, in Fourier pixels of the box."""
+    refine_factor: float = REFINE_FACTOR
 
-    def settings(self, box: int, shift_limit: float = SHIFT_LIMIT) -> SearchSettings:
+    @property
+    def inplane_range_deg(self) -> float:
+        return self.cone_range if self.inplane_range is None else self.inplane_range
+
+    @property
+    def inplane_sampling_deg(self) -> float:
+        return self.sampling if self.inplane_sampling is None else self.inplane_sampling
+
+    def settings(self, box: int, shift_limit: float = SHIFT_LIMIT,
+                 shift_centre: str = SHIFT_CENTRE) -> SearchSettings:
         return SearchSettings(
             cone_aperture=self.cone_range, cone_sampling=self.sampling,
-            inplane_range=self.cone_range, inplane_sampling=self.sampling, refine=self.refine,
-            refine_factor=2.0, high=2.0, low=float(self.low), shift_limit=float(shift_limit),
-            area_search_modus=1, dim=0 if self.dim == box else self.dim,
-            antialias=self.antialias,
+            inplane_range=self.inplane_range_deg, inplane_sampling=self.inplane_sampling_deg,
+            refine=self.refine, refine_factor=float(self.refine_factor),
+            high=float(self.high), low=float(self.low), shift_limit=float(shift_limit),
+            area_search_modus=SHIFT_CENTRES[shift_centre],
+            dim=0 if self.dim == box else self.dim, antialias=self.antialias,
         )
 
-    def describe(self, number: int, box: int, pixel_size: float) -> str:
-        """The round as dynamo_mra_setup.m printed it."""
+    def record(self) -> dict[str, Any]:
+        """The round in setup.derived.rounds. What the keys of 2026-12-15 change is
+        named only when it is not the rule's, so a plan asked for as before records its
+        rounds as before."""
 
+        made: dict[str, Any] = {
+            "iterations": self.iterations, "low_px": self.low, "step_deg": self.step,
+            "cone_range_deg": self.cone_range, "sampling_deg": self.sampling,
+            "refine": self.refine, "dim_px": self.dim, "global": self.is_global,
+        }
+        if self.inplane_range is not None:
+            made["inplane_range_deg"] = self.inplane_range
+        if self.inplane_sampling is not None:
+            made["inplane_sampling_deg"] = self.inplane_sampling
+        if self.high != HIGHPASS:
+            made["high_px"] = self.high
+        if self.refine_factor != REFINE_FACTOR:
+            made["refine_factor"] = self.refine_factor
+        return made
+
+    def describe(self, number: int, box: int, pixel_size: float) -> str:
+        """The round as dynamo_mra_setup.m printed it, and what the keys of 2026-12-15
+        change in it when they do."""
+
+        finest = f"{self.sampling / 2 ** self.refine:.1f}"
         if self.is_global:
             search = (f"every orientation, 360 deg in {self.sampling:.1f} deg steps refined "
-                      f"{self.refine} times by 2 to {self.sampling / 2 ** self.refine:.1f} deg, "
+                      f"{self.refine} times by 2 to {finest} deg, "
                       f"particles at {self.dim} px of {box}")
             if self.antialias:
                 search += " (low-passed to its Nyquist first)"
         else:
             # Cone rounds refine as global ones do; until 2026-11-22 this line left it
             # out, and a cone round read as coarser than the global round before it.
-            search = (f"cone and in-plane {self.cone_range:.1f} deg in {self.step:.1f} deg "
-                      f"steps refined {self.refine} times by 2 to "
-                      f"{self.sampling / 2 ** self.refine:.1f} deg")
-        return (f"round {number}: {self.iterations} iteration(s), low-pass {self.low} px "
-                f"({box * pixel_size / self.low:.1f} A), {search}")
+            which = "cone and in-plane" if self.inplane_range is None else "cone"
+            search = (f"{which} {self.cone_range:.1f} deg in {self.step:.1f} deg "
+                      f"steps refined {self.refine} times by 2 to {finest} deg")
+            if self.cone_range == 0:
+                search = ("no angular search: each particle keeps its orientation"
+                          if self.inplane_range_deg == 0 else
+                          "no cone: each particle keeps its axis")
+            if self.dim != box:
+                search += f", particles at {self.dim} px of {box}"
+                if self.antialias:
+                    search += " (low-passed to its Nyquist first)"
+        if self.inplane_range_deg == 0:
+            if self.is_global or self.cone_range != 0:
+                search += "; no in-plane turn"
+        elif self.inplane_range is not None or self.inplane_sampling is not None:
+            search += (f"; in-plane {self.inplane_range_deg:.1f} deg in "
+                       f"{self.inplane_sampling_deg:.1f} deg steps refined to "
+                       f"{self.inplane_sampling_deg / 2 ** self.refine:.1f} deg")
+        if self.refine_factor != REFINE_FACTOR:
+            search += (f"; each level searches {self.refine_factor:g} steps of the level "
+                       "before")
+        band = f"low-pass {self.low} px ({box * pixel_size / self.low:.1f} A)"
+        if self.high != HIGHPASS:
+            band = f"high-pass {self.high:g} px, " + band
+        return f"round {number}: {self.iterations} iteration(s), {band}, {search}"
 
 
 def _matlab_round(value: float) -> int:
@@ -299,25 +375,74 @@ def _per_round(name: str, value: int | Sequence[int] | None, default: int, count
 
 def _angular_steps(value: Sequence[float] | None, count: int, schedule: str,
                    global_step: float | None) -> list[float] | None:
-    """`angular_steps` for each of `count` rounds, or None to take each round's atan step."""
+    """`angular_steps` for each of `count` rounds, or None to take each round's own step:
+    atan(resolution / diameter), or the 'fixed' schedule's 5 deg."""
 
     if value is None:
         return None
-    steps = [float(one) for one in value]
-    if schedule != "coarse_to_fine":
-        raise ValueError("angular_steps is for 'coarse_to_fine'; the 'fixed' schedule "
-                         "searches in Dynamo's 5 deg steps")
     if global_step is not None:
         raise ValueError("angular_steps sets the global rounds' step too; leave out "
                          "global_step")
-    if len(steps) == 1:
-        steps = steps * count
-    if len(steps) != count:
-        raise ValueError(f"angular_steps is one step or one per round ({count} rounds); got "
-                         f"{len(steps)}: {steps}")
+    steps = _each_round("angular_steps", value, count, "deg", float)
+    assert steps is not None
     if not all(0 < one <= 180 for one in steps):
         raise ValueError(f"angular_steps must be above 0 and at most 180 deg; got {steps}")
     return steps
+
+
+def _each_round(name: str, value: Any, count: int, unit: str = "",
+                kind: Callable[[Any], Any] = float) -> list[Any] | None:
+    """`value` for each of `count` rounds: one value for every round, or a list with one
+    per round; None when not given."""
+
+    if value is None:
+        return None
+    given = list(value) if isinstance(value, (list, tuple)) else [value]
+    try:
+        values = [kind(one) for one in given]
+    except (TypeError, ValueError):
+        values = []
+    if not values or any(isinstance(one, bool) for one in given):
+        raise ValueError(f"{name} takes {unit + ', ' if unit else ''}one for every round or "
+                         f"one per round; got {value!r}")
+    if len(values) == 1:
+        values = values * count
+    if len(values) != count:
+        raise ValueError(f"{name} is one value or one per round ({count} rounds); got "
+                         f"{len(values)}: {values}")
+    return values
+
+
+def _whole_px(value: Any) -> int:
+    """A whole number of px, refused (ValueError) when it has a fraction."""
+    if float(value) != int(value):
+        raise ValueError(f"{value!r} is not whole")
+    return int(value)
+
+
+def _shift_centres(value: str | Sequence[str] | None, count: int) -> list[str]:
+    """Each round's shift centre (`SHIFT_CENTRES`), 'box' where not given."""
+
+    centres = _each_round("shift_centre", value, count, "'box' or 'previous'", str)
+    if centres is None:
+        return [SHIFT_CENTRE] * count
+    wrong = [one for one in centres if one not in SHIFT_CENTRES]
+    if wrong:
+        raise ValueError(f"shift_centre is 'box' (the box centre) or 'previous' (the shift "
+                         f"the search starts from), one or one per round; got {wrong}")
+    return centres
+
+
+def _shift_limits(value: float | Sequence[float], count: int, box: int) -> list[float]:
+    """Each round's shift limit in px, every one above 0 and below half the box."""
+
+    limits = _each_round("shift_limit", value, count, "px")
+    assert limits is not None
+    wrong = [one for one in limits if not 0 < one < box / 2]
+    if wrong:
+        raise ValueError(f"shift_limit must be above 0 and below half the {box} px box, got "
+                         + " ".join(f"{one:g}" for one in wrong))
+    return limits
 
 
 def schedule_shape(
@@ -348,8 +473,8 @@ def schedule_shape(
         raise ValueError("the 'coarse_to_fine' schedule steps from the first low-pass to the "
                          f"last, so it needs at least 2 rounds, not {count}")
     per_round = _per_round("iterations", iterations, ITERATIONS[schedule], count, 1)
-    levels = _per_round("refine_levels", refine_levels, REFINE_LEVELS, count, 0,
-                        MAX_REFINE_LEVELS)
+    # No upper limit, as in Dynamo; before 2026-12-15 the kernel took at most 4.
+    levels = _per_round("refine_levels", refine_levels, REFINE_LEVELS, count, 0)
     return count, per_round, levels
 
 
@@ -371,6 +496,12 @@ def search_rounds(
     iterations: int | Sequence[int] | None = None,
     refine_levels: int | Sequence[int] | None = None,
     angular_steps: Sequence[float] | None = None,
+    lowpass: float | Sequence[float] | None = None,
+    highpass: float | Sequence[float] | None = None,
+    inplane_range: float | Sequence[float] | None = None,
+    inplane_step: float | Sequence[float] | None = None,
+    refine_factor: float | Sequence[float] | None = None,
+    search_box: int | Sequence[int] | None = None,
 ) -> list[Round]:
     """Every round's search, as dynamo_mra_setup.m set it up (see its header).
 
@@ -390,34 +521,69 @@ def search_rounds(
     global round from `global_step` at least as often as it takes to reach its step.
 
     `angular_steps` (deg, one for every round or one per round; not dynamo_mra_setup.m's)
-    replaces each round's atan step: a global round searches every orientation on it and
-    a cone is `cone_steps` of it wide, and each refines `refine_levels` times, no more.
-    It replaces `global_step` too, so the two are refused together, and the 'fixed'
-    schedule's 5 deg, which is Dynamo's.
+    replaces each round's atan step, or the 'fixed' schedule's 5 deg: a global round
+    searches every orientation on it and a cone is `cone_steps` of it wide, and each
+    refines `refine_levels` times, no more. It replaces `global_step` too, so the two
+    are refused together.
+
+    The rest is what Dynamo sets in every round and dynamo_mra_setup.m fixed (2026-12-15),
+    each one value for every round or one per round, the rule's where not given:
+    `lowpass` (A) replaces the low-passes the schedule steps through ('fixed''s 16
+    Fourier px too), in any order, each round's atan step then taken from its own;
+    `highpass` (Fourier px of the particles' box, Dynamo's `high`, 2); `inplane_range`
+    and `inplane_step` (deg, Dynamo's `inplane_range` and `inplane_sampling`), the cone's
+    unless given, in a global round too; `refine_factor` (Dynamo's, 2: each level searches
+    this many of the level before's steps, the step halved whatever it is); `search_box`
+    (px, Dynamo's `dim`), the box each round searches at, where the rule shrinks global
+    rounds only, refused with `global_full_box`. `cone_steps` may be 0: no search of the
+    axis, which then stays 0 at every level, as in Dynamo.
     """
 
     count, per_round, levels = schedule_shape(schedule, rounds, iterations, refine_levels)
     given_steps = _angular_steps(angular_steps, count, schedule, global_step)
     size = box * pixel_size
+    given_lows = _each_round("lowpass", lowpass, count, "A")
+    if given_lows is not None and not all(one > 0 for one in given_lows):
+        raise ValueError(f"lowpass must be above 0 A; got {given_lows}")
     if schedule == "fixed":
-        lows, steps = [16], [5.0]
+        lows, steps = [FIXED_LOWPASS_PX], [FIXED_STEP]
+        if given_lows is not None:
+            lows = [_matlab_round(size / value) for value in given_lows]
     else:
-        if lowpass_steps == "angstrom":
+        if given_lows is not None:
+            lows = [_matlab_round(size / value) for value in given_lows]
+        elif lowpass_steps == "angstrom":
             lows = [_matlab_round(size / value)
                     for value in _linspace(first_lowpass, last_lowpass, count)]
         else:
             lows = [_matlab_round(value)
                     for value in _linspace(size / first_lowpass, size / last_lowpass, count)]
         steps = [_matlab_round(10 * math.degrees(math.atan(size / low / diameter))) / 10
-                 for low in lows]
-        if given_steps is not None:
-            steps = given_steps
+                 if low > 0 else 180.0 for low in lows]
+    if given_steps is not None:
+        steps = given_steps
     if len(cone_steps) not in (1, count):
         raise ValueError(f"cone_steps must be one number of steps or one per round ({count} "
                          f"rounds), got {list(cone_steps)}")
     if not 0 <= global_rounds <= count:
         raise ValueError(f"global_rounds must be from 0 to the schedule's {count} rounds, got "
                          f"{global_rounds}")
+    highs = _each_round("highpass", highpass, count, "Fourier px") or [HIGHPASS] * count
+    ranges = _each_round("inplane_range", inplane_range, count, "deg")
+    if ranges is not None and not all(0 <= one <= 360 for one in ranges):
+        raise ValueError(f"inplane_range must be from 0 to 360 deg; got {ranges}")
+    inplane_steps = _each_round("inplane_step", inplane_step, count, "deg")
+    if inplane_steps is not None and not all(0 < one <= 180 for one in inplane_steps):
+        raise ValueError(f"inplane_step must be above 0 and at most 180 deg; got "
+                         f"{inplane_steps}")
+    factors = (_each_round("refine_factor", refine_factor, count)
+               or [REFINE_FACTOR] * count)
+    if not all(one > 0 for one in factors):
+        raise ValueError(f"refine_factor must be above 0; got {factors}")
+    boxes = _each_round("search_box", search_box, count, "whole px", _whole_px)
+    if boxes is not None and global_full_box:
+        raise ValueError("search_box sets the box of every round, the global ones too; "
+                         "leave out global_full_box")
     widths = list(cone_steps) * count if len(cone_steps) == 1 else list(cone_steps)
     made = []
     for index in range(count):
@@ -430,17 +596,28 @@ def search_rounds(
             if global_step is not None:
                 sampling = global_step
                 refine = max(levels[index], math.ceil(math.log2(global_step / steps[index])))
-        if not 2 < lows[index] <= box / 2:
+        if boxes is not None:
+            dim = boxes[index]
+            if not (dim % 2 == 0 and 4 <= dim <= box):
+                raise ValueError(f"round {index + 1}'s search_box, {dim} px, must be even, "
+                                 f"at least 4 and at most the particles' {box} px box")
+        high = highs[index]
+        if not 0 < high < lows[index] <= box / 2:
             raise ValueError(f"round {index + 1}'s low-pass, {lows[index]} Fourier px, is not "
-                             f"between the high-pass (2 px) and the {box} px box's Nyquist "
-                             f"({box / 2:g} px)")
+                             f"between the high-pass ({high:g} px) and the {box} px box's "
+                             f"Nyquist ({box / 2:g} px)")
         shrunk = antialias and dim < box
         if not dim_is_ported(dim, box) and not (shrunk and dim % 2 == 0 and dim >= 4):
             raise ValueError(f"round {index + 1} would search at dim {dim} of the {box} px box, "
                              "which divides it: Dynamo bins then, and the port does not "
                              "(it does with antialias)")
-        made.append(Round(per_round[index], lows[index], steps[index], round(cone_range, 6),
-                          round(sampling, 6), refine, dim, is_global, shrunk))
+        made.append(Round(
+            per_round[index], lows[index], steps[index], round(cone_range, 6),
+            round(sampling, 6), refine, dim, is_global, shrunk,
+            inplane_range=None if ranges is None else round(ranges[index], 6),
+            inplane_sampling=None if inplane_steps is None else round(inplane_steps[index], 6),
+            high=float(high), refine_factor=float(factors[index]),
+        ))
     return made
 
 
@@ -728,12 +905,19 @@ def make_plan(
     global_step: float | None = None,
     global_full_box: bool = False,
     cone_steps: Sequence[float] = (3,),
-    shift_limit: float = SHIFT_LIMIT,
+    shift_limit: float | Sequence[float] = SHIFT_LIMIT,
     antialias: bool = False,
     rounds: int | None = None,
     iterations: int | Sequence[int] | None = None,
     refine_levels: int | Sequence[int] | None = None,
     angular_steps: Sequence[float] | None = None,
+    lowpass: float | Sequence[float] | None = None,
+    highpass: float | Sequence[float] | None = None,
+    inplane_range: float | Sequence[float] | None = None,
+    inplane_step: float | Sequence[float] | None = None,
+    refine_factor: float | Sequence[float] | None = None,
+    search_box: int | Sequence[int] | None = None,
+    shift_centre: str | Sequence[str] | None = None,
     subset: int = SUBSET,
     symmetry_expansion: SymmetryExpansion | None = None,
     workers: int = 1,
@@ -767,6 +951,16 @@ def make_plan(
     place of its atan step; like `global_step` it is one of the variables, and only when
     given, so that the runs asked for before it keep their fingerprints.
 
+    What Dynamo sets in every round and dynamo_mra_setup.m fixed (2026-12-15; each one
+    value or one per round, `search_rounds`): `lowpass` (A) replaces the low-passes of
+    the schedule, and is one of the variables when given, as the low-pass is; the first
+    and last low-pass and their steps, which it replaces, are then None among them.
+    `highpass`, `inplane_range`, `inplane_step`, `refine_factor` and `search_box` change
+    only what the iterations search, as `shift_limit` (now one or one per round) and
+    `shift_centre` ('box', the box centre, as before, or 'previous', the shift the search
+    starts from: Dynamo's area_search_modus 1 and 2) do, so like them they are no
+    variables: each iteration's record holds them.
+
     `symmetry_expansion` (not Dynamo's, docs/symmetry_expansion.md) reads every particle
     n times, turned about the reference's n-fold axis (`RegistryParticles.expanded`), and
     symmetrises a 'map' seed over the same turns, since that is what the copies average
@@ -793,13 +987,16 @@ def make_plan(
     if global_full_box and not global_rounds:
         raise ValueError("global_full_box changes only global rounds; give global_rounds too")
     _angular_steps(angular_steps, round_count, schedule, global_step)
-    if antialias and (not global_rounds or global_full_box):
+    # With search_box a round of any kind may search at a smaller box; whether one does
+    # is known with the particles' box, below.
+    if antialias and search_box is None and (not global_rounds or global_full_box):
         raise ValueError("antialias changes only global rounds searched at a smaller box; give "
                          "global_rounds, without global_full_box")
     cone_steps = list(cone_steps)
-    if len(cone_steps) not in (1, round_count) or not all(step > 0 for step in cone_steps):
-        raise ValueError(f"cone_steps must be one positive number of steps or one per round "
+    if len(cone_steps) not in (1, round_count) or not all(step >= 0 for step in cone_steps):
+        raise ValueError(f"cone_steps must be one number of steps, 0 or more, or one per round "
                          f"({round_count} rounds), got {cone_steps}")
+    centres = _shift_centres(shift_centre, round_count)
     if symmetry_expansion is not None and global_rounds:
         raise ValueError("a global round would carry the copies of a symmetry expansion onto "
                          "each other's turns; expand for local searches only (global_rounds 0)")
@@ -816,10 +1013,9 @@ def make_plan(
         log(f"symmetry expansion: {symmetry_expansion.describe()}, {expanded_from:,} "
             f"particles to {len(particles.table):,} copies (copy k of tag t is t + k * {stride})")
     box, pixel_size, count = particles.box, particles.pixel_size, len(particles.table)
-    if not 0 < shift_limit < box / 2:
-        raise ValueError(f"shift_limit must be above 0 and below half the {box} px box, got "
-                         f"{shift_limit:g}")
-    if schedule == "coarse_to_fine" and not 2 * pixel_size <= last_lowpass < first_lowpass:
+    limits = _shift_limits(shift_limit, round_count, box)
+    if (schedule == "coarse_to_fine" and lowpass is None
+            and not 2 * pixel_size <= last_lowpass < first_lowpass):
         raise ValueError(f"last_lowpass must lie between Nyquist ({2 * pixel_size:.1f} A) and "
                          f"first_lowpass ({first_lowpass:g} A)")
     nref = len(seeds)
@@ -865,8 +1061,14 @@ def make_plan(
         last_lowpass=last_lowpass, diameter=diameter, lowpass_steps=lowpass_steps,
         global_rounds=global_rounds, global_step=global_step, global_full_box=global_full_box,
         cone_steps=cone_steps, antialias=antialias, rounds=rounds, iterations=iterations,
-        refine_levels=refine_levels, angular_steps=angular_steps,
+        refine_levels=refine_levels, angular_steps=angular_steps, lowpass=lowpass,
+        highpass=highpass, inplane_range=inplane_range, inplane_step=inplane_step,
+        refine_factor=refine_factor, search_box=search_box,
     )
+    if antialias and search_box is not None and not any(round_.dim < box
+                                                        for round_ in searches):
+        raise ValueError("antialias changes only rounds searched at a smaller box than the "
+                         f"particles' {box} px, and none is")
     if symmetry_expansion is not None:
         problems = symmetry_expansion.reach_problems(searches)
         if problems:
@@ -904,10 +1106,18 @@ def make_plan(
         notes.append(_seed_note(channel, kind, int(np.sum(group == channel)), reference_file))
     for number, round_ in enumerate(searches, 1):
         log(round_.describe(number, box, pixel_size))
-    log(f"shifts: up to {shift_limit:g} px ({shift_limit * pixel_size:.1f} A) from the box "
-        "centre in every round")
+    if len(set(limits)) == 1 and set(centres) == {SHIFT_CENTRE}:
+        log(f"shifts: up to {limits[0]:g} px ({limits[0] * pixel_size:.1f} A) from the box "
+            "centre in every round")
+    else:
+        for number, (limit, centre) in enumerate(zip(limits, centres, strict=True), 1):
+            where = ("the box centre" if centre == "box"
+                     else "the shift each search starts from")
+            log(f"shifts in round {number}: up to {limit:g} px ({limit * pixel_size:.1f} A) "
+                f"from {where}")
 
-    settings = [round_.settings(box, shift_limit) for round_ in searches
+    settings = [round_.settings(box, limit, centre)
+                for round_, limit, centre in zip(searches, limits, centres, strict=True)
                 for _ in range(round_.iterations)]
     mra = [nref > 1] * len(settings)
     cards = [{key: str(value) for key, value in
@@ -923,9 +1133,11 @@ def make_plan(
         "variables": {
             "seeds": seeds, "subset": int(subset), "rng_seed": RNG_SEED, **origin,
             "schedule": schedule,
-            "first_lowpass_angstrom": float(first_lowpass),
-            "last_lowpass_angstrom": float(last_lowpass), "diameter_angstrom": float(diameter),
-            "lowpass_steps": lowpass_steps, "global_rounds": int(global_rounds),
+            "first_lowpass_angstrom": None if lowpass is not None else float(first_lowpass),
+            "last_lowpass_angstrom": None if lowpass is not None else float(last_lowpass),
+            "diameter_angstrom": float(diameter),
+            "lowpass_steps": None if lowpass is not None else lowpass_steps,
+            "global_rounds": int(global_rounds),
             "global_step_deg": None if global_step is None else float(global_step),
             "global_full_box": bool(global_full_box),
             "cone_steps": [float(step) for step in cone_steps],
@@ -940,14 +1152,14 @@ def make_plan(
         "derived": {
             "particles": count, "box_px": box, "pixel_size_angstrom": pixel_size,
             "mask": mask_note,
-            "rounds": [{"iterations": r.iterations, "low_px": r.low, "step_deg": r.step,
-                        "cone_range_deg": r.cone_range, "sampling_deg": r.sampling,
-                        "refine": r.refine, "dim_px": r.dim, "global": r.is_global}
-                       for r in searches],
+            "rounds": [r.record() for r in searches],
         },
     }
     if angular_steps is not None:
         setup["variables"]["angular_step_deg"] = [round_.step for round_ in searches]
+    if lowpass is not None:
+        setup["variables"]["lowpass_angstrom"] = [
+            float(one) for one in _each_round("lowpass", lowpass, round_count, "A") or []]
     if symmetry_expansion is not None:
         setup["variables"]["symmetry_expansion"] = symmetry_expansion.record()
         setup["derived"]["particles_before_expansion"] = expanded_from
@@ -964,7 +1176,8 @@ def make_plan(
     )
 
 
-__all__ = ["ITERATIONS", "MAX_REFINE_LEVELS", "REFINE_LEVELS", "ROUNDS", "SHIFT_LIMIT",
+__all__ = ["FIXED_LOWPASS_PX", "FIXED_STEP", "HIGHPASS", "ITERATIONS", "REFINE_FACTOR",
+           "REFINE_LEVELS", "ROUNDS", "SHIFT_CENTRE", "SHIFT_CENTRES", "SHIFT_LIMIT",
            "START_POSES", "SUBSET", "ClassSelection", "ExportParticles",
            "Particles", "Round", "class_selection", "make_plan", "plan_from_classes",
            "plan_from_export",

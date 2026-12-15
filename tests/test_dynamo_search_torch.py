@@ -183,3 +183,26 @@ def test_particles_dealt_among_devices_are_searched_as_on_one():
         np.testing.assert_array_equal(shift, e_shift)
         assert cc == e_cc
     assert [result[2] for result in again] == [result[2] for result in found]
+
+
+@pytest.mark.parametrize("changes", [
+    {"cone_aperture": 0, "inplane_range": 30, "refine": 2},
+    {"refine_factor": 1.5, "refine": 2},
+    {"high": 3, "inplane_range": 0},
+])
+def test_in_float64_the_ranges_dynamo_lets_be_set_search_as_numpy_does(changes):
+    # [mra] keys of 2026-12-15 reach both kernels: a closed range, another refine
+    # factor, another high-pass.
+    truth = np.array([30.0, 60.0, -45.0])
+    particle, phantom = _particle(truth, [1.2, -0.7, 0.4])
+    mask = core.search_mask(BOX, 18.0)
+    settings = core.SearchSettings(**{**vars(SETTINGS), **changes})
+    start = truth + np.array([4.0, -3.0, 5.0])
+    expected = core.refine_particle(particle, phantom, mask, start, [0.5, 0, 0], TILTS, settings)
+    found = gpu.refine_particle_torch(particle, phantom, mask, start, [0.5, 0, 0], TILTS,
+                                      settings, dtype=torch.float64, chunk=16)
+    np.testing.assert_allclose(found.angles, expected.angles, atol=1e-9)
+    np.testing.assert_allclose(found.shift, expected.shift, atol=1e-9)
+    assert found.correlation == pytest.approx(expected.correlation, abs=1e-9)
+    assert [level["candidate_count"] for level in found.levels] == [
+        level["candidate_count"] for level in expected.levels]

@@ -415,7 +415,7 @@ round's `iterations` and `refine`.
    zero over the added iterations.
 2. More, finer steps of the band from the first low-pass to the last:
    `[mra] rounds`. `cone_steps` and `global_rounds` must still fit the rounds.
-3. A finer final angle in each iteration: `[mra] refine_levels`, 0 to 4, one
+3. A finer final angle in each iteration: `[mra] refine_levels`, 0 or more, one
    number or one per round. Each level adds a pass for every particle, so each
    iteration takes longer. It does not let classes settle.
 4. More iterations without paying for the settled ones: `[mra] early_stop =

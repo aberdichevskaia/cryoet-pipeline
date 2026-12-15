@@ -155,6 +155,20 @@ def test_every_unknown_key_is_named_at_once():
         assert expected in message
 
 
+def test_a_key_one_character_from_its_sections_own_is_not_sent_elsewhere():
+    # [mra] lowpass_angstrom (2026-12-15) is [pick] low_pass_angstrom less its
+    # underscore: moved as told, it would change every MRA round's low-pass.
+    config = _lane("gag-bin8")
+    config["pick"]["lowpass_angstrom"] = 25.0
+    config["mra"] = {"low_pass_angstrom": 30.0}
+    assert run_series.unknown_keys(config) == [
+        "[pick] lowpass_angstrom: did you mean low_pass_angstrom? (lowpass_angstrom itself "
+        "belongs in [mra])",
+        "[mra] low_pass_angstrom: did you mean lowpass_angstrom? (low_pass_angstrom itself "
+        "belongs in [template] or [pick])",
+    ]
+
+
 @pytest.mark.parametrize(
     ("given", "hint"),
     [

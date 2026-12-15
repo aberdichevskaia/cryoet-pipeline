@@ -160,8 +160,10 @@ class SearchSettings:
             raise ValueError("invalid angular range")
         if min(self.cone_sampling, self.inplane_sampling) <= 0:
             raise ValueError("sampling must be positive")
-        if type(self.refine) is not int or not 0 <= self.refine <= 4 or self.refine_factor <= 1:
-            raise ValueError("require integer refine in [0, 4] and refine_factor > 1")
+        # Dynamo checks neither (their checkValue is the base class's): `refine` levels
+        # each halve the step, `refine_factor` only sizes the next level's range.
+        if type(self.refine) is not int or self.refine < 0 or not self.refine_factor > 0:
+            raise ValueError("require a whole refine of at least 0 and refine_factor > 0")
         if type(self.dim) is not int or self.dim < 0 or self.dim % 2:
             raise ValueError("dim must be 0 (the particles' box) or an even box")
         if type(self.antialias) is not bool or (self.antialias and not self.dim):
@@ -518,6 +520,25 @@ def restricted_peak(cc, shift, radius):
     return location[::-1] - n / 2, float(value)
 
 
+def next_level(cone_range: float, cone_sampling: float, inplane_range: float,
+               inplane_sampling: float, refine_factor: float
+               ) -> tuple[float, float, float, float]:
+    """The next refinement level's grid, as Dynamo's project makes it
+    (`dynamo__multigrid_convention.m`, the same in 1.1.511 and 1.1.591, called by
+    `+dpkproject/pipeline_align_one_particle.m`): a range becomes `refine_factor` times
+    its step and a range of 0 stays 0, no search along it; a step is halved, whatever
+    the factor. Until 2026-12-15 the port divided the step by the factor and widened a
+    range of 0, the same as Dynamo only at Dynamo's factor 2 with both ranges open,
+    which is all any run used."""
+
+    return (
+        refine_factor * cone_sampling if cone_range != 0 else 0.0,
+        cone_sampling / 2,
+        refine_factor * inplane_sampling if inplane_range != 0 else 0.0,
+        inplane_sampling / 2,
+    )
+
+
 def refine_particle(
     particle, reference, mask, angles, shift, tilt_range, settings=DEFAULT_SETTINGS
 ):
@@ -567,8 +588,7 @@ def refine_particle(
                 "cone_sampling": cs,
             }
         )
-        cr, ir = settings.refine_factor * cs, settings.refine_factor * ins
-        cs, ins = cs / settings.refine_factor, ins / settings.refine_factor
+        cr, cs, ir, ins = next_level(cr, cs, ir, ins, settings.refine_factor)
     return SearchResult(best_angles.copy(), best_shift.copy(), best_score, tuple(trace))
 
 
@@ -1052,11 +1072,10 @@ def grid_reach_deg(settings: SearchSettings) -> float:
     aperture, sampling = settings.cone_aperture, settings.cone_sampling
     inplane, inplane_sampling = settings.inplane_range, settings.inplane_sampling
     reach = 0.0
-    factor = settings.refine_factor
     for _ in range(settings.refine + 1):
         reach += aperture / 2 + inplane / 2
-        aperture, inplane = factor * sampling, factor * inplane_sampling
-        sampling, inplane_sampling = sampling / factor, inplane_sampling / factor
+        aperture, sampling, inplane, inplane_sampling = next_level(
+            aperture, sampling, inplane, inplane_sampling, settings.refine_factor)
     return reach
 
 
