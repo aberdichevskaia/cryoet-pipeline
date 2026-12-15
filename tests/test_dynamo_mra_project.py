@@ -8,9 +8,9 @@ import pytest
 from test_classification_report import write_em
 from test_wedge import _granular_phantom
 
-from cryoet_pipeline.backends import dynamo_search as core
-from cryoet_pipeline.dynamo_mra_project import plan_from_dynamo, run_mra_project, torch_search
-from cryoet_pipeline.reports.dynamo_project import (
+from tomobear.backends import dynamo_search as core
+from tomobear.dynamo_mra_project import plan_from_dynamo, run_mra_project, torch_search
+from tomobear.reports.dynamo_project import (
     read_dynamo_classification,
     read_em,
     read_map,
@@ -218,7 +218,7 @@ def test_a_run_stopped_part_way_carries_on_and_ends_as_the_unstopped_one(tmp_pat
 
     lines: list[str] = []
     run_mra_project(plan, stopped, log=lines.append, resume=True)
-    assert ("stopped: 1 of 2 iterations finished before, the last by cryoet-pipeline, numpy; "
+    assert ("stopped: 1 of 2 iterations finished before, the last by tomobear, numpy; "
             "carrying on from iteration 2") in lines
     assert not stale.exists()
     assert _files(stopped) == _files(tmp_path / "whole")

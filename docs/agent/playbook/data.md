@@ -1,4 +1,4 @@
-# Data: the folder, `cryoet init`, `import-tilt-stack`
+# Data: the folder, `tomobear init`, `import-tilt-stack`
 
 > **Draft for review, 8 November 2026.**
 >
@@ -17,13 +17,13 @@ comes from is in [lane_questions.md](../lane_questions.md).
 
 - **Two kinds of lane.**
   - A frames lane starts from movies, one per tilt: MRC, TIFF or EER. On
-    submission, `cryoet init` reads the folder and writes one manifest per
+    submission, `tomobear init` reads the folder and writes one manifest per
     series. Motion correction comes next ([motion.md](motion.md)).
   - A stack lane starts from assembled tilt stacks and their mdocs, through
     `import-tilt-stack`.
 - **`init` creates a project once.** It writes an empty registry, so it refuses
   a folder that holds a project. New series join an existing project with
-  `cryoet init … --add-series`, which writes only their manifests (D-5).
+  `tomobear init … --add-series`, which writes only their manifests (D-5).
 - **The tilt metadata comes from one of two sources:** the mdocs
   (`[data] mdocs`) or the file names (`[data] frames_pattern`), never both.
 
@@ -98,7 +98,7 @@ strongest evidence.
 1. The headers carry the nominal pixel size, not the calibrated one.
 
 **What to try:** ask a person which value is right before changing anything.
-For a frames lane the pixel size is read at `cryoet init`
+For a frames lane the pixel size is read at `tomobear init`
 (`[data] pixel_size_angstrom`), so a different value means a new project.
 
 **What not to do:**
@@ -118,7 +118,7 @@ used 1.188 and the lanes 1.223. Found on 15 October 2026.
 
 **Kind:** silent · **Evidence:** measured
 
-**Where it shows:** for each series, `cryoet init` prints the number of tilts and
+**Where it shows:** for each series, `tomobear init` prints the number of tilts and
 the angle range it found. The numbers do not match the acquisition: tilts are
 missing, the range is shifted, or two series are merged.
 
@@ -176,8 +176,8 @@ lane writes `{series}` in its paths where the series id goes.
 
 **Kind:** crash · **Evidence:** code; the traps behind it are measured (D-2)
 
-**Error text** (`cryoet init`; since 24 November 2026 also the dry run of a new
-project, after `cryoet init would refuse: ValueError:`):
+**Error text** (`tomobear init`; since 24 November 2026 also the dry run of a new
+project, after `tomobear init would refuse: ValueError:`):
 - `no file in <folder> matches the frames pattern <pattern>; first names: <names>`
 - `<n> files in <folder> do not match the frames pattern <pattern>, e.g.
   <name>. Fix the pattern, or move what is not a frame out of the folder;
@@ -216,8 +216,8 @@ at what it now matches.
 
 **Error text:**
 - dry run: `<project> already exists but has no manifest for <series>; add them
-  to it, keeping what it holds, with: cryoet init … --add-series`
-- `cryoet init`: `<project> is a project already: its registry, <registry>,
+  to it, keeping what it holds, with: tomobear init … --add-series`
+- `tomobear init`: `<project> is a project already: its registry, <registry>,
   records what has run on its series, and init would start it empty and lose
   that. To add series to the project, give --add-series; for a project of their
   own, another --out.`
@@ -227,7 +227,7 @@ at what it now matches.
    writes a new, empty registry, so on a project that has one it would throw
    away every series processed so far; it refuses instead.
 
-**What to try:** the `cryoet init … --add-series` command the dry run prints.
+**What to try:** the `tomobear init … --add-series` command the dry run prints.
 The person runs it. It writes manifests only for the series the project has
 none for, leaves the registry and the other manifests as they are, and records
 the addition under `added` in `project.json`; jobs on the project's other
@@ -241,13 +241,13 @@ refusal.
 project, and `init` run by hand wrote an empty registry over an existing one
 without a word.
 
-**Source:** read in `scripts/submit_lanes.py` and `src/cryoet_pipeline/project.py`.
+**Source:** read in `scripts/submit_lanes.py` and `src/tomobear/project.py`.
 
 ### D-6. A movie cannot be read, or is cut short
 
 **Kind:** crash · **Evidence:** code; the EER details are measured
 
-**Error text** (`cryoet init`):
+**Error text** (`tomobear init`):
 - `<file>: its TIFF structure cannot be read (<reason>); an incomplete copy?`
 - `<file>: <n> EER frames on disk, its metadata declares <m>; an incomplete copy?`
 - `<file>: expected a multiframe TIFF movie, found <n> page`
@@ -280,7 +280,7 @@ directory sits at the file's end; EBI answered HTTP 403 during the download of
 
 **Kind:** crash · **Evidence:** code
 
-**Error text** (`cryoet init`):
+**Error text** (`tomobear init`):
 - `<file> has no pixel size in its header; give the raw pixel size explicitly`
 - `<file>: TIFF X and Y resolution give different pixel sizes, <a> and <b>
   angstrom`

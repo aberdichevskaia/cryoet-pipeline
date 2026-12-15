@@ -26,16 +26,16 @@ pytest.importorskip("pyarrow")
 from test_classification_reader import QUIET, _short  # noqa: E402
 from test_mra_setup import _export, _plan  # noqa: E402
 
-from cryoet_pipeline.backends.dynamo_search import _half_map_fsc  # noqa: E402
-from cryoet_pipeline.dashboard.data import sign_inside  # noqa: E402
-from cryoet_pipeline.dashboard.mra import (  # noqa: E402
+from tomobear.backends.dynamo_search import _half_map_fsc  # noqa: E402
+from tomobear.dashboard.data import sign_inside  # noqa: E402
+from tomobear.dashboard.mra import (  # noqa: E402
     ClassificationRuns,
     map_pictures,
     section_stack,
 )
-from cryoet_pipeline.mra_runs import run_plan  # noqa: E402
-from cryoet_pipeline.reports.classification import class_changes  # noqa: E402
-from cryoet_pipeline.reports.classification_reader import read_classification  # noqa: E402
+from tomobear.mra_runs import run_plan  # noqa: E402
+from tomobear.reports.classification import class_changes  # noqa: E402
+from tomobear.reports.classification_reader import read_classification  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -223,7 +223,7 @@ def test_the_fsc_is_carried_in_spatial_frequency(folder: Path, tmp_path: Path) -
 
 
 def test_a_value_a_browser_cannot_read_becomes_null() -> None:
-    from cryoet_pipeline.dashboard.mra import fsc_document
+    from tomobear.dashboard.mra import fsc_document
 
     curve = {"resolution_angstrom": [float("inf"), 40.0, 20.0],
              "correlation": [1.0, float("nan"), 0.1],
@@ -255,7 +255,7 @@ def test_the_server_hands_out_runs_and_curves(folder: Path, tmp_path: Path) -> N
 
     from test_dashboard import _get, _results
 
-    from cryoet_pipeline.dashboard.server import ResultsServer
+    from tomobear.dashboard.server import ResultsServer
 
     server = ResultsServer(("127.0.0.1", 0), _results(tmp_path), "token",
                            classification=_runs(folder, tmp_path))

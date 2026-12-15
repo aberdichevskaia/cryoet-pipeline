@@ -7,8 +7,8 @@ from typing import Any
 
 import pytest
 
-from cryoet_pipeline import emdb
-from cryoet_pipeline.emdb import emdb_map_url, fetch_emdb_map, normalize_emdb_id
+from tomobear import emdb
+from tomobear.emdb import emdb_map_url, fetch_emdb_map, normalize_emdb_id
 
 
 @pytest.mark.parametrize(

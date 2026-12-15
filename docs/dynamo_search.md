@@ -171,7 +171,7 @@ own: every particle at the pose its stack gives it, the same mask and wedge
 handling, no search. The poses go out unchanged in the STAR beside the map.
 
 ```bash
-cryoet average-particles --manifest ... --registry ... --out ... \
+tomobear average-particles --manifest ... --registry ... --out ... \
   --backend dynamo-average --alignment-mask-diameter-angstrom 300
 ```
 
@@ -188,7 +188,7 @@ was refined apart, and both halves' poses came from matching one template, so
 they agree on the template even where the particles do not. To plot the curve:
 
 ```bash
-cryoet compute-fsc --mode map-to-model --threshold 0.143 \
+tomobear compute-fsc --mode map-to-model --threshold 0.143 \
   --average-map <scope>_dynamo-average_<label>_half1.mrc \
   --model-map <scope>_dynamo-average_<label>_half2.mrc \
   --out fsc_halves.json --plot fsc_halves.png

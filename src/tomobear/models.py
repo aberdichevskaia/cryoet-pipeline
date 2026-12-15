@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from cryoet_pipeline.runtime import DevicePreference, normalize_device
+from tomobear.runtime import DevicePreference, normalize_device
 
 
 class AlignmentFrame(StrEnum):
@@ -1260,7 +1260,7 @@ class SubtomogramClassificationQc(BaseModel):
     Defaulted to False so that reports written before this existed stay
     readable, and because False is what they describe: they were produced by the
     whole-box score. Worth reading as a caveat rather than a setting — see the
-    warning the backend emits when it is off, and `cryoet_pipeline.wedge` for the
+    warning the backend emits when it is off, and `tomobear.wedge` for the
     measurement behind it.
     """
     wedge_tilt_ranges_deg: list[list[float]] = Field(default_factory=list)

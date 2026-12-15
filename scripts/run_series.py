@@ -22,7 +22,7 @@ What is durable here and what is not:
   already done is done by typing fewer steps, because every command resolves its
   inputs from the registry.
 
-**Delete this file when `cryoet execute-run` exists.** At that point the step
+**Delete this file when `tomobear execute-run` exists.** At that point the step
 list below becomes the canned chain in the step registry, driven by run records,
 and this generator has nothing left to do. It is a draft of that deliverable, not
 a permanent layer.
@@ -69,7 +69,7 @@ from typing import Any
 
 Command = list[str]
 # What a label may be: the pattern the steps themselves check a --variant against
-# (cryoet_pipeline.backends.protocols), so that a lane file is refused by its dry
+# (tomobear.backends.protocols), so that a lane file is refused by its dry
 # run rather than by its first labelled step.
 LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 # Where the lane files are, for the hint when a config path names no file.
@@ -252,7 +252,7 @@ RUN_ON_REAL_DATA = frozenset({
 # a step starts reading goes in here in the same change.
 LANE_KEYS: dict[str, frozenset[str]] = {
     # [run] and its [[run.stage]] tables are read by scripts/submit_lanes.py, and
-    # the frames half of [data] by `cryoet init`; the rest by build_steps below.
+    # the frames half of [data] by `tomobear init`; the rest by build_steps below.
     "lane": frozenset({"name", "input", "variant", "alignment_variant"}),
     "run": frozenset({"project", "series", "stage"}),
     "data": frozenset().union(*DATA_KEYS.values()),
@@ -301,7 +301,7 @@ LANE_KEYS: dict[str, frozenset[str]] = {
     }),
     "extract": frozenset({"box_size_px", "pad_edges"}),
     # Read by scripts/submit_lanes.py and the MRA job through
-    # cryoet_pipeline.mra_lane.MraSettings, whose fields these are
+    # tomobear.mra_lane.MraSettings, whose fields these are
     # (tests/test_mra_lane.py holds the two together); this file imports no package.
     "mra": frozenset({
         "name", "seeds", "reference", "schedule", "rounds", "iterations", "refine_levels",
@@ -1273,7 +1273,7 @@ def slice_steps(
 
 
 def render(command: Command) -> str:
-    return "cryoet " + " ".join(command)
+    return "tomobear " + " ".join(command)
 
 
 def main() -> int:
@@ -1331,7 +1331,7 @@ def main() -> int:
             # through the size walk above, which is not the step's work and grows
             # with every file the project holds.
             started = time.monotonic()
-            result = subprocess.run(["cryoet", *expanded], check=False)
+            result = subprocess.run(["tomobear", *expanded], check=False)
             elapsed = time.monotonic() - started
             finished = datetime.now(UTC)
             disk_after = project_size_bytes(args.project)

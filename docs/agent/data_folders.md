@@ -20,7 +20,7 @@ python3 scripts/show_folder.py <frames folder> --pattern '<regular expression>'
   beside it, it reads every series from them.
 - With `--pattern`, it reads the names as `[data] frames_pattern`.
 - Its verdict on each series is the pipeline's own: the functions that
-  `cryoet init` runs, or the checks that `import-tilt-stack` makes. A refusal
+  `tomobear init` runs, or the checks that `import-tilt-stack` makes. A refusal
   is printed in their words.
 - Its warnings are the checks listed under
   [Checks before proposing a reading](#checks-before-proposing-a-reading),
@@ -77,8 +77,8 @@ case.
 **Frames without mdocs.** These are read with `[data] frames_pattern`: one Python
 regular expression, matched against the whole file name, whose named groups
 `series`, `tilt` and `angle` say where each piece sits
-([frame_names.py](../../src/cryoet_pipeline/ingest/frame_names.py)).
-`cryoet init` refuses a folder in which some file with the frames' suffix does
+([frame_names.py](../../src/tomobear/ingest/frame_names.py)).
+`tomobear init` refuses a folder in which some file with the frames' suffix does
 not match the pattern. It also refuses a series that has the same tilt number
 or the same angle twice. Write the pattern in single quotes, so that TOML leaves
 the backslashes alone.

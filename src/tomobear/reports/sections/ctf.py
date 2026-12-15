@@ -15,8 +15,8 @@ from matplotlib.gridspec import GridSpec
 from matplotlib.lines import Line2D
 from matplotlib.transforms import blended_transform_factory
 
-from cryoet_pipeline.reports import style, timing
-from cryoet_pipeline.reports.collect import CtfTable, SeriesReport
+from tomobear.reports import style, timing
+from tomobear.reports.collect import CtfTable, SeriesReport
 
 
 def ctf_page(report: SeriesReport) -> Figure:

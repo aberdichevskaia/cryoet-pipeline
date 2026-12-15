@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Check that RELION 5 rebuilds a pipeline tomogram from the exported geometry.
 
-The tilt geometry the RELION export writes (cryoet_pipeline.relion_export) is
+The tilt geometry the RELION export writes (tomobear.relion_export) is
 the base of everything RELION will do with the particles, so it is checked by
 RELION itself, not by the code that wrote it: RELION's own
 relion_tomo_reconstruct_tomogram reconstructs the series from the exported
@@ -46,8 +46,8 @@ import numpy as np
 import zarr
 from scipy import ndimage
 
-from cryoet_pipeline.models import Artifact
-from cryoet_pipeline.relion_export import export_series, series_sources, write_tomogram_set
+from tomobear.models import Artifact
+from tomobear.relion_export import export_series, series_sources, write_tomogram_set
 
 BOX = 128
 QUARTERS = ("centre", "y- x-", "y- x+", "y+ x-", "y+ x+")

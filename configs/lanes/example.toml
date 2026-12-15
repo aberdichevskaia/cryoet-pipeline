@@ -90,7 +90,7 @@ sbatch = ["--partition=gpu_p", "--qos=gpu_normal", "--gres=gpu:a100_3g.20gb:1",
 #                   groups say where the series id, the tilt number and the angle
 #                   are. Write it in single quotes, so TOML leaves the backslashes
 #                   alone. Without mdocs, also set [align] tilt_axis_angle.
-#                   `cryoet init` prints the tilts and angle range it found per
+#                   `tomobear init` prints the tilts and angle range it found per
 #                   series: check them before the jobs run.
 frames = "data/my-dataset/frames"
 mdocs = "data/my-dataset/mdocs"

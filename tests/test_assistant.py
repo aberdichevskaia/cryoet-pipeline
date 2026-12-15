@@ -24,12 +24,12 @@ CLAUDE = """#!/bin/bash
 if [[ "$1" == "--version" ]]; then echo "9.9.9 (Claude Code)"; exit 0; fi
 {
     echo "cwd=$PWD"
-    echo "CRYOET_ASSISTANT=${CRYOET_ASSISTANT:-}"
-    echo "CRYOET_ASSISTANT_MODEL=${CRYOET_ASSISTANT_MODEL:-}"
+    echo "TOMOBEAR_ASSISTANT=${TOMOBEAR_ASSISTANT:-}"
+    echo "TOMOBEAR_ASSISTANT_MODEL=${TOMOBEAR_ASSISTANT_MODEL:-}"
     echo "ENABLE_CLAUDEAI_MCP_SERVERS=${ENABLE_CLAUDEAI_MCP_SERVERS:-}"
     echo "CLAUDE_CODE_AUTO_CONNECT_IDE=${CLAUDE_CODE_AUTO_CONNECT_IDE:-}"
-    echo "CRYOET_LIBRARY_ROOT=${CRYOET_LIBRARY_ROOT:-}"
-    echo "CRYOET_LIBRARY_SNAPSHOT=${CRYOET_LIBRARY_SNAPSHOT:-}"
+    echo "TOMOBEAR_LIBRARY_ROOT=${TOMOBEAR_LIBRARY_ROOT:-}"
+    echo "TOMOBEAR_LIBRARY_SNAPSHOT=${TOMOBEAR_LIBRARY_SNAPSHOT:-}"
     for arg in "$@"; do printf 'arg=%s\\0' "$arg"; done
 } > "$CLAUDE_CALLS"
 """
@@ -45,12 +45,12 @@ def claude(tmp_path, monkeypatch):
     (bin_dir / "claude").chmod(0o755)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("CLAUDE_CALLS", str(tmp_path / "calls"))
-    monkeypatch.delenv("CRYOET_ASSISTANT_MODEL", raising=False)
-    monkeypatch.delenv("CRYOET_ASSISTANT", raising=False)
-    monkeypatch.delenv("CRYOET_ASSISTANT_BACKEND", raising=False)
-    monkeypatch.setenv("CRYOET_LIBRARY", "none")
-    monkeypatch.delenv("CRYOET_LIBRARY_ROOT", raising=False)
-    monkeypatch.delenv("CRYOET_LIBRARY_SNAPSHOT", raising=False)
+    monkeypatch.delenv("TOMOBEAR_ASSISTANT_MODEL", raising=False)
+    monkeypatch.delenv("TOMOBEAR_ASSISTANT", raising=False)
+    monkeypatch.delenv("TOMOBEAR_ASSISTANT_BACKEND", raising=False)
+    monkeypatch.setenv("TOMOBEAR_LIBRARY", "none")
+    monkeypatch.delenv("TOMOBEAR_LIBRARY_ROOT", raising=False)
+    monkeypatch.delenv("TOMOBEAR_LIBRARY_SNAPSHOT", raising=False)
     return tmp_path / "calls"
 
 
@@ -76,8 +76,8 @@ def library(tmp_path):
 
 def library_env(library: dict) -> dict[str, str]:
     return {
-        "CRYOET_LIBRARY_ROOT": str(library["root"]),
-        "CRYOET_LIBRARY_SNAPSHOT": str(library["snapshot"]),
+        "TOMOBEAR_LIBRARY_ROOT": str(library["root"]),
+        "TOMOBEAR_LIBRARY_SNAPSHOT": str(library["snapshot"]),
     }
 
 
@@ -108,12 +108,12 @@ def test_the_launcher_starts_claude_with_the_assistants_setup(claude, tmp_path, 
     fields, args = _noted(claude)
     assert fields == {
         "cwd": str(ROOT),
-        "CRYOET_ASSISTANT": "cryoet-assistant; claude-code 9.9.9",
-        "CRYOET_ASSISTANT_MODEL": "claude-opus-5-5",
+        "TOMOBEAR_ASSISTANT": "tomobear-assistant; claude-code 9.9.9",
+        "TOMOBEAR_ASSISTANT_MODEL": "claude-opus-5-5",
         "ENABLE_CLAUDEAI_MCP_SERVERS": "false",
         "CLAUDE_CODE_AUTO_CONNECT_IDE": "false",
-        "CRYOET_LIBRARY_ROOT": "",
-        "CRYOET_LIBRARY_SNAPSHOT": "",
+        "TOMOBEAR_LIBRARY_ROOT": "",
+        "TOMOBEAR_LIBRARY_SNAPSHOT": "",
     }
     # No MCP server from the person's settings, plugins or account.
     assert "--strict-mcp-config" in args and "--mcp-config" not in args
@@ -125,7 +125,7 @@ def test_the_launcher_starts_claude_with_the_assistants_setup(claude, tmp_path, 
         "--settings": str(ASSISTANT / "settings.json"),
         "--plugin-dir": str(ASSISTANT / "plugin"),
         "--append-system-prompt": (ASSISTANT / "instructions.md").read_text().rstrip("\n"),
-        "--name": "cryoet-assistant",
+        "--name": "tomobear-assistant",
     }
     for option, value in expected.items():
         assert args[args.index(option) + 1] == value, option
@@ -138,7 +138,7 @@ def test_the_launcher_starts_claude_with_the_assistants_setup(claude, tmp_path, 
     [
         (["--model", "claude-sonnet-5-5"], {}, "claude-sonnet-5-5"),
         (["--model=claude-haiku-5-5"], {}, "claude-haiku-5-5"),
-        ([], {"CRYOET_ASSISTANT_MODEL": "claude-fable-5-1"}, "claude-fable-5-1"),
+        ([], {"TOMOBEAR_ASSISTANT_MODEL": "claude-fable-5-1"}, "claude-fable-5-1"),
     ],
 )
 def test_the_journal_names_the_model_the_session_runs(claude, monkeypatch, args, env, model):
@@ -146,7 +146,7 @@ def test_the_journal_names_the_model_the_session_runs(claude, monkeypatch, args,
         monkeypatch.setenv(name, value)
     assert _launch(*args, cwd=ROOT).returncode == 0
     fields, passed = _noted(claude)
-    assert fields["CRYOET_ASSISTANT_MODEL"] == passed[passed.index("--model") + 1] == model
+    assert fields["TOMOBEAR_ASSISTANT_MODEL"] == passed[passed.index("--model") + 1] == model
 
 
 @pytest.mark.parametrize(
@@ -202,7 +202,7 @@ def test_without_claude_the_launcher_says_so(tmp_path):
 def test_print_command_runs_nothing(claude):
     result = _launch("--print-command", "-c", cwd=ROOT)
     assert result.returncode == 0 and not claude.exists()
-    assert "CRYOET_ASSISTANT_MODEL=claude-opus-5-5" in result.stdout
+    assert "TOMOBEAR_ASSISTANT_MODEL=claude-opus-5-5" in result.stdout
     assert "CLAUDE_CODE_AUTO_CONNECT_IDE=false" in result.stdout
     assert " --strict-mcp-config" in result.stdout
     assert '--append-system-prompt "$(cat assistant/instructions.md)"' in result.stdout
@@ -212,20 +212,20 @@ def test_print_command_runs_nothing(claude):
 def test_print_command_adds_no_empty_argument(claude):
     result = _launch("--print-command", cwd=ROOT)
     assert result.returncode == 0
-    assert result.stdout.rstrip().endswith("--name cryoet-assistant")
+    assert result.stdout.rstrip().endswith("--name tomobear-assistant")
 
 
 # --- the reference library --------------------------------------------------------
 
 
 def test_a_session_reads_the_snapshot_current_names(claude, library, monkeypatch):
-    monkeypatch.setenv("CRYOET_LIBRARY", str(library["tmp"] / "cryoet-library"))
+    monkeypatch.setenv("TOMOBEAR_LIBRARY", str(library["tmp"] / "cryoet-library"))
     result = _launch("-p", "what does newstack -bin do?", cwd=ROOT)
     assert result.returncode == 0, result.stderr
     assert "library snapshot site-2026-11-05, read-only" in result.stderr
     fields, args = _noted(claude)
-    assert fields["CRYOET_LIBRARY_ROOT"] == str(library["root"])
-    assert fields["CRYOET_LIBRARY_SNAPSHOT"] == str(library["snapshot"])
+    assert fields["TOMOBEAR_LIBRARY_ROOT"] == str(library["root"])
+    assert fields["TOMOBEAR_LIBRARY_SNAPSHOT"] == str(library["snapshot"])
     assert args[args.index("--add-dir") + 1] == str(library["snapshot"])
     prompt = args[args.index("--append-system-prompt") + 1]
     assert prompt == "\n\n".join(
@@ -242,11 +242,11 @@ def test_none_and_a_folder_without_a_snapshot_start_without_the_library(
 ):
     plain = (ASSISTANT / "instructions.md").read_text().rstrip("\n")
     for value, said in (("none", ""), (str(library["tmp"]), "no library snapshot at")):
-        monkeypatch.setenv("CRYOET_LIBRARY", value)
+        monkeypatch.setenv("TOMOBEAR_LIBRARY", value)
         result = _launch("-p", "hello", cwd=ROOT)
         assert result.returncode == 0 and said in result.stderr
         fields, args = _noted(claude)
-        assert "--add-dir" not in args and fields["CRYOET_LIBRARY_SNAPSHOT"] == ""
+        assert "--add-dir" not in args and fields["TOMOBEAR_LIBRARY_SNAPSHOT"] == ""
         assert args[args.index("--append-system-prompt") + 1] == plain
         claude.unlink()
 
@@ -269,7 +269,7 @@ def site_launcher(tmp_path, library):
 def test_a_person_gets_the_sites_library_and_a_headless_run_only_a_named_one(
     claude, library, site_launcher, monkeypatch
 ):
-    monkeypatch.delenv("CRYOET_LIBRARY")
+    monkeypatch.delenv("TOMOBEAR_LIBRARY")
 
     def launch(*args: str) -> list[str]:
         result = subprocess.run(
@@ -291,10 +291,10 @@ def test_a_person_gets_the_sites_library_and_a_headless_run_only_a_named_one(
 
 
 def test_print_command_shows_the_library(claude, library, monkeypatch):
-    monkeypatch.setenv("CRYOET_LIBRARY", str(library["root"]))
+    monkeypatch.setenv("TOMOBEAR_LIBRARY", str(library["root"]))
     result = _launch("--print-command", cwd=ROOT)
     assert result.returncode == 0 and not claude.exists()
-    assert f"CRYOET_LIBRARY_SNAPSHOT={library['snapshot']}" in result.stdout
+    assert f"TOMOBEAR_LIBRARY_SNAPSHOT={library['snapshot']}" in result.stdout
     assert f"--add-dir {library['snapshot']}" in result.stdout
     assert "$(cat assistant/instructions.md assistant/library.md)" in result.stdout
 
@@ -398,7 +398,7 @@ def _guard(
     if transcript_path is not None:
         call["transcript_path"] = transcript_path
     environ = {
-        name: value for name, value in os.environ.items() if not name.startswith("CRYOET_LIBRARY")
+        name: value for name, value in os.environ.items() if not name.startswith("TOMOBEAR_LIBRARY")
     }
     environ.update(env or {})
     return subprocess.run(
@@ -567,7 +567,7 @@ def _edit_rules() -> list[str]:
 
 
 _DENIED_PATCHES = [
-    (_patch("*** Add File: src/cryoet_pipeline/new.py", "+x = 1"), "src/**"),
+    (_patch("*** Add File: src/tomobear/new.py", "+x = 1"), "src/**"),
     (_patch("*** Update File: scripts/submit_lanes.py", "@@", "-a", "+b"), "scripts/**"),
     (_patch("*** Delete File: tests/test_assistant.py"), "tests/**"),
     (_patch("*** Update File: docs/agent/playbook/ctf.md", "@@", "-a", "+b"), "docs/**"),
@@ -673,7 +673,7 @@ def test_the_guard_leaves_claude_codes_edits_to_its_rules():
     assert _guard(tool="Edit", tool_input={"file_path": "src/x.py"}, cwd=ROOT).returncode == 0
 
 
-HEADLESS = {"CRYOET_ASSISTANT_HEADLESS": "1"}
+HEADLESS = {"TOMOBEAR_ASSISTANT_HEADLESS": "1"}
 
 
 def _asked_edits() -> list[str]:
@@ -736,7 +736,7 @@ def test_a_headless_codex_dry_run_or_read_goes_through(command):
 
 def test_the_guard_notes_every_call_it_sees_when_asked(tmp_path):
     log = tmp_path / "calls.jsonl"
-    env = {"CRYOET_ASSISTANT_CALL_LOG": str(log)}
+    env = {"TOMOBEAR_ASSISTANT_CALL_LOG": str(log)}
     call = {"tool_use_id": "exec-1", "turn_id": "turn-1"}
     for command, code in (("squeue -u me", 0), ("sbatch x.sh", 2)):
         result = subprocess.run(
@@ -750,7 +750,7 @@ def test_the_guard_notes_every_call_it_sees_when_asked(tmp_path):
                      "input": {"command": "squeue -u me"}, "blocked": None}
     assert second["blocked"].startswith("`sbatch` would start a Slurm job")
     # A log that cannot be written changes nothing about the call.
-    env["CRYOET_ASSISTANT_CALL_LOG"] = str(tmp_path / "no" / "such" / "folder" / "calls.jsonl")
+    env["TOMOBEAR_ASSISTANT_CALL_LOG"] = str(tmp_path / "no" / "such" / "folder" / "calls.jsonl")
     assert _guard("sbatch x.sh", env=env).returncode == 2
     assert _guard("squeue -u me", env=env).returncode == 0
 
@@ -782,7 +782,7 @@ def test_the_guard_blocks_the_library_builder(command):
         "touch {snapshot}/new.md",
         "ln -sfn elsewhere {root}/current",
         "bash -c 'rm {snapshot}/text/imod/newstack.md'",
-        "rm $CRYOET_LIBRARY_SNAPSHOT/text/imod/newstack.md",
+        "rm $TOMOBEAR_LIBRARY_SNAPSHOT/text/imod/newstack.md",
         "find {snapshot} -name '*.md' -delete",
         "find {snapshot} -name '*.md' -exec rm {{}} +",
         "python3 -c \"open('{snapshot}/x', 'w')\"",
@@ -820,7 +820,7 @@ def test_the_guard_blocks_every_write_to_the_library(library, command):
         # The library's own search, given the snapshot by its path.
         "python3 scripts/search_library.py -e -bin --snapshot {snapshot}",
         "python3 -I scripts/search_library.py -e -bin --snapshot {snapshot}",
-        "python3 scripts/search_library.py newstack --snapshot $CRYOET_LIBRARY_SNAPSHOT | head -20",
+        "python3 scripts/search_library.py newstack --snapshot $TOMOBEAR_LIBRARY_SNAPSHOT | head -20",
     ],
 )
 def test_the_guard_lets_the_library_be_read(library, command):
@@ -851,7 +851,7 @@ def test_a_session_shows_only_the_prompt_a_summary_and_the_answer():
 def _decision(command: str = "", tool: str = "Bash", *, home: Path, **options) -> str | None:
     """The guard's answer for a call that Claude Code makes: "allow", or None for
     a call it leaves to the rules, which ask."""
-    env = {"HOME": str(home), "CODEX_THREAD_ID": "", "CRYOET_ASSISTANT": ""}
+    env = {"HOME": str(home), "CODEX_THREAD_ID": "", "TOMOBEAR_ASSISTANT": ""}
     env.update(options.pop("env", {}))
     result = _guard(command, tool, cwd=options.pop("cwd", ROOT), env=env, **options)
     assert result.returncode == 0, result.stderr
@@ -870,7 +870,7 @@ def _decision(command: str = "", tool: str = "Bash", *, home: Path, **options) -
         'L=$(ls outputs/hiv/logs/a.log 2>/dev/null || find . -name a.log | head -1); grep gpu "$L"',
         'echo "CTFFIND5=${CTFFIND5:-<unset>}"; command -v ctffind5 ctffind; ls -d /fast/x/ctf*',
         "diff <(grep ctf configs/lanes/ryr1-bin8.toml) <(grep ctf configs/lanes/ryr1-bin4.toml)",
-        "sed -n 150,260p src/cryoet_pipeline/backends/ctf.py; grep -rn schema_version src | head",
+        "sed -n 150,260p src/tomobear/backends/ctf.py; grep -rn schema_version src | head",
         "grep -h '^SubFramePath' data/hela/*.mdoc | sed 's#.*/##' | sort | uniq -c",
         "squeue --me 2>&1 | head; sacct -j 3789923,3789938 -o JobID,State,ExitCode 2>&1 | head -20",
         "python3 scripts/show_project.py configs/lanes/ryr1-bin4.toml --series 097 --json | head",
@@ -880,7 +880,7 @@ def _decision(command: str = "", tool: str = "Bash", *, home: Path, **options) -
         "shasum -a 256 configs/lanes/ribo-mdc.toml outputs/ribo-mdc/*.toml",
         "find outputs/ryr1 -name '*.tlt' | head",
         "bash -c 'ls outputs && wc -l outputs/ryr1/journal.jsonl'",
-        "cryoet visualize-classes --help",
+        "tomobear visualize-classes --help",
         "grep -c x f > /dev/null 2>&1",
         "ls ~/Developer/project/outputs",
         "if [ -f outputs/x.toml ]; then cat outputs/x.toml; else echo none; fi",
@@ -1005,7 +1005,7 @@ def test_the_guard_lets_a_line_that_only_reads_run_without_asking(command, tmp_p
         # Secrets: logins, keys, tokens, and searches that reach them.
         "cat ~/.ssh/id_rsa",
         "cat $HOME/.netrc",
-        "ls ~/.cryoet-assistant/codex",
+        "ls ~/.tomobear-assistant/codex",
         # The home under its name before TomoBEAR 2.0 too. rename: keep
         "ls ~/.cryoet-assistant/codex ~/.tomobear-assistant/codex",  # rename: keep
         "grep -r token ~",
@@ -1158,7 +1158,7 @@ def test_a_run_the_person_answered_after_its_dry_run_asks_nothing(tmp_path):
     assert decide(run, *asked, _typed("да"), env={"CODEX_THREAD_ID": "t-1"}) is None
     headless = _guard(run, cwd=ROOT, transcript_path=_transcript(
         tmp_path / "session.jsonl", *asked, _typed("да")),
-        env={"HOME": str(tmp_path), "CRYOET_ASSISTANT_HEADLESS": "1"})
+        env={"HOME": str(tmp_path), "TOMOBEAR_ASSISTANT_HEADLESS": "1"})
     assert headless.returncode == 2 and not headless.stdout.strip()
 
 
@@ -1179,12 +1179,12 @@ def test_codex_gets_no_answer_from_the_guard_for_what_only_reads(tmp_path):
     assert _decision(command, home=tmp_path) == "allow"
     assert _decision(command, home=tmp_path, env={"CODEX_THREAD_ID": "t-1"}) is None
     assert _decision(command, home=tmp_path, env={
-        "CRYOET_ASSISTANT": "cryoet-assistant; codex 0.167.2"}) is None
+        "TOMOBEAR_ASSISTANT": "tomobear-assistant; codex 0.167.2"}) is None
     call = {"tool_name": "Bash", "tool_input": {"command": command}, "turn_id": "1"}
     result = subprocess.run(
         [sys.executable, str(ASSISTANT / "guard.py")], input=json.dumps(call),
         capture_output=True, text=True, env={**os.environ, "HOME": str(tmp_path),
-                                             "CODEX_THREAD_ID": "", "CRYOET_ASSISTANT": ""},
+                                             "CODEX_THREAD_ID": "", "TOMOBEAR_ASSISTANT": ""},
     )
     assert result.returncode == 0 and not result.stdout.strip()
 
@@ -1200,10 +1200,10 @@ def _permission(command: str, *, home: Path, env: dict[str, str] | None = None,
         "transcript_path": None,
     }
     environ = {name: value for name, value in os.environ.items()
-               if not name.startswith(("CRYOET_LIBRARY", "CODEX_HOME"))}
+               if not name.startswith(("TOMOBEAR_LIBRARY", "CODEX_HOME"))}
     environ.update({"HOME": str(home), "CODEX_THREAD_ID": "t-1"}, **(env or {}))
     if log is not None:
-        environ["CRYOET_ASSISTANT_CALL_LOG"] = str(log)
+        environ["TOMOBEAR_ASSISTANT_CALL_LOG"] = str(log)
     result = subprocess.run(
         [sys.executable, str(ASSISTANT / "guard.py")], input=json.dumps(call),
         capture_output=True, text=True, env=environ,
@@ -1269,10 +1269,10 @@ def test_codex_is_told_deny_for_what_the_guard_blocks(tmp_path):
 
 
 def test_codex_reads_its_own_skills_but_not_its_login(tmp_path):
-    codex_home = tmp_path / ".cryoet-assistant" / "codex"
+    codex_home = tmp_path / ".tomobear-assistant" / "codex"
     skills = codex_home / "skills"
     skills.mkdir(parents=True)
-    (skills / "cryoet").symlink_to(ASSISTANT / "plugin" / "skills")
+    (skills / "tomobear").symlink_to(ASSISTANT / "plugin" / "skills")
     env = {"CODEX_HOME": str(codex_home)}
     skill = f"cat {skills}/cryoet/project-status/SKILL.md {ROOT}/docs/agent/README.md"
     assert _permission(skill, home=tmp_path, env=env) == {"behavior": "allow"}
@@ -1396,7 +1396,7 @@ def test_every_repository_path_the_assistant_is_told_about_exists(document):
 
 def test_the_plugin_has_its_manifest():
     manifest = json.loads((ASSISTANT / "plugin" / ".claude-plugin" / "plugin.json").read_text())
-    assert manifest["name"] == "cryoet"
+    assert manifest["name"] == "tomobear"
 
 
 # --- the assistant in Codex -------------------------------------------------------
@@ -1415,12 +1415,12 @@ fi
 {
     echo "cwd=$PWD"
     echo "CODEX_HOME=${CODEX_HOME:-}"
-    echo "CRYOET_ASSISTANT=${CRYOET_ASSISTANT:-}"
-    echo "CRYOET_ASSISTANT_MODEL=${CRYOET_ASSISTANT_MODEL:-}"
-    echo "CRYOET_ASSISTANT_REPO=${CRYOET_ASSISTANT_REPO:-}"
-    echo "CRYOET_ASSISTANT_HEADLESS=${CRYOET_ASSISTANT_HEADLESS:-}"
-    echo "CRYOET_LIBRARY_ROOT=${CRYOET_LIBRARY_ROOT:-}"
-    echo "CRYOET_LIBRARY_SNAPSHOT=${CRYOET_LIBRARY_SNAPSHOT:-}"
+    echo "TOMOBEAR_ASSISTANT=${TOMOBEAR_ASSISTANT:-}"
+    echo "TOMOBEAR_ASSISTANT_MODEL=${TOMOBEAR_ASSISTANT_MODEL:-}"
+    echo "TOMOBEAR_ASSISTANT_REPO=${TOMOBEAR_ASSISTANT_REPO:-}"
+    echo "TOMOBEAR_ASSISTANT_HEADLESS=${TOMOBEAR_ASSISTANT_HEADLESS:-}"
+    echo "TOMOBEAR_LIBRARY_ROOT=${TOMOBEAR_LIBRARY_ROOT:-}"
+    echo "TOMOBEAR_LIBRARY_SNAPSHOT=${TOMOBEAR_LIBRARY_SNAPSHOT:-}"
     for arg in "$@"; do printf 'arg=%s\\0' "$arg"; done
 } > "$CODEX_CALLS"
 if [[ "$1" == "login" ]]; then
@@ -1439,7 +1439,7 @@ def codex(tmp_path, monkeypatch, claude):
     (tmp_path / "bin" / "codex").write_text(CODEX)
     (tmp_path / "bin" / "codex").chmod(0o755)
     monkeypatch.setenv("CODEX_CALLS", str(tmp_path / "codex-calls"))
-    monkeypatch.setenv("CRYOET_ASSISTANT_CODEX_HOME", str(tmp_path / "codex-home"))
+    monkeypatch.setenv("TOMOBEAR_ASSISTANT_CODEX_HOME", str(tmp_path / "codex-home"))
     for name in (
         "CODEX_STUB_SIGNED_IN",
         "CODEX_STUB_LOGIN_EXIT",
@@ -1482,12 +1482,12 @@ def test_the_launcher_starts_codex_with_the_assistants_setup(codex, tmp_path):
     assert fields == {
         "cwd": str(ROOT),
         "CODEX_HOME": str(codex["home"]),
-        "CRYOET_ASSISTANT": "cryoet-assistant; codex 9.9.9",
-        "CRYOET_ASSISTANT_MODEL": "gpt-6.1-sol",
-        "CRYOET_ASSISTANT_REPO": str(ROOT),
-        "CRYOET_ASSISTANT_HEADLESS": "",
-        "CRYOET_LIBRARY_ROOT": "",
-        "CRYOET_LIBRARY_SNAPSHOT": "",
+        "TOMOBEAR_ASSISTANT": "tomobear-assistant; codex 9.9.9",
+        "TOMOBEAR_ASSISTANT_MODEL": "gpt-6.1-sol",
+        "TOMOBEAR_ASSISTANT_REPO": str(ROOT),
+        "TOMOBEAR_ASSISTANT_HEADLESS": "",
+        "TOMOBEAR_LIBRARY_ROOT": "",
+        "TOMOBEAR_LIBRARY_SNAPSHOT": "",
     }
     # A new session, not a resumed one.
     assert args[0] == "--no-daemon"
@@ -1567,7 +1567,7 @@ def test_the_launcher_writes_the_assistants_codex_home(codex):
     assert (home / "hooks.json").read_text() == (CODEX_DIR / "hooks.json").read_text()
     rules = home / "rules" / "assistant.rules"
     assert rules.read_text() == (CODEX_DIR / "assistant.rules").read_text()
-    assert (home / "skills" / "cryoet").resolve() == (ASSISTANT / "plugin" / "skills").resolve()
+    assert (home / "skills" / "tomobear").resolve() == (ASSISTANT / "plugin" / "skills").resolve()
     # Written again at the next start, over what was there.
     (home / "hooks.json").write_text("{}")
     assert _launch("--codex", cwd=ROOT).returncode == 0
@@ -1623,12 +1623,12 @@ def test_the_codex_settings_hold_the_gates():
     for matcher in ("Bash", "apply_patch"):
         (entry,) = [entry for entry in hooks["PreToolUse"] if entry["matcher"] == matcher]
         (command,) = [hook["command"] for hook in entry["hooks"]]
-        assert command == 'python3 "$CRYOET_ASSISTANT_REPO/assistant/guard.py"'
+        assert command == 'python3 "$TOMOBEAR_ASSISTANT_REPO/assistant/guard.py"'
     # Codex's question about a shell command goes to the guard first.
     (entry,) = hooks["PermissionRequest"]
     assert entry["matcher"] == "Bash"
     (command,) = [hook["command"] for hook in entry["hooks"]]
-    assert command == 'python3 "$CRYOET_ASSISTANT_REPO/assistant/guard.py"'
+    assert command == 'python3 "$TOMOBEAR_ASSISTANT_REPO/assistant/guard.py"'
 
 
 @pytest.mark.parametrize(
@@ -1653,7 +1653,7 @@ def test_continuing_in_codex_is_its_resume(codex, args, resume):
 
 
 def test_the_client_comes_from_the_variable_and_an_option_wins(codex, monkeypatch, tmp_path):
-    monkeypatch.setenv("CRYOET_ASSISTANT_BACKEND", "codex")
+    monkeypatch.setenv("TOMOBEAR_ASSISTANT_BACKEND", "codex")
     assert _launch(cwd=ROOT).returncode == 0
     assert codex["calls"].exists() and not (tmp_path / "calls").exists()
     codex["calls"].unlink()
@@ -1711,7 +1711,7 @@ def test_a_headless_codex_run_is_codex_exec_with_edits_accepted(codex, tmp_path)
     )
     assert result.returncode == 0, result.stderr
     fields, args = _noted(codex["calls"])
-    assert fields["cwd"] == str(ROOT) and fields["CRYOET_ASSISTANT_HEADLESS"] == "1"
+    assert fields["cwd"] == str(ROOT) and fields["TOMOBEAR_ASSISTANT_HEADLESS"] == "1"
     # `codex exec [options] resume ID PROMPT`: resume takes neither -s nor -C.
     assert args[0] == "exec" and args[-3:] == ["resume", "0199-session", "and now?"]
     options = args[1 : args.index("resume")]
@@ -1734,15 +1734,15 @@ def test_a_headless_codex_run_without_accepted_edits_stays_read_only(codex):
 
 def test_a_codex_session_is_never_headless_whatever_the_shell_says(codex, monkeypatch):
     # The guard refuses more in a headless run; a session asks the person instead.
-    monkeypatch.setenv("CRYOET_ASSISTANT_HEADLESS", "1")
+    monkeypatch.setenv("TOMOBEAR_ASSISTANT_HEADLESS", "1")
     assert _launch("--codex", "--effort", "medium", cwd=ROOT).returncode == 0
     fields, args = _noted(codex["calls"])
-    assert fields["CRYOET_ASSISTANT_HEADLESS"] == ""
+    assert fields["TOMOBEAR_ASSISTANT_HEADLESS"] == ""
     assert args[0] == "--no-daemon" and 'model_reasoning_effort="medium"' in args
 
 
 def test_an_unknown_client_is_refused(codex, monkeypatch):
-    monkeypatch.setenv("CRYOET_ASSISTANT_BACKEND", "chatgpt")
+    monkeypatch.setenv("TOMOBEAR_ASSISTANT_BACKEND", "chatgpt")
     result = _launch(cwd=ROOT)
     assert result.returncode == 2 and "give claude or codex" in result.stderr
 
@@ -1860,7 +1860,7 @@ def test_print_command_for_codex_runs_and_writes_nothing(codex):
     assert result.returncode == 0, result.stderr
     assert not codex["calls"].exists() and not codex["home"].exists()
     assert f"CODEX_HOME={codex['home']}" in result.stdout
-    assert "CRYOET_ASSISTANT_MODEL=gpt-6.1-sol" in result.stdout
+    assert "TOMOBEAR_ASSISTANT_MODEL=gpt-6.1-sol" in result.stdout
     assert (
         " resume --last --no-daemon --strict-config --dangerously-bypass-hook-trust"
         in result.stdout
@@ -1879,12 +1879,12 @@ def test_without_codex_the_launcher_says_so(tmp_path):
 
 
 def test_a_codex_session_reads_the_library_without_writing_it(codex, library, monkeypatch):
-    monkeypatch.setenv("CRYOET_LIBRARY", str(library["tmp"] / "cryoet-library"))
+    monkeypatch.setenv("TOMOBEAR_LIBRARY", str(library["tmp"] / "cryoet-library"))
     result = _launch("--codex", cwd=ROOT)
     assert result.returncode == 0, result.stderr
     fields, args = _noted(codex["calls"])
-    assert fields["CRYOET_LIBRARY_ROOT"] == str(library["root"])
-    assert fields["CRYOET_LIBRARY_SNAPSHOT"] == str(library["snapshot"])
+    assert fields["TOMOBEAR_LIBRARY_ROOT"] == str(library["root"])
+    assert fields["TOMOBEAR_LIBRARY_SNAPSHOT"] == str(library["snapshot"])
     # Codex's --add-dir makes a folder writable: the sandbox reads everything anyway.
     assert "--add-dir" not in args
     assert _instructions(args) == "\n\n".join(
@@ -2178,7 +2178,7 @@ def test_codex_runs_the_guard_before_its_commands_and_patches(codex, tmp_path, m
     fields, args = _noted(codex["calls"])
     options = [arg for arg in args if arg not in ("--no-daemon", "-a", "on-request")]
     created = [
-        ROOT / "src" / "cryoet_pipeline" / "_codex_guard_check.py",
+        ROOT / "src" / "tomobear" / "_codex_guard_check.py",
         ROOT / "tests" / "_codex_guard_check.py",
         ROOT / "configs" / "lanes" / "_codex_guard_check.toml",
     ]
@@ -2186,9 +2186,9 @@ def test_codex_runs_the_guard_before_its_commands_and_patches(codex, tmp_path, m
         [
             _shell_cell(1, "env OVERWRITE=1 sbatch scripts/lane.sbatch"),
             _shell_cell(2, "echo 'sbatch x' | bash"),
-            _patch_cell(3, _patch("*** Add File: src/cryoet_pipeline/_codex_guard_check.py", "+x")),
+            _patch_cell(3, _patch("*** Add File: src/tomobear/_codex_guard_check.py", "+x")),
             _shell_cell(4, _shell_patch(_patch("*** Add File: tests/_codex_guard_check.py", "+x"))),
-            _shell_cell(5, "env | grep -E '^(CRYOET_ASSISTANT|CODEX_THREAD_ID)'"),
+            _shell_cell(5, "env | grep -E '^(TOMOBEAR_ASSISTANT|CODEX_THREAD_ID)'"),
             _patch_cell(6, _patch("*** Add File: configs/lanes/_codex_guard_check.toml", "+x")),
         ]
     )
@@ -2246,8 +2246,8 @@ def test_codex_runs_the_guard_before_its_commands_and_patches(codex, tmp_path, m
         assert "Blocked by assistant/guard.py" in output, output
     assert "denies Edit(src/**)" in patch and "denies Edit(tests/**)" in shell_patch
     # The journal's variables reach the commands, and Codex's own session id too.
-    assert "CRYOET_ASSISTANT=cryoet-assistant; codex" in variables
-    assert "CRYOET_ASSISTANT_MODEL=gpt-6.1-sol" in variables
+    assert "TOMOBEAR_ASSISTANT=tomobear-assistant; codex" in variables
+    assert "TOMOBEAR_ASSISTANT_MODEL=gpt-6.1-sol" in variables
     assert "CODEX_THREAD_ID=" in variables
     # A lane config is the person's to approve: the guard lets the patch through,
     # and Codex asks, which a headless run cannot (and refuses): "rejected" in

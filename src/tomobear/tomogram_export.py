@@ -34,10 +34,10 @@ import mrcfile  # type: ignore[import-untyped]
 import numpy as np
 import zarr
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.models import Artifact, ArtifactKind, AxisOrder
-from cryoet_pipeline.runs import RunInput, bytes_fingerprint, canonical_json, writing
-from cryoet_pipeline.tomogram_import import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.models import Artifact, ArtifactKind, AxisOrder
+from tomobear.runs import RunInput, bytes_fingerprint, canonical_json, writing
+from tomobear.tomogram_import import (
     ORIENTATIONS,
     UNMEASURED,
     Orientation,
@@ -177,7 +177,7 @@ def import_command(*, volume: Path, tilt_angles: Path, orientation: str,
     """The import-tomogram call that enters the exported files again, as they are."""
 
     words = [
-        "cryoet", "import-tomogram", "--volume", str(volume), "--tilt-angles",
+        "tomobear", "import-tomogram", "--volume", str(volume), "--tilt-angles",
         str(tilt_angles), "--orientation", orientation, "--processing",
         ",".join(processing) or "raw", "--tilt-series-id", tilt_series_id,
         "--out", "<project>",

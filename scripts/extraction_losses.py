@@ -38,11 +38,11 @@ from typing import Any, cast
 
 import zarr
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.picking import _search_statistics
-from cryoet_pipeline.cli import _particle_stack_artifact, _picks_artifact, _tomogram_from_picks
-from cryoet_pipeline.models import TiltSeriesManifest
-from cryoet_pipeline.particles import read_star_loop
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.picking import _search_statistics
+from tomobear.cli import _particle_stack_artifact, _picks_artifact, _tomogram_from_picks
+from tomobear.models import TiltSeriesManifest
+from tomobear.particles import read_star_loop
 
 
 def _outside(position: float, half: int, box: int, size: int) -> tuple[bool, bool]:
@@ -163,7 +163,7 @@ def main() -> int:
               f"{100 * above / len(entries):.0f}% above the one-false-positive height")
 
     if args.mra is not None:
-        from cryoet_pipeline.reports.classification_reader import read_classification
+        from tomobear.reports.classification_reader import read_classification
 
         export = json.loads((args.mra.parent / "export_manifest.json").read_text())
         where: dict[int, tuple[str, float]] = {}

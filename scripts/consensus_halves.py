@@ -75,7 +75,7 @@ files, initial.tbl, export_manifest.json with the split recorded under
 "consensus_half", export_complete.json), so the MRA jobs and the reports take it as
 any export. Both get the same start_reference.mrc: the first run's class average of
 that iteration, low-passed to --start-lowpass (A) with a raised-cosine edge
-(cryoet_pipeline.filters.low_pass_filter_volume). Each half is then refined on its
+(tomobear.filters.low_pass_filter_volume). Each half is then refined on its
 own from that start, one channel and no MRA, by the pipeline's port without Dynamo:
 scripts/mra_port_run.sbatch with EXPORT=<half>, SEEDS=map and
 REFERENCE=<half>/start_reference.mrc, the run <half>/<NAME> (<half>/<NAME>_port for
@@ -95,7 +95,7 @@ the export's pixel size: <out>_half1.mrc and <out>_half2.mrc, their mean
 how far each half moved its particles from their starting poses and where the FSC
 between the halves falls through 0.5 and 0.143, masked and unmasked, read as
 scripts/fsc_phase_randomization.py reads it (interpolated in frequency), with any
-rise toward Nyquist (cryoet_pipeline.fsc.rise_toward_nyquist; Dynamo's averaging
+rise toward Nyquist (tomobear.fsc.rise_toward_nyquist; Dynamo's averaging
 makes one). It writes the curves to <out>_fsc.json and prints the command for that
 script's phase-randomisation control of the masked curve.
 
@@ -137,19 +137,19 @@ from fsc_phase_randomization import crossing_text, falls
 from scipy.spatial import cKDTree  # type: ignore[import-untyped]
 from split_export_by_view import write_subexport
 
-from cryoet_pipeline.backends.dynamo_search import _half_map_fsc, euler_matrix
-from cryoet_pipeline.filters import low_pass_filter_volume
-from cryoet_pipeline.models import ArtifactKind
-from cryoet_pipeline.mra_runs import HALVES, PARTICLES, PLAN, START, STEP_SPLIT, node_folder
-from cryoet_pipeline.particle_tables import (
+from tomobear.backends.dynamo_search import _half_map_fsc, euler_matrix
+from tomobear.filters import low_pass_filter_volume
+from tomobear.models import ArtifactKind
+from tomobear.mra_runs import HALVES, PARTICLES, PLAN, START, STEP_SPLIT, node_folder
+from tomobear.particle_tables import (
     DYNAMO_POSES,
     read_particle_table,
     write_particle_table,
 )
-from cryoet_pipeline.relion_export import _linked
-from cryoet_pipeline.reports.classification import ClassificationRun, Pose, PoseTable
-from cryoet_pipeline.reports.classification_reader import read_classification, starting_average
-from cryoet_pipeline.runs import RunInput, Selection, completed, writing
+from tomobear.relion_export import _linked
+from tomobear.reports.classification import ClassificationRun, Pose, PoseTable
+from tomobear.reports.classification_reader import read_classification, starting_average
+from tomobear.runs import RunInput, Selection, completed, writing
 
 SPLIT_VERSION = 2
 """Declared: raised by hand when a change moves what a split of two runs writes."""

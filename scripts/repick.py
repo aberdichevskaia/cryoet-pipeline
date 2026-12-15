@@ -57,9 +57,9 @@ import numpy as np
 import run_series
 from scipy.spatial import cKDTree  # type: ignore[import-untyped]
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.subtomogram import _read_pytom_star
-from cryoet_pipeline.models import Artifact, ArtifactKind
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.subtomogram import _read_pytom_star
+from tomobear.models import Artifact, ArtifactKind
 
 Command = list[str]
 
@@ -212,7 +212,7 @@ def summarise(results: dict[str, Comparison]) -> None:
 def run(command: Command) -> int:
     print(f"\n{run_series.render(command)}", flush=True)
     # No shell, so $VAR in a config value would reach the tool literally.
-    return subprocess.run(["cryoet", *(os.path.expandvars(part) for part in command)],
+    return subprocess.run(["tomobear", *(os.path.expandvars(part) for part in command)],
                           check=False).returncode
 
 

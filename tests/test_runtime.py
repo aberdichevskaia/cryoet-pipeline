@@ -1,4 +1,4 @@
-from cryoet_pipeline.runtime import DevicePreference, resolve_device
+from tomobear.runtime import DevicePreference, resolve_device
 
 
 class _Unavailable:

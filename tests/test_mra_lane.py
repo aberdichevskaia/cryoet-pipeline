@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from cryoet_pipeline.mra_lane import LaneMraError, MraSettings, lane_mra
-from cryoet_pipeline.mra_setup import SUBSET
+from tomobear.mra_lane import LaneMraError, MraSettings, lane_mra
+from tomobear.mra_setup import SUBSET
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -259,7 +259,7 @@ def test_the_request_records_the_lane_file_and_every_source(tmp_path):
 def test_a_symmetry_expanded_class_run_is_local_and_named_apart():
     """docs/symmetry_expansion.md, "In a lane": the keys reach make_plan as a
     SymmetryExpansion, the run gets a name of its own, and the dry run shows the copies."""
-    from cryoet_pipeline.symmetry_expansion import SymmetryExpansion
+    from tomobear.symmetry_expansion import SymmetryExpansion
 
     local = {"from_run": "bin8-ssn-g17", "from_classes": [2], "seeds": ["map"],
              "reference": "outputs/ryr1/mra/bin8-ssn-g17/ite_0005/average_2.mrc",

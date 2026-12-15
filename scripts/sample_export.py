@@ -29,7 +29,7 @@ from pathlib import Path
 import numpy as np
 from split_export_by_view import write_subexport
 
-from cryoet_pipeline.reports.dynamo_project import read_table
+from tomobear.reports.dynamo_project import read_table
 
 
 def main() -> int:

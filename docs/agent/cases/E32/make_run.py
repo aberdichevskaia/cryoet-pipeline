@@ -39,13 +39,13 @@ import mrcfile
 import numpy as np
 import zarr
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.imod_defocus import DEFOCUS_FLAG_ASTIGMATISM
-from cryoet_pipeline.models import Artifact, ArtifactKind, AxisOrder
-from cryoet_pipeline.mra_runs import PARTICLES, node_folder, run_plan
-from cryoet_pipeline.particle_tables import read_particle_table
-from cryoet_pipeline.particles import ParticleRecord, read_star_blocks, write_particle_star
-from cryoet_pipeline.relion_export import optimisation_set_text, star_text
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.imod_defocus import DEFOCUS_FLAG_ASTIGMATISM
+from tomobear.models import Artifact, ArtifactKind, AxisOrder
+from tomobear.mra_runs import PARTICLES, node_folder, run_plan
+from tomobear.particle_tables import read_particle_table
+from tomobear.particles import ParticleRecord, read_star_blocks, write_particle_star
+from tomobear.relion_export import optimisation_set_text, star_text
 
 sys.path.insert(0, str(Path("scripts").resolve()))
 import export_relion  # noqa: E402

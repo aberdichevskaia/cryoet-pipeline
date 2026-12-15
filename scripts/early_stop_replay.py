@@ -46,8 +46,8 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from cryoet_pipeline.mra_runs import PARTICLES, PLAN, node_folder, run_path  # noqa: E402
-from cryoet_pipeline.mra_stop import (  # noqa: E402
+from tomobear.mra_runs import PARTICLES, PLAN, node_folder, run_path  # noqa: E402
+from tomobear.mra_stop import (  # noqa: E402
     FSC_THRESHOLD,
     EarlyStop,
     Stop,
@@ -56,14 +56,14 @@ from cryoet_pipeline.mra_stop import (  # noqa: E402
     round_spans,
     shells_of,
 )
-from cryoet_pipeline.particle_tables import read_particle_table  # noqa: E402
-from cryoet_pipeline.reports.classification import class_changes  # noqa: E402
-from cryoet_pipeline.reports.classification_reader import (  # noqa: E402
+from tomobear.particle_tables import read_particle_table  # noqa: E402
+from tomobear.reports.classification import class_changes  # noqa: E402
+from tomobear.reports.classification_reader import (  # noqa: E402
     read_classification,
     run_particles,
 )
-from cryoet_pipeline.reports.dynamo_project import read_map  # noqa: E402
-from cryoet_pipeline.runs import completed  # noqa: E402
+from tomobear.reports.dynamo_project import read_map  # noqa: E402
+from tomobear.runs import completed  # noqa: E402
 
 ANGLES = ("tdrot_deg", "tilt_deg", "narot_deg")
 SHIFTS = ("shift_x_px", "shift_y_px", "shift_z_px")
@@ -107,7 +107,7 @@ class Replay:
 
 def measure(run: Path, *, workers: int = 1) -> tuple[list[Measured], list[range], float | None]:
     """Every computed iteration of `run`, measured again as the runner measures it."""
-    from cryoet_pipeline.backends.dynamo_search import average_class
+    from tomobear.backends.dynamo_search import average_class
 
     plan = json.loads((run / PLAN).read_text())
     rounds = ((plan.get("setup") or {}).get("derived") or {}).get("rounds")

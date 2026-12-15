@@ -32,7 +32,7 @@ follow the table's order.
 ## The design
 
 **One conversion in the package.** The export's reading and conversion move from the
-script into `cryoet_pipeline` as a particle source: given the project, the series in
+script into `tomobear` as a particle source: given the project, the series in
 order, the label and the decoy label, it gives one row per particle (tag, series,
 stack id, stack index, series number, pick position, pose and shift in Dynamo's
 convention, wedge, score, decoy) and each particle's voxels, read from its stack on
@@ -100,7 +100,7 @@ records, and a STAR or RELION export of a run.
 
 ## Status
 
-2026-11-05: `cryoet_pipeline.particle_sources.registry_particles` is the conversion,
+2026-11-05: `tomobear.particle_sources.registry_particles` is the conversion,
 and `scripts/export_dynamo.py` writes its files from it (its tests unchanged).
 `mra_setup.plan_from_registry` makes the plan from it, `MraPlan.particles` is a
 folder or the stacks, and the setup node (declared version 2) names each stack as

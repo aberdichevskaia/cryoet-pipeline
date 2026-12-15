@@ -39,10 +39,10 @@ from pathlib import Path
 
 import numpy as np
 
-from cryoet_pipeline.class_comparison import adjusted_rand_index as _adjusted_rand_index
-from cryoet_pipeline.class_comparison import best_pairing as _best_pairing
-from cryoet_pipeline.class_comparison import contingency as _contingency
-from cryoet_pipeline.particles import read_particle_star
+from tomobear.class_comparison import adjusted_rand_index as _adjusted_rand_index
+from tomobear.class_comparison import best_pairing as _best_pairing
+from tomobear.class_comparison import contingency as _contingency
+from tomobear.particles import read_particle_star
 
 
 def _empirical_null(

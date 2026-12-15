@@ -19,15 +19,15 @@ from typing import Any
 
 import pytest
 
-from cryoet_pipeline import artifacts as artifacts_module
-from cryoet_pipeline.artifacts import (
+from tomobear import artifacts as artifacts_module
+from tomobear.artifacts import (
     ArtifactRegistry,
     RegistryConflictError,
     RegistryLockError,
     _mount_lock_problem,
     registry_lock,
 )
-from cryoet_pipeline.models import Artifact, ArtifactKind
+from tomobear.models import Artifact, ArtifactKind
 
 
 def _artifact(artifact_id: str, *parent_ids: str, run: str = "initial") -> Artifact:

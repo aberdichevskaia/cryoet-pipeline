@@ -72,7 +72,7 @@ set -euo pipefail
 
 REPO=${SLURM_SUBMIT_DIR:?not running under Slurm}
 [[ -f "$REPO/scripts/run_series.py" ]] \
-    || { echo "submit from the root of a cryoet-pipeline clone, not $REPO" >&2; exit 1; }
+    || { echo "submit from the root of a tomobear clone, not $REPO" >&2; exit 1; }
 cd "$REPO"
 
 for name in PROJECT CONFIG SERIES PYTOMO_MP_DIR; do
@@ -87,7 +87,7 @@ set -u
 
 lane_command() {
     python3 scripts/run_series.py --project "$PROJECT" --config "$CONFIG" \
-        --series "$SERIES" --from "$1" --until "$1" | grep "^cryoet $1"
+        --series "$SERIES" --from "$1" --until "$1" | grep "^tomobear $1"
 }
 
 PICK=$(lane_command pick-particles)

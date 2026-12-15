@@ -51,9 +51,9 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy import ndimage  # type: ignore[import-untyped]
 
-from cryoet_pipeline.backends.alignment import manifest_tilt_axis_angle
-from cryoet_pipeline.models import SeriesEntry, TiltImage, TiltSeriesManifest
-from cryoet_pipeline.movies import MovieFormat, movie_format
+from tomobear.backends.alignment import manifest_tilt_axis_angle
+from tomobear.models import SeriesEntry, TiltImage, TiltSeriesManifest
+from tomobear.movies import MovieFormat, movie_format
 
 COARSE_ANGSTROM = 10.0
 """Pixel the pictures and both measurements work at: a 10 nm bead is 10 pixels across."""

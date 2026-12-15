@@ -13,10 +13,10 @@ import mrcfile  # type: ignore[import-untyped]
 import numpy as np
 import zarr
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.command_log import write_command_log
-from cryoet_pipeline.backends.protocols import BackendContext, TiltAlignmentBackend
-from cryoet_pipeline.models import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.command_log import write_command_log
+from tomobear.backends.protocols import BackendContext, TiltAlignmentBackend
+from tomobear.models import (
     AlignmentTransform,
     Artifact,
     ArtifactKind,
@@ -25,8 +25,8 @@ from cryoet_pipeline.models import (
     TiltAlignment,
     TiltSeriesManifest,
 )
-from cryoet_pipeline.mrc_validation import validate_complete_mrc
-from cryoet_pipeline.tool_versions import imod_version_of
+from tomobear.mrc_validation import validate_complete_mrc
+from tomobear.tool_versions import imod_version_of
 
 
 class CommandRunner(Protocol):

@@ -13,7 +13,7 @@ Run it on the cluster, in a slogin job or a small job of its own, and open the
 link it prints from a laptop through the SSH tunnel it also prints. The tunnel
 goes through the login node as Slurm names it, which a laptop outside the site
 may reach only by another name or through a gateway: --login (or
-CRYOET_SSH_LOGIN) gives the Host of the laptop's ~/.ssh/config to print instead,
+TOMOBEAR_SSH_LOGIN) gives the Host of the laptop's ~/.ssh/config to print instead,
 for example --login max-login where that Host jumps through MDC's gateway. The page
 shows each series' tomogram as slabs on a slider, through z and through y, with
 the picks drawn on them, a score histogram with a threshold, and each pick's
@@ -48,9 +48,9 @@ import tomllib
 from collections.abc import Mapping
 from pathlib import Path
 
-from cryoet_pipeline.dashboard.data import ResultsProject
-from cryoet_pipeline.dashboard.mra import ClassificationRuns
-from cryoet_pipeline.dashboard.server import LOCAL_ONLY, ResultsServer, tunnel_lines
+from tomobear.dashboard.data import ResultsProject
+from tomobear.dashboard.mra import ClassificationRuns
+from tomobear.dashboard.server import LOCAL_ONLY, ResultsServer, tunnel_lines
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "vendor"
@@ -124,7 +124,7 @@ def access_lines(host: str, port: int, token: str, *, node: str, user: str,
                   "laptop reaches it",
                   "  by another name or through a gateway, write that Host of its ~/.ssh/config "
                   "instead,",
-                  "  or name it once with --login or CRYOET_SSH_LOGIN)"]
+                  "  or name it once with --login or TOMOBEAR_SSH_LOGIN)"]
     if host in LOCAL_ONLY:
         lines += ["  (where the node refuses ssh, start this again with --host 0.0.0.0: the "
                   "tunnel then",
@@ -152,7 +152,7 @@ def read_once(project: ResultsProject, classification: ClassificationRuns) -> st
     how long each part took.
 
     The page's first request resolves each series' results through the pipeline's
-    commands (cryoet_pipeline.cli), whose first import brings in torch, scipy and
+    commands (tomobear.cli), whose first import brings in torch, scipy and
     matplotlib, and reads every classification run's records. In Munich on 27 November
     2026 a page whose scripts had arrived stayed empty, with no answer to that request
     in the log yet. Read here, before the link is printed, the wait is in the terminal
@@ -167,7 +167,7 @@ def read_once(project: ResultsProject, classification: ClassificationRuns) -> st
         return f"{time.monotonic() - since:.1f} s"
 
     try:
-        importlib.import_module("cryoet_pipeline.cli")
+        importlib.import_module("tomobear.cli")
         parts.append(f"the pipeline's modules {lap(began)}")
         mark = time.monotonic()
         series = project.overview()["series"]
@@ -201,16 +201,16 @@ def arguments() -> argparse.ArgumentParser:
     where.add_argument("--project", type=Path, default=None,
                        help="the project folder, holding artifacts.json and manifests/")
     parser.add_argument("--variant", default=None,
-                        help="label of the picks to show, as for cryoet report --variant; "
+                        help="label of the picks to show, as for tomobear report --variant; "
                         "with --lane, instead of the lane's")
     parser.add_argument("--port", type=int, default=0,
                         help="port to listen on; 0 (the default) takes a free one")
     parser.add_argument("--host", default="127.0.0.1",
                         help="address to listen on; the default lets only this node in")
-    parser.add_argument("--login", default=os.environ.get("CRYOET_SSH_LOGIN"),
+    parser.add_argument("--login", default=os.environ.get("TOMOBEAR_SSH_LOGIN"),
                         help="the login node as your laptop reaches it, for the tunnel line: a "
                         "Host of the laptop's ~/.ssh/config, or user@host; default "
-                        "$CRYOET_SSH_LOGIN, else the host Slurm took the job from")
+                        "$TOMOBEAR_SSH_LOGIN, else the host Slurm took the job from")
     parser.add_argument("--cache-dir", type=Path, default=None,
                         help="where pictures are kept; default <project>/results_cache")
     parser.add_argument("--mra", type=Path, default=None,

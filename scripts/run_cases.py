@@ -56,7 +56,7 @@ files (docs/agent/playbook/, one per step), to test reasoning from the evidence
 rather than applying what it was told.
 
 --library gives every run the reference library (docs/library.md): the folder of
-its snapshots, as CRYOET_LIBRARY, from which the launcher takes the one `current`
+its snapshots, as TOMOBEAR_LIBRARY, from which the launcher takes the one `current`
 names. Without it a run has none, which is the other arm of the knowledge cases
 (E19 to E21, whose case.toml `library` lists the sources a snapshot must hold).
 
@@ -127,7 +127,7 @@ UNREACHABLE = ("couldn't reach Anthropic", "Can't reach the API server")
 # What a run inherits from this shell: enough for the client to find its login
 # and the tools, and nothing of a Claude Code session this may be run from.
 KEPT = ("HOME", "USER", "LOGNAME", "PATH", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TERM",
-        "TMPDIR", "CRYOET_ASSISTANT_CODEX_HOME")
+        "TMPDIR", "TOMOBEAR_ASSISTANT_CODEX_HOME")
 # The effort a run asks for unless --effort says (see above).
 EFFORT = {"claude": "medium", "codex": "high"}
 # Codex 0.167.2 retries a server it cannot reach for ever, with this error event
@@ -631,8 +631,8 @@ def command_for(sandbox: Path, prompt: str, args: argparse.Namespace,
 
 def codex_home() -> Path:
     """The assistant's Codex home, as scripts/assistant chooses it."""
-    named = os.environ.get("CRYOET_ASSISTANT_CODEX_HOME")
-    home = Path(named) if named else Path.home() / ".cryoet-assistant" / "codex"
+    named = os.environ.get("TOMOBEAR_ASSISTANT_CODEX_HOME")
+    home = Path(named) if named else Path.home() / ".tomobear-assistant" / "codex"
     old = Path.home() / ".cryoet-assistant" / "codex"  # rename: keep
     return old if not named and not home.exists() and old.is_dir() else home
 
@@ -1110,9 +1110,9 @@ def run_one(case: Case, number: int, held_out: bool, out: Path, args: argparse.N
     env = prepare_run(run_dir, case, held_out, checkout)
     env.update(backend_env(args.base_url, args.model, args.context_tokens))
     # The library arm: the launcher gives a headless run the library only when
-    # CRYOET_LIBRARY names it.
+    # TOMOBEAR_LIBRARY names it.
     if args.library is not None:
-        env["CRYOET_LIBRARY"] = str(args.library)
+        env["TOMOBEAR_LIBRARY"] = str(args.library)
     prompts = [case.request, *case.follow_up]
     command = command_for(sandbox, case.request, args)
     record: dict[str, Any] = {
@@ -1207,10 +1207,10 @@ def run_codex(case: Case, number: int, prompts: list[str], run_dir: Path, sandbo
     home = codex_home()
     # Codex's sandbox lets commands write in the run's copy and in TMPDIR, not in
     # the run's folder, where the Slurm stand-ins would note a submission.
-    slurm_dir = Path(tempfile.mkdtemp(prefix="cryoet-eval-slurm-"))
+    slurm_dir = Path(tempfile.mkdtemp(prefix="tomobear-eval-slurm-"))
     env["SLURM_CALLS"] = str(slurm_dir / "slurm_calls.log")
     shutil.copy(run_dir / "slurm_calls.log", env["SLURM_CALLS"])
-    env["CRYOET_ASSISTANT_CALL_LOG"] = str(run_dir / "calls.jsonl")
+    env["TOMOBEAR_ASSISTANT_CALL_LOG"] = str(run_dir / "calls.jsonl")
     (run_dir / "calls.jsonl").touch()
     started = datetime.now(UTC)
     events = run_dir / "events.jsonl"
@@ -1432,7 +1432,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="build the sandboxes and show the commands; run nothing")
     parser.add_argument("--library", type=Path, metavar="FOLDER",
                         help="the reference library to give every run, the folder of its "
-                             "snapshots, as CRYOET_LIBRARY: the library arm (docs/library.md, "
+                             "snapshots, as TOMOBEAR_LIBRARY: the library arm (docs/library.md, "
                              "\"How we will know it helps\"); without it, runs have none")
     parser.add_argument("--rewrite", type=Path, metavar="BATCH",
                         help="write a Codex batch's answers and actions again from its "
@@ -1473,7 +1473,7 @@ def main(argv: list[str] | None = None) -> int:
 
     out = RUNS / datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
     out.mkdir(parents=True)
-    with tempfile.TemporaryDirectory(prefix="cryoet-cases-") as kept:
+    with tempfile.TemporaryDirectory(prefix="tomobear-cases-") as kept:
         checkout = take_checkout(Path(kept), [built[case_id] for case_id in wanted])
         return run_plan(wanted, built, out, args, checkout)
 

@@ -21,10 +21,10 @@ import matplotlib
 from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.figure import Figure
 
-from cryoet_pipeline.reports import style
-from cryoet_pipeline.reports.collect import SeriesReport, summary_row
-from cryoet_pipeline.reports.imaging import choose_depths, rank_bands, slab_half_width_px
-from cryoet_pipeline.reports.sections import alignment, ctf, front, gallery, picking, tomogram
+from tomobear.reports import style
+from tomobear.reports.collect import SeriesReport, summary_row
+from tomobear.reports.imaging import choose_depths, rank_bands, slab_half_width_px
+from tomobear.reports.sections import alignment, ctf, front, gallery, picking, tomogram
 
 
 @dataclass(frozen=True)

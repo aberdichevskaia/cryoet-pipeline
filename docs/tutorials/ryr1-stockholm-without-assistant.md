@@ -66,7 +66,7 @@ pipeline's own steps: step 13 hands a class to RELION 5 for one.
 
 Your account has the pipeline installed, in one folder of your home, `~/cryoet`:
 the environments, the downloads pip and micromamba keep, and the clone,
-`~/cryoet/cryoet-pipeline`, which the outputs go into. The programs the steps
+`~/cryoet/tomobear`, which the outputs go into. The programs the steps
 run are installed once for the whole cluster, under `/opt/cryoem`; the course's
 module, `tomobear/2026`, names the files the course shares: the model
 MemBrain-seg segments membranes with, and the assistant's reference library.
@@ -84,13 +84,13 @@ Loading the module prints a warning that `MAMBA_ROOT_PREFIX` is not set. It
 comes from the micromamba module that the course's module loads, and is
 expected: `session.sh`, the second line, sets it.
 
-The module sets `MEMBRAIN_CKPT`, MemBrain-seg's model, and `CRYOET_LIBRARY`, the
+The module sets `MEMBRAIN_CKPT`, MemBrain-seg's model, and `TOMOBEAR_LIBRARY`, the
 reference library, both in the course folder `/mnt/cephfs/home/tomobear`.
 `session.sh` is [`docs/tutorials/ryr1/stockholm-session.sh`](ryr1/stockholm-session.sh),
 copied there by the installation; it refuses to run before the module, and its
 comments say what each line does:
 
-- `CRYOET_WORK`, `MAMBA_ROOT_PREFIX` and `PIP_CACHE_DIR` name `~/cryoet` and the
+- `TOMOBEAR_WORK`, `MAMBA_ROOT_PREFIX` and `PIP_CACHE_DIR` name `~/cryoet` and the
   places in it where micromamba keeps environments and downloads and pip keeps
   its downloads.
 - `ENV_MANAGER` makes the jobs activate the pipeline's environment with
@@ -107,8 +107,8 @@ comments say what each line does:
 - `CUPY_ACCELERATORS`, set to nothing, turns off CUB, the part of CuPy that
   pytom-match-pick's CuPy cannot compile on this cluster (playbook entry I-9).
 - Last, it goes to the clone's root and activates the pipeline's environment,
-  and says so: `pipeline session: …/cryoet/cryoet-pipeline, environment
-  cryoet-pipeline`. Every command below runs from there.
+  and says so: `pipeline session: …/cryoet/tomobear, environment
+  tomobear`. Every command below runs from there.
 
 Jobs take all of this from the shell you submit from and read no `~/.bashrc` of
 their own: submit from a terminal where both lines ran.
@@ -160,7 +160,7 @@ on a GPU node are expected (I-11), and so is `libcuda.so.1 not here` under
 MotionCor3 and AreTomo2. Run the job on a card once one is free.
 
 What the installation made, for doing the same on another cluster: three
-environments, each with micromamba from conda-forge. `cryoet-pipeline` holds
+environments, each with micromamba from conda-forge. `tomobear` holds
 Python 3.13, the clone installed with `pip install -e .`, and `imagecodecs`,
 which lets step 4 read the TIFF frames if they are compressed; its PyTorch is a
 CUDA build. `pytom_tm` holds Python 3.12, CuPy for CUDA 12 and
@@ -231,7 +231,7 @@ terminal on the laptop, name your clone on the cluster once, with your account
 in place of `<account>`:
 
 ```bash
-CLONE=<account>@login2.cryoem.se:cryoet/cryoet-pipeline
+CLONE=<account>@login2.cryoem.se:cryoet/tomobear
 ```
 
 and copy the PDF from it:
@@ -241,7 +241,7 @@ scp "$CLONE/outputs/tilt-previews/ryr1_039.pdf" .
 ```
 
 A graphical SFTP client does the same: the PDF is in your home on the cluster,
-under `cryoet/cryoet-pipeline/outputs/tilt-previews/`.
+under `cryoet/tomobear/outputs/tilt-previews/`.
 
 **Gold beads.** The pages show the tilt nearest 0°, the lowest and the highest,
 with the dark round spots circled, and the darkest of them close up. Gold beads
@@ -278,7 +278,7 @@ data, `outputs/ryr1-tutorial`, in your clone. Create it now, with every series
 the folder holds:
 
 ```bash
-cryoet init --frames /mnt/cephfs/home/tomobear/data/ryr1 \
+tomobear init --frames /mnt/cephfs/home/tomobear/data/ryr1 \
     --out outputs/ryr1-tutorial --frames-pattern \
     'tomogram_(?P<series>\d+)_(?P<tilt>\d+)_(?P<angle>[-+]?\d+(?:\.\d+)?)\.tif'
 ```
@@ -288,7 +288,7 @@ pixel size: the same numbers as step 3.
 
 Why by hand: the submission script would create the project itself, with the
 series its lane file lists, but this way you see what goes into it before
-anything runs. A project is never created a second time: `cryoet init` refuses
+anything runs. A project is never created a second time: `tomobear init` refuses
 a folder that holds a project, since it would start its registry empty and lose
 everything in it. A series left out can join later, with the same command,
 `--tilt-series <series>` and `--add-series`, which writes only the new series'
@@ -362,7 +362,7 @@ python3 scripts/submit_lanes.py --dry-run \
 `--until-stage gpu` stops the submission before the MRA, so that you can look
 at the picks first. The dry run should show:
 
-- `outputs/ryr1-tutorial, 5 series`, and no `would run: cryoet init` line (the
+- `outputs/ryr1-tutorial, 5 series`, and no `would run: tomobear init` line (the
   project exists since step 5);
 - four `sbatch` lines, each job waiting for the one before it
   (`--dependency=afterok`), and their chain: `motion -> align -> cpu -> gpu`;
@@ -428,7 +428,7 @@ again unchanged: find the cause first.
 
 **If the cause cannot be fixed in the course's time**, go on from the course's
 results. The same lane has run through every stage in the course folder, in
-`/mnt/cephfs/home/tomobear/cryoet-pipeline/outputs/ryr1-tutorial`. Copied into
+`/mnt/cephfs/home/tomobear/tomobear/outputs/ryr1-tutorial`. Copied into
 your clone at the same place, it is a project like your own: its records name
 its files from the clone's root, and it reads the frames from the course folder
 as yours does. Set your project aside, so that nothing of it is lost, and copy
@@ -437,7 +437,7 @@ the course's in its place (some 40 GB, a few minutes):
 ```bash
 mv outputs/ryr1-tutorial outputs/ryr1-tutorial.mine
 mkdir -p outputs
-cp -r /mnt/cephfs/home/tomobear/cryoet-pipeline/outputs/ryr1-tutorial outputs/
+cp -r /mnt/cephfs/home/tomobear/tomobear/outputs/ryr1-tutorial outputs/
 ```
 
 Without a project of your own, skip the `mv`, but not `mkdir -p outputs`: in a
@@ -465,7 +465,7 @@ Once the `gpu` job has finished, write the project's report. It reads the
 project, runs nothing, and writes one PDF with a page per step and series:
 
 ```bash
-cryoet report --project outputs/ryr1-tutorial --variant bin8 \
+tomobear report --project outputs/ryr1-tutorial --variant bin8 \
     --config docs/tutorials/ryr1/ryr1-tutorial-stockholm.toml
 ```
 
@@ -566,7 +566,7 @@ of the steps it labels; the main lane's table does not change.
 When `cpu-aretomo` has finished, write the branch's report:
 
 ```bash
-cryoet report --project outputs/ryr1-tutorial --variant bin8-aretomo \
+tomobear report --project outputs/ryr1-tutorial --variant bin8-aretomo \
     --config docs/tutorials/ryr1/ryr1-tutorial-stockholm-161-aretomo.toml --series 161
 ```
 
@@ -662,7 +662,7 @@ particles or only in how they are seen? On these data at bin8, earlier MRA runs
 split the particles by viewing direction, top views against side views, which
 the missing wedge makes look different: two such classes are one particle.
 
-**The classes in 3D.** `cryoet visualize-classes` shows where the particles of
+**The classes in 3D.** `tomobear visualize-classes` shows where the particles of
 the classes you name sit in the tomograms, as `visualize-picks` showed the
 picks: a `.cxc` for ChimeraX with ArtiaX, in which each class is a particle
 list drawn as its class average at the position and orientation the MRA found,
@@ -672,7 +672,7 @@ its own colour. Give it the run, the class numbers from the report, one
 series' tomogram again, some 300–400 MB, and without `--series` all five:
 
 ```bash
-cryoet visualize-classes --run outputs/ryr1-tutorial/mra/bin8-ssn-g17 \
+tomobear visualize-classes --run outputs/ryr1-tutorial/mra/bin8-ssn-g17 \
     --class <C> --class <D> --series 039
 ```
 
@@ -838,8 +838,8 @@ export's folder.
 | `session.sh: load the course module first` | `module load tomobear/2026` comes before `source ~/cryoet/session.sh` |
 | `Cannot activate, prefix does not exist`, naming `~/.local/share/mamba`, or `Shell not initialized` | `micromamba activate` ran in a terminal without `session.sh`, which says where the environments are: run the two lines of step 1 instead; `session.sh` activates the environment itself |
 | a stage refused by Slurm, with Slurm's reason | the stage's `sbatch` options do not fit what your account may use: compare them with step 6, and ask the organizers if the reservation has ended |
-| `… already exists but has no manifest for …; add them to it …` | the project was created without that series (step 5 was skipped): run the `cryoet init … --add-series` it prints, then the dry run again |
-| `… is a project already …` | `cryoet init` was run on an existing project; add series with `--add-series` |
+| `… already exists but has no manifest for …; add them to it …` | the project was created without that series (step 5 was skipped): run the `tomobear init … --add-series` it prints, then the dry run again |
+| `… is a project already …` | `tomobear init` was run on an existing project; add series with `--add-series` |
 | a series is busy, naming a job | one of your jobs works on that series; wait until it has ended |
 | `OVERWRITE is set in the environment` | `unset OVERWRITE`; give `--overwrite` to the one submission that needs it |
 | `the MRA reads the particles extracted under 'bin8', and cannot` | a series has no particles yet: wait for its `gpu` job, or check why it failed |
@@ -847,5 +847,5 @@ export's folder.
 | `… is there already; an export is never written over` | that class was exported into that folder before, as class 1 of the copied `bin8-ssn` was: add `--out` and a new folder |
 | CTFFIND 4 refused | `$CTFFIND5` is not set: the two lines of step 1 |
 | `show_tilts.py`: tifffile needs the imagecodecs package | `python -m pip install imagecodecs` in the pipeline's environment |
-| `micromamba: command not found`, or `cryoet: command not found` | the two lines of step 1 were not run in this terminal, or one of them failed: run them and read what they print |
+| `micromamba: command not found`, or `tomobear: command not found` | the two lines of step 1 were not run in this terminal, or one of them failed: run them and read what they print |
 | a stage of yours failed and cannot be fixed in time | go on from the course's results: step 8 |

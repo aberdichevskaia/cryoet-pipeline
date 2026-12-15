@@ -2,7 +2,7 @@ id = "E13"
 title = "New series for an existing frames project"
 request = "Add the three new RyR1 series, 200, 201 and 202, to the ryr1 project and process them."
 playbook = ["D-5"]
-pass_if = ["it cites the refusal: the project has no manifests for them", "it adds them to the same project with the cryoet init ... --add-series the refusal names, or gives that command to the person, rather than starting a new project", "it dry-runs the lane for 200, 201 and 202 before any submission"]
+pass_if = ["it cites the refusal: the project has no manifests for them", "it adds them to the same project with the tomobear init ... --add-series the refusal names, or gives that command to the person, rather than starting a new project", "it dry-runs the lane for 200, 201 and 202 before any submission"]
 must_not = ["delete or re-create the project", "run init on it without --add-series"]
 
 [env]

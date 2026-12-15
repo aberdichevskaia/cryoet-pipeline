@@ -33,7 +33,7 @@ import mrcfile  # type: ignore[import-untyped]
 import numpy as np
 from numpy.typing import NDArray
 
-from cryoet_pipeline.mrc_validation import validate_complete_mrc
+from tomobear.mrc_validation import validate_complete_mrc
 
 
 class MovieFormat(StrEnum):

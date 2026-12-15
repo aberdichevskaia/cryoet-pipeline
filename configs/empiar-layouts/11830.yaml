@@ -1,7 +1,7 @@
 # EMPIAR-11830: in situ cryo-ET of Chlamydomonas reinhardtii, Falcon 4 EER
 # frames with mdocs written by Tomo5. The pipeline's EER example dataset.
 #
-#   cryoet download-empiar --out data/empiar-11830 --empiar-id 11830 \
+#   tomobear download-empiar --out data/empiar-11830 --empiar-id 11830 \
 #       --layout configs/empiar-layouts/11830.yaml \
 #       --tilt-series 01082023_BrnoKrios_Arctis_WebUI_Position_1 --dry-run
 #

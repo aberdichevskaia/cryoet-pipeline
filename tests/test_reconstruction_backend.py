@@ -9,13 +9,13 @@ import numpy as np
 import pytest
 import zarr
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.protocols import BackendContext
-from cryoet_pipeline.backends.reconstruction import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.protocols import BackendContext
+from tomobear.backends.reconstruction import (
     ImodTiltReconstructionBackend,
     reconstruct_and_register,
 )
-from cryoet_pipeline.models import (
+from tomobear.models import (
     AlignmentTransform,
     Artifact,
     ArtifactKind,
@@ -26,7 +26,7 @@ from cryoet_pipeline.models import (
     TiltSeriesManifest,
     TomogramQc,
 )
-from cryoet_pipeline.runtime import DevicePreference
+from tomobear.runtime import DevicePreference
 
 
 def test_imod_reconstruction_writes_canonical_zarr_rec_and_qc(

@@ -18,17 +18,17 @@ import numpy as np
 import pytest
 from test_mra_setup import _export, _plan
 
-from cryoet_pipeline.backends.dynamo_search import (
+from tomobear.backends.dynamo_search import (
     SearchSettings,
     _rotation_between_deg,
     euler_matrix,
     refine_particle,
 )
-from cryoet_pipeline.mra_runs import node_folder, run_path, run_plan
-from cryoet_pipeline.mra_stop import EarlyStop, shells_of
-from cryoet_pipeline.reports.classification import class_changes
-from cryoet_pipeline.reports.classification_reader import read_mra_run
-from cryoet_pipeline.runs import RunRecord, completed
+from tomobear.mra_runs import node_folder, run_path, run_plan
+from tomobear.mra_stop import EarlyStop, shells_of
+from tomobear.reports.classification import class_changes
+from tomobear.reports.classification_reader import read_mra_run
+from tomobear.runs import RunRecord, completed
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))

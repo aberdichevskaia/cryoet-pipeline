@@ -11,22 +11,22 @@ import numpy as np
 import torch
 import zarr
 
-from cryoet_pipeline.alignment import (
+from tomobear.alignment import (
     best_masked_shift_and_correlation,
     prepare_masked_ncc,
     soft_spherical_alignment_mask,
 )
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.protocols import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.protocols import (
     BackendContext,
     ParticleExtractionBackend,
     SubtomogramAveragingBackend,
     variant_label,
     variant_suffix,
 )
-from cryoet_pipeline.filters import low_pass_filter_volume, low_pass_response_rfft
-from cryoet_pipeline.fsc import FscCurve, compute_fsc_curve
-from cryoet_pipeline.models import (
+from tomobear.filters import low_pass_filter_volume, low_pass_response_rfft
+from tomobear.fsc import FscCurve, compute_fsc_curve
+from tomobear.models import (
     AlignmentFrame,
     Artifact,
     ArtifactKind,
@@ -40,7 +40,7 @@ from cryoet_pipeline.models import (
     SubtomogramClassificationQc,
     TiltSeriesManifest,
 )
-from cryoet_pipeline.particles import (
+from tomobear.particles import (
     CROP_POSE_CONVENTION,
     ParticleRecord,
     pick_center_offset_px,
@@ -49,7 +49,7 @@ from cryoet_pipeline.particles import (
     read_star_loop,
     write_particle_star,
 )
-from cryoet_pipeline.rotations import (
+from tomobear.rotations import (
     center_particle_volume,
     cone_offsets,
     matrix_to_relion_euler,
@@ -57,8 +57,8 @@ from cryoet_pipeline.rotations import (
     relion_euler_to_matrix,
     resample_volume_zyx,
 )
-from cryoet_pipeline.runtime import DevicePreference
-from cryoet_pipeline.wedge import (
+from tomobear.runtime import DevicePreference
+from tomobear.wedge import (
     WedgeGeometry,
     constrained_shift_and_correlation,
     hermitian_weights_rfft,
@@ -1675,7 +1675,7 @@ def _search_multi_reference(
     actually measured, at the candidate's own orientation. Without it the score
     is the whole box, which on this pipeline's own measurement moves 100% of
     exactly-correct orientations off the truth on wedge-limited data — see
-    `cryoet_pipeline.wedge` for the numbers and the control.
+    `tomobear.wedge` for the numbers and the control.
     """
 
     if particle_frame is not None:

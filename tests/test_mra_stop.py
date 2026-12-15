@@ -1,4 +1,4 @@
-"""cryoet_pipeline.mra_stop and early stop in an MRA run: a round ends once no class's
+"""tomobear.mra_stop and early stop in an MRA run: a round ends once no class's
 even/odd FSC reaches a finer shell than its best for `patience` iterations in a row."""
 
 from __future__ import annotations
@@ -13,9 +13,9 @@ import numpy as np
 import pytest
 from test_mra_setup import _export, _plan
 
-from cryoet_pipeline import mra_runs
-from cryoet_pipeline.mra_runs import Refused, run_path, run_plan
-from cryoet_pipeline.mra_stop import (
+from tomobear import mra_runs
+from tomobear.mra_runs import Refused, run_path, run_plan
+from tomobear.mra_stop import (
     EarlyStop,
     Stop,
     Watch,
@@ -25,8 +25,8 @@ from cryoet_pipeline.mra_stop import (
     shells_of,
     write_stops,
 )
-from cryoet_pipeline.reports.classification_reader import read_classification
-from cryoet_pipeline.runs import completed
+from tomobear.reports.classification_reader import read_classification
+from tomobear.runs import completed
 
 ROOT = Path(__file__).resolve().parents[1]
 QUIET = {"log": lambda _: None}
@@ -231,7 +231,7 @@ def test_a_run_on_a_class_takes_the_last_iteration_early_stop_computed(
     from test_mra_class_runs import SETUP
     from test_mra_from_registry import SERIES, _project
 
-    from cryoet_pipeline.mra_setup import class_selection, plan_from_registry
+    from tomobear.mra_setup import class_selection, plan_from_registry
 
     project = _project(tmp_path)
     plan = plan_from_registry(project, "bin8", SERIES, ["subset", "noise"], **SETUP, rounds=2,

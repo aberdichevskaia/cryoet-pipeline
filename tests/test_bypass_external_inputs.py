@@ -11,13 +11,13 @@ import pytest
 import zarr
 from typer.testing import CliRunner, Result
 
-from cryoet_pipeline import cli
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.bypass_external_inputs import (
+from tomobear import cli
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.bypass_external_inputs import (
     import_external_picks_for_extraction,
     import_external_tomogram_for_extraction,
 )
-from cryoet_pipeline.models import (
+from tomobear.models import (
     Artifact,
     ArtifactKind,
     AxisOrder,

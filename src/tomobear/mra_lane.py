@@ -25,7 +25,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from cryoet_pipeline.mra_setup import (
+from tomobear.mra_setup import (
     ITERATIONS,
     REFINE_LEVELS,
     ROUNDS,
@@ -36,8 +36,8 @@ from cryoet_pipeline.mra_setup import (
     schedule_shape,
     search_rounds,
 )
-from cryoet_pipeline.mra_stop import PATIENCE, EarlyStop
-from cryoet_pipeline.symmetry_expansion import SymmetryExpansion
+from tomobear.mra_stop import PATIENCE, EarlyStop
+from tomobear.symmetry_expansion import SymmetryExpansion
 
 SECTION = "mra"
 STEP = "mra"
@@ -120,7 +120,7 @@ class MraSettings(BaseModel):
     early_stop: Literal["off", "fsc"] | None = None
     """'fsc': a round ends once no class's even/odd FSC at 0.5 reaches a finer shell than
     its best for stop_patience iterations in a row, and the next round goes on
-    (cryoet_pipeline.mra_stop); default off, every iteration computed."""
+    (tomobear.mra_stop); default off, every iteration computed."""
     stop_patience: int | None = Field(default=None, ge=1)
     """With early_stop = 'fsc': the iterations in a row without a finer shell that end a
     round; default 1."""
@@ -412,7 +412,7 @@ class LaneMra:
         sha256, [mra] as written, the particles (and, for a run on an earlier run's
         classes, the iteration and particles it took), and every value with its source."""
         return {
-            "made_by": "cryoet_pipeline.mra_lane",
+            "made_by": "tomobear.mra_lane",
             "lane_config": str(config),
             "lane_config_sha256": config_sha256(config_text),
             "mra_section": self.settings.model_dump(exclude_none=True),
@@ -727,8 +727,8 @@ def existing_request(run: Path) -> dict[str, Any] | None:
 def lane_template(project: Path, label: str, series: list[str] | tuple[str, ...]) -> Path | None:
     """The template the lane's picks were matched with, from its registry: the first
     series' with one under the label, for the report to draw. None when there is none."""
-    from cryoet_pipeline.artifacts import ArtifactRegistry
-    from cryoet_pipeline.models import ArtifactKind
+    from tomobear.artifacts import ArtifactRegistry
+    from tomobear.models import ArtifactKind
 
     registry = ArtifactRegistry.load(project / "artifacts.json")
     templates = [artifact for artifact in registry.by_kind(ArtifactKind.TEMPLATE)

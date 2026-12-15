@@ -19,15 +19,15 @@ import numpy as np
 import pytest
 from typer.testing import CliRunner
 
-from cryoet_pipeline import cli
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.models import ArtifactKind, Provenance
-from cryoet_pipeline.particles import read_star_blocks
-from cryoet_pipeline.picks_import import import_edited_picks, import_picks, relion_geometry
-from cryoet_pipeline.relion_export import TomogramPlacement, standard_frame_matrix
-from cryoet_pipeline.rotations import matrix_to_relion_euler, relion_euler_to_matrix
-from cryoet_pipeline.runs import read_record
-from cryoet_pipeline.tomogram_import import ImportRefused, import_tomogram
+from tomobear import cli
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.models import ArtifactKind, Provenance
+from tomobear.particles import read_star_blocks
+from tomobear.picks_import import import_edited_picks, import_picks, relion_geometry
+from tomobear.relion_export import TomogramPlacement, standard_frame_matrix
+from tomobear.rotations import matrix_to_relion_euler, relion_euler_to_matrix
+from tomobear.runs import read_record
+from tomobear.tomogram_import import ImportRefused, import_tomogram
 
 SHAPE = (64, 160, 176)  # z, y, x
 VOXEL = 10.0
@@ -410,7 +410,7 @@ def test_a_model_with_several_objects_needs_the_picks_object_named(
 
 
 def test_an_edit_is_matched_to_its_export_pick_by_pick() -> None:
-    from cryoet_pipeline.picks_import import match_edit
+    from tomobear.picks_import import match_edit
 
     exported = np.array([[10.0, 10, 10], [30, 30, 10], [50, 50, 10], [70, 70, 10]])
     edited = np.array([[10.0, 10, 10], [31.5, 30, 10], [90, 20, 10], [70.01, 70, 10]])
@@ -427,7 +427,7 @@ def test_an_edit_is_matched_to_its_export_pick_by_pick() -> None:
 def _exported_picks(tmp_path: Path, project: Path, scene: dict[str, Any]) -> tuple[str, Path]:
     """pytom-like picks of the scene (paste points, box 16), exported by visualize-picks."""
 
-    from cryoet_pipeline.bypass_external_inputs import import_external_picks_for_extraction
+    from tomobear.bypass_external_inputs import import_external_picks_for_extraction
 
     star = _pytom_star(tmp_path / "pytom.star", scene["centres"] + 0.5, scene["angles"])
     registry_path = project / "artifacts.json"
@@ -559,7 +559,7 @@ def _dynamo_table(path: Path, positions: np.ndarray, shifts: np.ndarray, angles:
 
 
 def _dynamo_angles(angles: np.ndarray) -> np.ndarray:
-    from cryoet_pipeline.backends.dynamo_search import native_to_dynamo
+    from tomobear.backends.dynamo_search import native_to_dynamo
 
     return np.array([native_to_dynamo(relion_euler_to_matrix(*a), np.zeros(3), 32)[0]
                      for a in angles])

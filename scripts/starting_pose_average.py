@@ -31,7 +31,7 @@ from pathlib import Path
 import mrcfile
 import numpy as np
 
-from cryoet_pipeline.reports.classification_reader import read_classification
+from tomobear.reports.classification_reader import read_classification
 
 
 def main() -> int:

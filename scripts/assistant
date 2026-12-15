@@ -17,19 +17,19 @@
 #     scripts/assistant --codex --login --with-api-key
 #                                            read an API key from stdin (API billing)
 #
-# --claude (the default) and --codex choose the client. CRYOET_ASSISTANT_BACKEND=codex,
+# --claude (the default) and --codex choose the client. TOMOBEAR_ASSISTANT_BACKEND=codex,
 # in ~/.bashrc say, makes Codex the default for a person who has only ChatGPT;
 # the options still win.
 #
 # What it sets up for either client:
-#   CRYOET_ASSISTANT        marks the session as the assistant's; submit_lanes.py
+#   TOMOBEAR_ASSISTANT        marks the session as the assistant's; submit_lanes.py
 #                           and submit_recipe.py journal it and hold it to their gate
-#   CRYOET_ASSISTANT_MODEL  the model it starts, for the journal; a full model ID
+#   TOMOBEAR_ASSISTANT_MODEL  the model it starts, for the journal; a full model ID
 #                           (claude-opus-5-5 in Claude Code and gpt-6.1-sol in
 #                           Codex, unless --model or the variable says)
 #   instructions            assistant/instructions.md, in every turn
 #   the skills              assistant/plugin/skills
-#   CRYOET_LIBRARY          the reference library (docs/library.md): the folder
+#   TOMOBEAR_LIBRARY          the reference library (docs/library.md): the folder
 #                           that holds its snapshots, or "none" for a session
 #                           without it. Unset, a session for a person takes the
 #                           first site folder in LIBRARY_SITES that exists, and a
@@ -37,8 +37,8 @@
 #                           reads the library only when it says so. The snapshot
 #                           `current` names at the start is the one the session
 #                           reads, by its own name: assistant/library.md and its
-#                           path join the instructions, and CRYOET_LIBRARY_ROOT
-#                           and CRYOET_LIBRARY_SNAPSHOT tell assistant/guard.py
+#                           path join the instructions, and TOMOBEAR_LIBRARY_ROOT
+#                           and TOMOBEAR_LIBRARY_SNAPSHOT tell assistant/guard.py
 #                           what is never to be written
 #
 # In Claude Code:
@@ -62,14 +62,14 @@
 #                           are not shell commands, so the guard never sees them
 #
 # In Codex:
-#   CODEX_HOME              the assistant's own Codex home: CRYOET_ASSISTANT_CODEX_HOME,
-#                           or ~/.cryoet-assistant/codex. It keeps its own sign-in
+#   CODEX_HOME              the assistant's own Codex home: TOMOBEAR_ASSISTANT_CODEX_HOME,
+#                           or ~/.tomobear-assistant/codex. It keeps its own sign-in
 #                           and sessions, and none of the person's ~/.codex
 #                           applies. At every start the launcher copies into it
 #                           assistant/codex/config.toml (the clone marked
 #                           untrusted, so that a .codex/ of its own never
 #                           applies), hooks.json, and assistant.rules as
-#                           rules/assistant.rules, and links skills/cryoet to
+#                           rules/assistant.rules, and links skills/tomobear to
 #                           assistant/plugin/skills: the clone started last is
 #                           the one whose skills a session reads. Every other
 #                           file in rules/ goes: Codex saves a "don't ask again"
@@ -78,7 +78,7 @@
 #                           given in
 #                           Credentials use auth.json in this private directory,
 #                           so a login node needs no desktop keyring
-#   CRYOET_ASSISTANT_REPO   where hooks.json finds assistant/guard.py, which runs
+#   TOMOBEAR_ASSISTANT_REPO   where hooks.json finds assistant/guard.py, which runs
 #                           before every shell command and every patch
 #   -s read-only -a on-request
 #                           Codex's sandbox: commands read, write nothing and
@@ -119,7 +119,7 @@
 # the person who would approve edits, as in Claude Code: the sandbox becomes
 # workspace-write, where patches, and commands' writes, go through inside the
 # repository and nowhere else. `codex exec` asks nobody: whatever would ask the
-# person is refused. CRYOET_ASSISTANT_HEADLESS=1 tells assistant/guard.py so, and
+# person is refused. TOMOBEAR_ASSISTANT_HEADLESS=1 tells assistant/guard.py so, and
 # it refuses what assistant/settings.json has Claude Code ask for, and a
 # submission without --dry-run, which the person approves through the sandbox's
 # question in a session.
@@ -132,7 +132,7 @@
 # too. Every deny and ask rule still holds, and anything else that would ask is
 # refused, since a -p run has nobody to ask. A session started for a person asks
 # before each edit, as before.
-# Switching the model inside a session (/model) leaves CRYOET_ASSISTANT_MODEL
+# Switching the model inside a session (/model) leaves TOMOBEAR_ASSISTANT_MODEL
 # naming the first one: start a new session instead.
 #
 # Disposable, like the rest of scripts/: the first increment of the assistant
@@ -148,9 +148,9 @@ for old in ${!CRYOET_@}; do  # rename: keep
 done
 
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-client=${CRYOET_ASSISTANT_BACKEND:-claude}
+client=${TOMOBEAR_ASSISTANT_BACKEND:-claude}
 chosen=
-model=${CRYOET_ASSISTANT_MODEL:-}
+model=${TOMOBEAR_ASSISTANT_MODEL:-}
 print_only=0
 passed=()
 while (($#)); do
@@ -187,11 +187,11 @@ while (($#)); do
 done
 client=${chosen:-$client}
 # Only a headless Codex run below sets it: whatever this shell had does not carry over.
-unset CRYOET_ASSISTANT_HEADLESS
+unset TOMOBEAR_ASSISTANT_HEADLESS
 case "$client" in
     claude | codex) ;;
     *)
-        echo "scripts/assistant: CRYOET_ASSISTANT_BACKEND is '$client'; give claude or codex" >&2
+        echo "scripts/assistant: TOMOBEAR_ASSISTANT_BACKEND is '$client'; give claude or codex" >&2
         exit 2
         ;;
 esac
@@ -411,7 +411,7 @@ if [[ "$client" == claude ]]; then
         exit 1
     fi
     version=$("$program" --version 2>/dev/null | head -n 1 || true)
-    export CRYOET_ASSISTANT="cryoet-assistant; claude-code ${version%% *}"
+    export TOMOBEAR_ASSISTANT="tomobear-assistant; claude-code ${version%% *}"
 else
     program=$(command -v codex || true)
     if [[ -z "$program" ]]; then
@@ -421,9 +421,9 @@ else
         exit 1
     fi
     version=$("$program" --version 2>/dev/null | head -n 1 || true)
-    export CRYOET_ASSISTANT="cryoet-assistant; codex ${version##* }"
+    export TOMOBEAR_ASSISTANT="tomobear-assistant; codex ${version##* }"
 fi
-export CRYOET_ASSISTANT_MODEL=$model
+export TOMOBEAR_ASSISTANT_MODEL=$model
 
 cd "$REPO"
 
@@ -432,8 +432,8 @@ cd "$REPO"
 # The reference library's folders on the sites; assistant/guard.py guards the
 # same ones.
 LIBRARY_SITES=(/fast/AG_Kudryashev/cryoet-library)
-unset CRYOET_LIBRARY_ROOT CRYOET_LIBRARY_SNAPSHOT
-library=${CRYOET_LIBRARY-}
+unset TOMOBEAR_LIBRARY_ROOT TOMOBEAR_LIBRARY_SNAPSHOT
+library=${TOMOBEAR_LIBRARY-}
 if [[ -z "$library" ]] && ((!headless)); then
     for site in "${LIBRARY_SITES[@]}"; do
         if [[ -d "$site" ]]; then
@@ -447,7 +447,7 @@ if [[ -n "$library" && "$library" != none ]]; then
     if [[ -f "$library/current/library.json" ]]; then
         snapshot=$(cd "$library/current" && pwd -P)
         root=$(cd "$library" && pwd -P)
-        export CRYOET_LIBRARY_ROOT=$root CRYOET_LIBRARY_SNAPSHOT=$snapshot
+        export TOMOBEAR_LIBRARY_ROOT=$root TOMOBEAR_LIBRARY_SNAPSHOT=$snapshot
     else
         echo "scripts/assistant: no library snapshot at $library/current; the session" \
             "starts without the library" >&2
@@ -483,11 +483,11 @@ if [[ "$client" == claude ]]; then
         options+=(--permission-mode acceptEdits)
     fi
     if ((print_only)); then
-        printf 'CRYOET_ASSISTANT=%q\nCRYOET_ASSISTANT_MODEL=%q\n' \
-            "$CRYOET_ASSISTANT" "$CRYOET_ASSISTANT_MODEL"
+        printf 'TOMOBEAR_ASSISTANT=%q\nTOMOBEAR_ASSISTANT_MODEL=%q\n' \
+            "$TOMOBEAR_ASSISTANT" "$TOMOBEAR_ASSISTANT_MODEL"
         printf 'ENABLE_CLAUDEAI_MCP_SERVERS=false\nCLAUDE_CODE_AUTO_CONNECT_IDE=false\n'
         if [[ -n "$snapshot" ]]; then
-            printf 'CRYOET_LIBRARY_ROOT=%q\nCRYOET_LIBRARY_SNAPSHOT=%q\n' "$root" "$snapshot"
+            printf 'TOMOBEAR_LIBRARY_ROOT=%q\nTOMOBEAR_LIBRARY_SNAPSHOT=%q\n' "$root" "$snapshot"
         fi
         printf 'cd %q\n' "$REPO"
         printf '%q' "$program"
@@ -498,7 +498,7 @@ if [[ "$client" == claude ]]; then
         else
             printf ' --append-system-prompt "$(cat assistant/instructions.md)"'
         fi
-        printf ' --name cryoet-assistant'
+        printf ' --name tomobear-assistant'
         # printf repeats its format at least once, so with nothing passed on it
         # would print an empty argument.
         if ((${#forwarded[@]})); then printf ' %q' "${forwarded[@]}"; fi
@@ -510,12 +510,12 @@ if [[ "$client" == claude ]]; then
     fi
     exec "$program" "${options[@]}" \
         --append-system-prompt "$prompt" \
-        --name cryoet-assistant ${forwarded[@]+"${forwarded[@]}"}
+        --name tomobear-assistant ${forwarded[@]+"${forwarded[@]}"}
 fi
 
 # --- Codex ------------------------------------------------------------------------
 
-home=${CRYOET_ASSISTANT_CODEX_HOME:-$HOME/.cryoet-assistant/codex}
+home=${TOMOBEAR_ASSISTANT_CODEX_HOME:-$HOME/.tomobear-assistant/codex}
 # A home made before TomoBEAR 2.0 keeps its sign-in. rename: keep
 if [[ -z ${TOMOBEAR_ASSISTANT_CODEX_HOME:-} && ! -e $home \
       && -d $HOME/.cryoet-assistant/codex ]]; then  # rename: keep
@@ -546,7 +546,7 @@ if ((headless)); then
     # `codex exec [options] resume ID PROMPT`: the options go before resume,
     # which takes neither -s nor -C itself.
     after=(${resume[@]+"${resume[@]}"})
-    export CRYOET_ASSISTANT_HEADLESS=1
+    export TOMOBEAR_ASSISTANT_HEADLESS=1
 else
     before=(${resume[@]+"${resume[@]}"})
     options=(
@@ -572,14 +572,14 @@ fi
 
 if ((print_only)); then
     printf '# into %q: assistant/codex/config.toml, hooks.json and assistant.rules,' "$home"
-    printf ' and skills/cryoet -> assistant/plugin/skills; every other rules/ file removed\n'
-    printf 'CODEX_HOME=%q\nCRYOET_ASSISTANT_REPO=%q\n' "$home" "$REPO"
-    printf 'CRYOET_ASSISTANT=%q\nCRYOET_ASSISTANT_MODEL=%q\n' \
-        "$CRYOET_ASSISTANT" "$CRYOET_ASSISTANT_MODEL"
+    printf ' and skills/tomobear -> assistant/plugin/skills; every other rules/ file removed\n'
+    printf 'CODEX_HOME=%q\nTOMOBEAR_ASSISTANT_REPO=%q\n' "$home" "$REPO"
+    printf 'TOMOBEAR_ASSISTANT=%q\nTOMOBEAR_ASSISTANT_MODEL=%q\n' \
+        "$TOMOBEAR_ASSISTANT" "$TOMOBEAR_ASSISTANT_MODEL"
     if [[ -n "$snapshot" ]]; then
-        printf 'CRYOET_LIBRARY_ROOT=%q\nCRYOET_LIBRARY_SNAPSHOT=%q\n' "$root" "$snapshot"
+        printf 'TOMOBEAR_LIBRARY_ROOT=%q\nTOMOBEAR_LIBRARY_SNAPSHOT=%q\n' "$root" "$snapshot"
     fi
-    if ((headless)); then printf 'CRYOET_ASSISTANT_HEADLESS=1\n'; fi
+    if ((headless)); then printf 'TOMOBEAR_ASSISTANT_HEADLESS=1\n'; fi
     printf 'cd %q\n' "$REPO"
     printf '%q' "$program"
     if ((login)); then
@@ -631,13 +631,13 @@ mv -f "$home/rules/assistant.rules.$$" "$home/rules/assistant.rules"
 # A link to the skills under another name, as before TomoBEAR 2.0, would list
 # each skill twice.
 for link in "$home"/skills/*; do
-    if [[ -L $link && $link != "$home/skills/cryoet" \
+    if [[ -L $link && $link != "$home/skills/tomobear" \
           && $(readlink "$link") == */assistant/plugin/skills ]]; then
         rm -f "$link"
     fi
 done
-ln -sfn "$REPO/assistant/plugin/skills" "$home/skills/cryoet"
-export CODEX_HOME=$home CRYOET_ASSISTANT_REPO=$REPO
+ln -sfn "$REPO/assistant/plugin/skills" "$home/skills/tomobear"
+export CODEX_HOME=$home TOMOBEAR_ASSISTANT_REPO=$REPO
 
 if ((login)); then
     if [[ "${login_options[0]:-}" == --device-auth ]]; then

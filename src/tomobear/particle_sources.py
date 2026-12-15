@@ -33,13 +33,13 @@ from typing import Any
 
 import numpy as np
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.dynamo_search import dynamo_ytilt, native_to_dynamo
-from cryoet_pipeline.models import Artifact, ArtifactKind, TiltSeriesManifest
-from cryoet_pipeline.particles import ParticleRecord, read_particle_star
-from cryoet_pipeline.rotations import relion_euler_to_matrix
-from cryoet_pipeline.runs import RunInput, canonical_json
-from cryoet_pipeline.symmetry_expansion import SymmetryExpansion, expand_poses
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.dynamo_search import dynamo_ytilt, native_to_dynamo
+from tomobear.models import Artifact, ArtifactKind, TiltSeriesManifest
+from tomobear.particles import ParticleRecord, read_particle_star
+from tomobear.rotations import relion_euler_to_matrix
+from tomobear.runs import RunInput, canonical_json
+from tomobear.symmetry_expansion import SymmetryExpansion, expand_poses
 
 TABLE_COLUMNS = 42
 TAG, SHIFTS, ANGLES, TILTS = 0, slice(3, 6), slice(6, 9), slice(13, 15)

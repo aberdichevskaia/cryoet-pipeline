@@ -19,7 +19,7 @@
 set -euo pipefail
 
 SERIES="${1:?usage: match_one.sh TS_0006}"
-REPO=/lustre/groups/shared/users/peng_marr/a.berdichevskaia/cryoet-pipeline
+REPO=/lustre/groups/shared/users/peng_marr/a.berdichevskaia/tomobear
 WORK=/lustre/groups/shared/users/peng_marr/a.berdichevskaia/tmp/match-$SERIES
 
 if [[ -z "${PYTOMO_MP_DIR:-}" ]]; then
@@ -35,8 +35,8 @@ python3 - "$WORK" "$SERIES" <<'PY'
 import shutil, sys
 from pathlib import Path
 
-from cryoet_pipeline.backends.picking import _write_zarr_to_mrc
-from cryoet_pipeline.imod_defocus import read_imod_defocus_file
+from tomobear.backends.picking import _write_zarr_to_mrc
+from tomobear.imod_defocus import read_imod_defocus_file
 
 work, series = Path(sys.argv[1]), sys.argv[2]
 project = Path("outputs/ribo")

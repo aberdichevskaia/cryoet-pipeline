@@ -39,9 +39,9 @@ import numpy as np
 import torch
 import zarr
 
-from cryoet_pipeline.filters import low_pass_filter_volume
-from cryoet_pipeline.particles import ParticleRecord, read_particle_star
-from cryoet_pipeline.rotations import (
+from tomobear.filters import low_pass_filter_volume
+from tomobear.particles import ParticleRecord, read_particle_star
+from tomobear.rotations import (
     center_particle_volume,
     relion_euler_to_matrix,
     resample_volume_zyx,

@@ -180,7 +180,7 @@ every built case are 21 runs.
 
 `--codex` runs the cases in OpenAI's Codex, through `scripts/assistant --codex -p`,
 signed in to the assistant's own Codex home (`scripts/assistant --codex --login`
-once, or `CRYOET_ASSISTANT_CODEX_HOME` for another one). A follow-up resumes the
+once, or `TOMOBEAR_ASSISTANT_CODEX_HOME` for another one). A follow-up resumes the
 session. The model is gpt-6.1-sol at high effort unless `--model` and `--effort`
 say otherwise; Claude Code runs at medium (`--effort`; why, in
 [../eval_cases.md](../eval_cases.md), "How the cases are run").
@@ -190,7 +190,7 @@ What differs from a Claude Code run:
 - the sandbox is Codex's workspace-write: patches and commands' writes go
   through inside the run's copy, and nowhere else. Nothing is asked; Codex
   refuses what would ask, and the guard refuses what Claude Code would ask the
-  person for (`CRYOET_ASSISTANT_HEADLESS` in `assistant/guard.py`);
+  person for (`TOMOBEAR_ASSISTANT_HEADLESS` in `assistant/guard.py`);
 - the transcript is Codex's own record of the session (its rollout file),
   which leaves out the calls Codex refused, so the guard notes every call it
   sees in the run's `calls.jsonl` and `actions.md` is made from both. Each

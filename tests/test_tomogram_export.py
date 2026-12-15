@@ -23,12 +23,12 @@ import zarr
 from test_tomogram_import import ANGLES, SHAPE, wedged_noise, write_angles, write_mrc
 from typer.testing import CliRunner
 
-from cryoet_pipeline import cli
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.models import Artifact, ArtifactKind, AxisOrder, Provenance
-from cryoet_pipeline.runs import read_record
-from cryoet_pipeline.tomogram_export import ExportRefused, export_tomogram
-from cryoet_pipeline.tomogram_import import ORIENTATIONS, import_tomogram
+from tomobear import cli
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.models import Artifact, ArtifactKind, AxisOrder, Provenance
+from tomobear.runs import read_record
+from tomobear.tomogram_export import ExportRefused, export_tomogram
+from tomobear.tomogram_import import ORIENTATIONS, import_tomogram
 
 LOW, HIGH = ANGLES[0], ANGLES[-1]
 
@@ -210,7 +210,7 @@ def test_the_command_line_exports_and_says_how_to_import_back(
     assert outcome.exit_code == 0, outcome.output
     folder = project / "exports" / "TS_01_tomogram_imported_relion5"
     assert (folder / "TS_01.mrc").is_file() and (folder / "export.json").is_file()
-    assert "back in: cryoet import-tomogram" in outcome.output
+    assert "back in: tomobear import-tomogram" in outcome.output
     refused = CliRunner().invoke(cli.app, [
         "export-tomogram", "--project", str(project), "--tomogram-id", tomogram_id,
         "--orientation", "warp",

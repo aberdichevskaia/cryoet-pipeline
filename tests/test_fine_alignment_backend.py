@@ -8,15 +8,15 @@ import mrcfile
 import numpy as np
 import pytest
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.fine_alignment import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.fine_alignment import (
     ImodTiltalignBackend,
     fine_align_and_register,
     parse_tiltalign_log,
     parse_tiltalign_surface_analysis,
 )
-from cryoet_pipeline.backends.protocols import BackendContext
-from cryoet_pipeline.models import (
+from tomobear.backends.protocols import BackendContext
+from tomobear.models import (
     Artifact,
     ArtifactKind,
     AxisOrder,
@@ -26,7 +26,7 @@ from cryoet_pipeline.models import (
     TiltImage,
     TiltSeriesManifest,
 )
-from cryoet_pipeline.runtime import DevicePreference
+from tomobear.runtime import DevicePreference
 
 
 @pytest.mark.parametrize("writes_filled_model", [True, False])

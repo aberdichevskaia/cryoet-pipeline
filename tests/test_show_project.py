@@ -343,7 +343,7 @@ def test_a_failure_is_the_lane_s_whose_label_its_step_ran_under(tmp_path):
         "project     outputs/p   config docs/tutorials/ryr1/ryr1-tutorial-161-aretomo.toml\n"
         "series      161\n\n# ---- 161 (ryr1-tutorial-161-aretomo) ----\n\n"
         "# fine-align-tilt-series\n"
-        "cryoet fine-align-tilt-series --manifest m --registry r --out p "
+        "tomobear fine-align-tilt-series --manifest m --registry r --out p "
         "--backend aretomo --variant aretomo\n"
         "# FAILED at fine-align-tilt-series (exit 1) for 161.\n"
     )

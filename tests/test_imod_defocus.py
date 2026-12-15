@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from cryoet_pipeline.imod_defocus import (
+from tomobear.imod_defocus import (
     CtffindRow,
     parse_ctffind_summary,
     read_imod_defocus_file,

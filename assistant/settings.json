@@ -49,8 +49,8 @@
       "Bash(ls *)",
       "Bash(python3 scripts/search_library.py *)",
       "Bash(python scripts/search_library.py *)",
-      "Bash(cryoet --help)",
-      "Bash(cryoet * --help*)"
+      "Bash(tomobear --help)",
+      "Bash(tomobear * --help*)"
     ],
     "ask": [
       "Bash(scancel *)",

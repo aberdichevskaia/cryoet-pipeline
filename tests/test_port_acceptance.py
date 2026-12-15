@@ -12,8 +12,8 @@ import pytest
 from test_classification_report import write_em
 from test_dynamo_mra_project import _project
 
-from cryoet_pipeline.dynamo_mra_project import plan_from_dynamo, run_mra_project
-from cryoet_pipeline.reports.dynamo_project import read_em, read_table
+from tomobear.dynamo_mra_project import plan_from_dynamo, run_mra_project
+from tomobear.reports.dynamo_project import read_em, read_table
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "port_acceptance.py"

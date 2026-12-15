@@ -11,7 +11,7 @@ the port in Dynamo's layout) made from an export of scripts/export_dynamo.py: it
 export_manifest.json beside the project unless --export names the export folder. The
 iteration is the last finished one unless --iteration names another.
 
-The filter's decisions are the per-pick tables `cryoet filter-picks` wrote under
+The filter's decisions are the per-pick tables `tomobear filter-picks` wrote under
 --filter-label, a dry run's included: <project>/qc/<series>/picking/
 <series>_*_<label>_membrane_filter.tsv. Each particle of the run is matched to the pick
 of its series at its position, within --match-px (1 px; pytom keeps picks a particle
@@ -59,10 +59,10 @@ from class_orientations import axis_of, measured
 from scipy.spatial import cKDTree
 from scipy.stats import chi2_contingency
 
-from cryoet_pipeline.mra_runs import PARTICLES, PLAN, node_folder
-from cryoet_pipeline.particle_tables import read_particle_table
-from cryoet_pipeline.reports.classification_reader import read_classification
-from cryoet_pipeline.reports.dynamo_project import _starting_table, read_table
+from tomobear.mra_runs import PARTICLES, PLAN, node_folder
+from tomobear.particle_tables import read_particle_table
+from tomobear.reports.classification_reader import read_classification
+from tomobear.reports.dynamo_project import _starting_table, read_table
 
 TAG, ANGLES, YTILT, POSITION = 0, slice(6, 9), slice(13, 15), slice(23, 26)
 ANGLE_COLUMNS = ("tdrot_deg", "tilt_deg", "narot_deg")

@@ -5,8 +5,8 @@ import pytest
 import torch
 from test_wedge import _granular_phantom
 
-from cryoet_pipeline.backends import dynamo_search as core
-from cryoet_pipeline.backends import dynamo_search_torch as gpu
+from tomobear.backends import dynamo_search as core
+from tomobear.backends import dynamo_search_torch as gpu
 
 BOX = 24
 TILTS = (-55.0, 60.0)

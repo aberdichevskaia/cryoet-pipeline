@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 import torch
 
-from cryoet_pipeline.rotations import (
+from tomobear.rotations import (
     cone_offsets,
     matrix_to_relion_euler,
     perturbation_matrix,
@@ -253,7 +253,7 @@ def test_cone_perturbation_is_minimal_tilt_then_in_plane_spin(
 
 
 def test_czii_cone_grid_bounds_the_full_rotation_not_only_axis_tilt() -> None:
-    from cryoet_pipeline.backends.subtomogram import (
+    from tomobear.backends.subtomogram import (
         _symmetric_offsets,
         crowther_angular_increment_deg,
     )

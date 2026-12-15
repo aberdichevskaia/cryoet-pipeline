@@ -24,7 +24,7 @@ index in it are checked in both runs and a mismatch is refused: from a run's own
 particle table (a run of the run-record layout), or from the export manifest beside
 it (a Dynamo project, a run in Dynamo's layout). Decoys (marked in a manifest) are left out unless
 `--include-decoys`. Nothing in the projects is changed. See
-src/cryoet_pipeline/class_comparison.py for the statistics.
+src/tomobear/class_comparison.py for the statistics.
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ from typing import Any
 
 import numpy as np
 
-from cryoet_pipeline.class_comparison import (
+from tomobear.class_comparison import (
     GroupOverlap,
     ShuffledNull,
     adjusted_rand_index,
@@ -46,8 +46,8 @@ from cryoet_pipeline.class_comparison import (
     paired_share,
     shuffled_null,
 )
-from cryoet_pipeline.reports.classification import ClassificationRun
-from cryoet_pipeline.reports.classification_reader import read_classification
+from tomobear.reports.classification import ClassificationRun
+from tomobear.reports.classification_reader import read_classification
 
 
 def labels(run: ClassificationRun, iteration: int | None) -> tuple[int, dict[int, int]]:

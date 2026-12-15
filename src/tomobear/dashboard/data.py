@@ -9,7 +9,7 @@ draws its slabs: the mean of about `SLAB_ANGSTROM` of depth, smoothed by one
 voxel. The slabs tile the axis, each as thick as the step between them, so every
 particle lies whole in at least one.
 
-The series' tomogram, picks and template are found as `cryoet report` finds them
+The series' tomogram, picks and template are found as `tomobear report` finds them
 (`cli._report_artifacts`), so a page and the PDF show the same files.
 
 Nothing here writes to the project but the cache, and the registry is read,
@@ -40,15 +40,15 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.models import Artifact, TiltSeriesManifest
-from cryoet_pipeline.reports.collect import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.models import Artifact, TiltSeriesManifest
+from tomobear.reports.collect import (
     SeriesArtifacts,
     SeriesReport,
     TemplateInfo,
     load_series,
 )
-from cryoet_pipeline.reports.imaging import (
+from tomobear.reports.imaging import (
     SMOOTHING_SIGMA_PX,
     block_mean,
     display_range,
@@ -77,7 +77,7 @@ def template_files(artifacts: SeriesArtifacts) -> dict[str, Path]:
     Registered, or else the files the picks name, as `collect.load_template` does.
     """
 
-    from cryoet_pipeline.reports.collect import _path_parameter
+    from tomobear.reports.collect import _path_parameter
 
     template = (
         Path(artifacts.template.path) if artifacts.template is not None
@@ -288,7 +288,7 @@ def series_document(report: SeriesReport, folder: Path, *, max_px: int = MAX_PAG
                     ) -> dict[str, Any]:
     """Cut one series' slabs into `folder` and return the document its page is drawn from."""
 
-    from cryoet_pipeline.reports.sections.tomogram import open_volume
+    from tomobear.reports.sections.tomogram import open_volume
 
     document: dict[str, Any] = {
         "series": report.series,
@@ -408,14 +408,14 @@ def series_document(report: SeriesReport, folder: Path, *, max_px: int = MAX_PAG
 def pick_tile(report: SeriesReport, index: int) -> np.ndarray:
     """One pick's XY, XZ and YZ views, as a tile of the PDF's gallery shows them."""
 
-    from cryoet_pipeline.particles import pick_center_offset_px
-    from cryoet_pipeline.reports.sections.gallery import (
+    from tomobear.particles import pick_center_offset_px
+    from tomobear.reports.sections.gallery import (
         _tile_image,
         gallery_half_width,
         oriented_views,
     )
-    from cryoet_pipeline.reports.sections.tomogram import open_volume
-    from cryoet_pipeline.rotations import relion_euler_to_matrix
+    from tomobear.reports.sections.tomogram import open_volume
+    from tomobear.rotations import relion_euler_to_matrix
 
     picks = report.picks
     info = report.tomogram
@@ -451,7 +451,7 @@ def pick_tile(report: SeriesReport, index: int) -> np.ndarray:
 def template_tile(report: SeriesReport) -> np.ndarray:
     """The template's central views, on the grid and with the filter of a pick's tile."""
 
-    from cryoet_pipeline.reports.sections.gallery import (
+    from tomobear.reports.sections.gallery import (
         _tile_image,
         gallery_half_width,
         template_views,
@@ -511,7 +511,7 @@ class ResultsProject:
 
     def _resolve(self, registry: ArtifactRegistry, manifest: TiltSeriesManifest
                  ) -> SeriesArtifacts:
-        from cryoet_pipeline.cli import _report_artifacts
+        from tomobear.cli import _report_artifacts
 
         return _report_artifacts(registry, manifest, variant=self.variant)
 

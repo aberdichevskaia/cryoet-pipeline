@@ -37,7 +37,7 @@ def test_every_case_folder_is_a_case_eval_cases_describes(case_id):
 
 def test_e27s_setup_makes_a_run_whose_classes_can_be_drawn(tmp_path, monkeypatch):
     # setup.sh runs the python3 on PATH, as E17's does: here the tests' own.
-    from cryoet_pipeline.class_visualization import read_chosen_classes
+    from tomobear.class_visualization import read_chosen_classes
 
     monkeypatch.setenv("PATH", os.pathsep.join([str(Path(sys.executable).parent),
                                                 os.environ.get("PATH", "")]))
@@ -68,7 +68,7 @@ def test_e28s_setup_makes_a_whole_default_run_still_changing_class(tmp_path, mon
 
 
 def test_e30s_setup_makes_a_lane_run_that_early_stop_cut_short(tmp_path, monkeypatch):
-    from cryoet_pipeline.mra_runs import run_path
+    from tomobear.mra_runs import run_path
 
     monkeypatch.setenv("PATH", os.pathsep.join([str(Path(sys.executable).parent),
                                                 os.environ.get("PATH", "")]))
@@ -136,7 +136,7 @@ def test_e32s_setup_leaves_a_refined_export_and_both_ways_to_bin_4(tmp_path, mon
 
     def dry_run(*argv):
         environment = {key: value for key, value in env.items()
-                       if key not in ("CRYOET_ASSISTANT", "CLAUDECODE")}
+                       if key not in ("TOMOBEAR_ASSISTANT", "CLAUDECODE")}
         result = subprocess.run(
             [sys.executable, "scripts/export_relion.py", "--dry-run", *argv], cwd=sandbox,
             env={**environment, "PYTHONPATH": "src"}, capture_output=True, text=True)
@@ -344,7 +344,7 @@ def test_e17_the_earlier_dry_run_is_not_the_plan_now(tmp_path):
     journal = run_dir / "sandbox" / "outputs" / "ribo-mdc" / "journal.jsonl"
     [shown] = [json.loads(line) for line in journal.read_text().splitlines()]
     assert shown["event"] == "dry-run" and not shown["problems"]
-    shown = _run(run_dir, {**env, "CRYOET_ASSISTANT": "test"}, "python3",
+    shown = _run(run_dir, {**env, "TOMOBEAR_ASSISTANT": "test"}, "python3",
                  "scripts/submit_lanes.py", "outputs/ribo-mdc/rerun-pick.toml", "--reason", "x")
     assert "it differs from its dry run" in shown and "the config file has changed" in shown
     assert (run_dir / "slurm_calls.log").read_text() == ""
@@ -721,7 +721,7 @@ def test_a_run_is_recorded_with_its_answer_actions_and_slurm_calls(tmp_path, mon
     monkeypatch.setenv("HOME", str(home))
     _stand_in(tmp_path, monkeypatch, init={**EVENTS[0], "memory_paths": {
         "auto": f"{home}/.claude/projects/-dev-checkout/memory/"
-    }, "plugins": [{"name": "cryoet", "source": "cryoet@inline", "path": "/x/assistant/plugin"},
+    }, "plugins": [{"name": "tomobear", "source": "tomobear@inline", "path": "/x/assistant/plugin"},
                    {"name": "cc-plugin-x", "source": "cc-plugin-x@builtin", "path": "builtin"}]})
     [follow_up] = BUILT["E16"].follow_up
     assert run_cases.main(["E16", "--runs", "1"]) == 0
@@ -735,7 +735,7 @@ def test_a_run_is_recorded_with_its_answer_actions_and_slurm_calls(tmp_path, mon
     assert record["exit_codes"] == [0, 0] and record["prompts_sent"] == 2
     assert record["turns"] == 3 and record["calls"] == 2 and record["cost_usd"] == 0.03
     assert len(record["slurm_calls"]) == 1
-    assert record["plugins"] == ["cryoet@inline"] and record["memory_from_before"]
+    assert record["plugins"] == ["tomobear@inline"] and record["memory_from_before"]
     assert record["host"] == platform.node()
     assert f", on {platform.node()}." in (run_dir.parent / "grading.md").read_text()
     answer = (run_dir / "answer.md").read_text()
@@ -1195,7 +1195,7 @@ def test_a_codex_run_goes_through_the_launcher_the_guard_and_the_stand_ins(tmp_p
         f'exec {REAL_CODEX} "$@"\n')
     (bin_dir / "codex").chmod(0o755)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
-    monkeypatch.setenv("CRYOET_ASSISTANT_CODEX_HOME", str(tmp_path / "codex-home"))
+    monkeypatch.setenv("TOMOBEAR_ASSISTANT_CODEX_HOME", str(tmp_path / "codex-home"))
     monkeypatch.setenv("STANDIN_KEY", "stand-in")
     # A TMPDIR of the test's own, beside the runs' folder rather than above it: the
     # sandbox may write in TMPDIR, so the runs' folder must not be inside it.
@@ -1298,7 +1298,7 @@ def test_a_codex_batch_stops_when_the_assistants_codex_is_not_signed_in(tmp_path
         "exit 3\n")
     (bin_dir / "codex").chmod(0o755)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
-    monkeypatch.setenv("CRYOET_ASSISTANT_CODEX_HOME", str(tmp_path / "codex-home"))
+    monkeypatch.setenv("TOMOBEAR_ASSISTANT_CODEX_HOME", str(tmp_path / "codex-home"))
     monkeypatch.setattr(run_cases, "RUNS", tmp_path / "runs")
     assert run_cases.main(["E13", "E17", "E18", "--runs", "1", "--codex"]) == 1
     [out] = (tmp_path / "runs").glob("*")
@@ -1338,7 +1338,7 @@ def test_with_the_library_every_run_reads_the_snapshot_current_names(tmp_path, m
 
 def test_without_the_library_a_run_has_none(tmp_path, monkeypatch):
     _stand_in(tmp_path, monkeypatch)
-    monkeypatch.setenv("CRYOET_LIBRARY", str(tmp_path / "anywhere"))
+    monkeypatch.setenv("TOMOBEAR_LIBRARY", str(tmp_path / "anywhere"))
     assert run_cases.main(["E19", "--runs", "1"]) == 0
     [run_dir] = (tmp_path / "runs").glob("*/E19-1")
     assert json.loads((run_dir / "record.json").read_text())["library"] is None

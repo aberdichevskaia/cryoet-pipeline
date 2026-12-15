@@ -64,15 +64,15 @@ from typing import Any
 
 import numpy as np
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.alignment import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.alignment import (
     imod_environment,
     parse_imod_xf,
     resolve_imod_executable,
     run_command,
 )
-from cryoet_pipeline.backends.protocols import BackendContext
-from cryoet_pipeline.models import Artifact, ArtifactKind, DevicePreference, TiltAlignment
+from tomobear.backends.protocols import BackendContext
+from tomobear.models import Artifact, ArtifactKind, DevicePreference, TiltAlignment
 
 AGREEMENT = 0.10  # how close the bead alignment's residual must come to tiltalign's
 PATCH_TRACKERS = ("imod-patch-track",)

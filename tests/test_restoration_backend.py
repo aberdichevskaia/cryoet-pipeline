@@ -9,10 +9,10 @@ import numpy as np
 import pytest
 import zarr
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.protocols import BackendContext
-from cryoet_pipeline.backends.restoration import IsoNet2RestorationBackend, restore_and_register
-from cryoet_pipeline.models import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.protocols import BackendContext
+from tomobear.backends.restoration import IsoNet2RestorationBackend, restore_and_register
+from tomobear.models import (
     Artifact,
     ArtifactKind,
     AxisOrder,
@@ -21,7 +21,7 @@ from cryoet_pipeline.models import (
     TiltSeriesManifest,
     TomogramRestorationQc,
 )
-from cryoet_pipeline.runtime import DevicePreference
+from tomobear.runtime import DevicePreference
 
 
 def test_isonet2_restoration_writes_canonical_zarr_and_qc(tmp_path: Path) -> None:

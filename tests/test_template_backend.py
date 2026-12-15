@@ -10,9 +10,9 @@ import numpy as np
 import pytest
 import zarr
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.protocols import BackendContext
-from cryoet_pipeline.backends.template import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.protocols import BackendContext
+from tomobear.backends.template import (
     PytomTemplateBackend,
     _density_extent_px,
     _mask_radii_px,
@@ -21,7 +21,7 @@ from cryoet_pipeline.backends.template import (
     _VolumeStatistics,
     prepare_template_and_register,
 )
-from cryoet_pipeline.models import (
+from tomobear.models import (
     Artifact,
     ArtifactKind,
     AxisOrder,
@@ -29,7 +29,7 @@ from cryoet_pipeline.models import (
     TiltImage,
     TiltSeriesManifest,
 )
-from cryoet_pipeline.runtime import DevicePreference
+from tomobear.runtime import DevicePreference
 
 _BOX_SIZE = 24
 _VOXEL_SIZE = 9.504
@@ -463,7 +463,7 @@ def test_an_explicit_mask_size_records_no_margin(tmp_path: Path) -> None:
     invite reading a factor into a number that never had one.
     """
 
-    from cryoet_pipeline.models import TemplatePreparationQc
+    from tomobear.models import TemplatePreparationQc
 
     given = TemplatePreparationQc(
         tilt_series_id="TS_TEST",
@@ -855,7 +855,7 @@ def test_prepare_template_prints_the_size_it_measured(tmp_path: Path) -> None:
 
     from typer.testing import CliRunner
 
-    from cryoet_pipeline import cli
+    from tomobear import cli
 
     tomogram = _tomogram(tmp_path)
     registry_path = tmp_path / "artifacts.json"
@@ -1001,7 +1001,7 @@ def test_prepare_template_sizes_box_and_edge_by_the_rule(
 def test_a_soft_edge_cut_off_by_the_box_is_warned_about() -> None:
     """The edge reaches ~2.1 sigma past the radius; a box that cuts it leaves a step."""
 
-    from cryoet_pipeline.backends.template import _clipped_edge_warning
+    from tomobear.backends.template import _clipped_edge_warning
 
     sphere = _MaskRadii(x=12.0, y=12.0, z=12.0)
 

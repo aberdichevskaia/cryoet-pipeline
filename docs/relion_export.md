@@ -79,7 +79,7 @@ failed at once with exit 127 (job 3914512).
 ### Tried (10 November 2026)
 
 On a registry run made locally from TS_01: 640 picks on structured parts of the
-tomogram with random orientations, extracted at 48 voxels (`cryoet extract-particles
+tomogram with random orientations, extracted at 48 voxels (`tomobear extract-particles
 --picks-star`), one MRA iteration of two channels (`scripts/mra_port_run.py --source`,
 28 minutes on the Mac's CPU). Class 1 held 319 particles. The export took 19 s: no
 duplicates, halves 160 and 159 with 34 groups of neighbours kept together, the tilt
@@ -193,7 +193,7 @@ with most particles, with its tomogram and the export's stack binning, into
 only when the submission passes its gate, as the journal's `relion-before-after`.
 
 `scripts/show_relion.py` then takes the FSC of each pair of half maps
-(`cryoet_pipeline.fsc`) with the export's `reference/mask.mrc` and judges by the
+(`tomobear.fsc`) with the export's `reference/mask.mrc` and judges by the
 0.143 crossings: two shells or more finer at Refine3D's poses is a gain, which the
 shared reference cannot have made, since it raises the export's curve if anything;
 within one shell is no clear change; two shells or more coarser is no gain, and how
@@ -310,7 +310,7 @@ on a cluster.
 
 ## Built: the tilt geometry
 
-`cryoet_pipeline.relion_export` writes RELION's five numbers per tilt image
+`tomobear.relion_export` writes RELION's five numbers per tilt image
 (rlnTomoXTilt, YTilt, ZRot, X/YShiftAngst) from the fine alignment's transforms
 and what IMOD's tilt was given (thickness, -XAXISTILT, -SHIFT 0,z). The module's
 docstring has the formulas, from RELION 5.0's `Tomogram::setProjectionMatrix`

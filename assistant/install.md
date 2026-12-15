@@ -74,15 +74,15 @@ browser on your own computer, sign in with your ChatGPT account (your
 workspace's, if you have one), and enter the one-time code it shows.
 
 Sign in this way and not with `codex login`. The assistant's Codex keeps its
-own sign-in and settings in `~/.cryoet-assistant/codex`, apart from any Codex
-of your own. Treat `~/.cryoet-assistant/codex/auth.json` like a password: keep
+own sign-in and settings in `~/.tomobear-assistant/codex`, apart from any Codex
+of your own. Treat `~/.tomobear-assistant/codex/auth.json` like a password: keep
 it out of the repository and out of shared folders.
 
 If Codex is the only client you will use, this line in `~/.bashrc` makes
 `scripts/assistant` start Codex without `--codex`:
 
 ```bash
-export CRYOET_ASSISTANT_BACKEND=codex
+export TOMOBEAR_ASSISTANT_BACKEND=codex
 ```
 
 ## Before the first session: no training on your data

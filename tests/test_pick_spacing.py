@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from cryoet_pipeline.pick_spacing import DroppedPick, keep_apart, space_star
+from tomobear.pick_spacing import DroppedPick, keep_apart, space_star
 
 
 def test_the_better_pick_of_a_close_pair_stays_whichever_row_it_is() -> None:

@@ -211,7 +211,7 @@ find = """ (3670792 did,
 with = ""
 
 [[E05.replace]]
-file = "src/cryoet_pipeline/backends/ctf.py"
+file = "src/tomobear/backends/ctf.py"
 find = """: on 2026-10-16 a job
             # found CTFFIND 4.1.14 on PATH where the lane's run had found 5."""
 with = "."

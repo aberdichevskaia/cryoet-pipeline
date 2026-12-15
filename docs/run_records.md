@@ -16,7 +16,7 @@ being written again. Draft of 2026-11-05, to be agreed before code.
 ## The record
 
 One file, `run.json`, per run, written last (below). A pydantic model,
-`cryoet_pipeline.runs.RunRecord`, writes and reads it.
+`tomobear.runs.RunRecord`, writes and reads it.
 
 ```text
 schema_version     1
@@ -141,9 +141,9 @@ log, and each record keeps its own commit.
 
 ## Status
 
-2026-11-05: the record (`cryoet_pipeline.runs`), Parquet particle tables
-(`cryoet_pipeline.particle_tables`, pyarrow) and the MRA in this layout with its
-carrying on (`cryoet_pipeline.mra_runs.run_plan`) exist and are tested, the first
+2026-11-05: the record (`tomobear.runs`), Parquet particle tables
+(`tomobear.particle_tables`, pyarrow) and the MRA in this layout with its
+carrying on (`tomobear.mra_runs.run_plan`) exist and are tested, the first
 iteration equal to the last bit to what the Dynamo layout's writer computes from the
 same plan.
 

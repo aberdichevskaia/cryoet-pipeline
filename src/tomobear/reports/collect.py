@@ -25,12 +25,12 @@ import mrcfile  # type: ignore[import-untyped]
 import numpy as np
 import zarr
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.imod_defocus import parse_ctffind_summary, read_imod_defocus_file
-from cryoet_pipeline.models import Artifact, ArtifactKind, TiltAlignment, TiltSeriesManifest
-from cryoet_pipeline.particles import read_star_loop
-from cryoet_pipeline.reports.timing import SeriesTiming, StepRun, Timing, series_timing
-from cryoet_pipeline.score_preview import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.imod_defocus import parse_ctffind_summary, read_imod_defocus_file
+from tomobear.models import Artifact, ArtifactKind, TiltAlignment, TiltSeriesManifest
+from tomobear.particles import read_star_loop
+from tomobear.reports.timing import SeriesTiming, StepRun, Timing, series_timing
+from tomobear.score_preview import (
     ScorePreview,
     read_score_preview,
     score_preview_from_mrc,
@@ -881,7 +881,7 @@ def load_projection_matching(
     measures the thickness again), so its rounds are its pairs.
     """
 
-    from cryoet_pipeline.backends.aretomo_alignment import (
+    from tomobear.backends.aretomo_alignment import (
         ARETOMO_CONVERGED_PX,
         parse_projection_passes,
     )

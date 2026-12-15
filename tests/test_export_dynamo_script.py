@@ -10,11 +10,11 @@ import numpy as np
 import zarr
 from test_wedge import _manifest
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.dynamo_search import dynamo_to_native
-from cryoet_pipeline.models import Artifact, ArtifactKind, AxisOrder
-from cryoet_pipeline.particles import ParticleRecord, write_particle_star
-from cryoet_pipeline.rotations import relion_euler_to_matrix
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.dynamo_search import dynamo_to_native
+from tomobear.models import Artifact, ArtifactKind, AxisOrder
+from tomobear.particles import ParticleRecord, write_particle_star
+from tomobear.rotations import relion_euler_to_matrix
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))

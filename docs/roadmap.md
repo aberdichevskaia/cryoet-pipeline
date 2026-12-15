@@ -60,7 +60,7 @@ database will later index.
 
 Order:
 
-1. **Sections 6 and 8** — uniform logs and `cryoet describe`. Days, no
+1. **Sections 6 and 8** — uniform logs and `tomobear describe`. Days, no
    dependencies. Worth doing before the scale-up rather than during it, since
    both exist to make fifty times more output readable.
 2. **Scope as a relation instead of a parameter.** The minimal slice of
@@ -1010,13 +1010,13 @@ downstream fingerprint quietly overstates how reproducible the result is. The
 class must propagate downward: anything descended from an attested or imported
 artifact inherits that status.
 
-## 8. `cryoet describe` — an interpreted view of a file or artifact
+## 8. `tomobear describe` — an interpreted view of a file or artifact
 
 A raw MRC header dump is unreadable, and worse, the questions actually asked of it
 are not answered by any single field. "What is the box size" requires deriving the
 voxel size, and then relating it to what the file will be used against.
 
-This is cheap: [`inspect_mrc_file`](../src/cryoet_pipeline/mrc_validation.py)
+This is cheap: [`inspect_mrc_file`](../src/tomobear/mrc_validation.py)
 already derives shape, dtype from the mode number, and pixel spacing through
 `mrcfile`'s `voxel_size` — which correctly uses `cella / mx` rather than
 `cella / nx`, a distinction that matters whenever the two differ. The work is
@@ -1045,8 +1045,8 @@ around the median, which template QC already checks.
 
 Two modes, because some answers need the registry:
 
-1. `cryoet describe <path>` — file only, pure interpretation, no project needed.
-2. `cryoet describe --artifact <id>` — adds the producing run, QC status, lineage,
+1. `tomobear describe <path>` — file only, pure interpretation, no project needed.
+2. `tomobear describe --artifact <id>` — adds the producing run, QC status, lineage,
    and target-relative derivations: at the registered tomogram's voxel size this
    box becomes *N* pixels, and whether that clears the particle-diameter rule
    `TemplatePreparationQc` enforces. For a file not yet registered, an explicit
@@ -1487,7 +1487,7 @@ concentration, correlation before and after refinement, and box density all
 came back equally consistent with "weak but real" and with "nothing, processed".
 The control separated them in fourteen minutes of one A100.
 
-**`cryoet decoy-picks`** takes a real picks artifact and registers a sibling
+**`tomobear decoy-picks`** takes a real picks artifact and registers a sibling
 whose positions are random and whose everything else is copied — orientations
 row by row so the refinement starts from the same distribution, scores so any
 score-dependent behaviour is identical, depths as a permutation of the real
@@ -1797,7 +1797,7 @@ and proposes them for the user to confirm:
 1. **The naming convention**: which part of a name is the series id, which the
    tilt number, which the angle, and which is noise to ignore (a date, a
    `_fractions` suffix). The output is a `frames_pattern` with the named groups
-   `series`, `tilt` and `angle`, what `cryoet init --frames-pattern` takes today,
+   `series`, `tilt` and `angle`, what `tomobear init --frames-pattern` takes today,
    or the matching of names to mdocs when there are mdocs.
 2. **The format**: MRC, TIFF or EER, and what one file holds. It can be the
    frames of one tilt (several pages or sections), one already-summed image of

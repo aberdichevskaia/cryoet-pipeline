@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from cryoet_pipeline.models import RetentionPolicy, StorageRole
-from cryoet_pipeline.storage import ArtifactFormat, StoragePolicyName, resolve_storage_policy
+from tomobear.models import RetentionPolicy, StorageRole
+from tomobear.storage import ArtifactFormat, StoragePolicyName, resolve_storage_policy
 
 
 def test_debug_storage_policy_keeps_mrc_cache_for_visual_inspection() -> None:

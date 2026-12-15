@@ -359,7 +359,7 @@ filter, with the label `<variant>-membrane` the kept ones.
 
 **What to try:**
 1. No excess near 0° with a map without symmetry: its z axis may not be the
-   normal. Run `cryoet filter-picks ... --dry-run` with `--template-axis x` and
+   normal. Run `tomobear filter-picks ... --dry-run` with `--template-axis x` and
    `y`; the axis that shows the excess is the one to set in `[membrane_filter]
    template_axis`.
 2. No excess with the right axis: the particle may meet the membrane at an
@@ -399,7 +399,7 @@ same picks.
 its per-pick tables with an MRA run of the same picks:
 
 ```bash
-cryoet filter-picks --manifest outputs/<project>/manifests/<series>.json --registry outputs/<project>/artifacts.json --out outputs/<project> --variant <picks> --output-variant <picks>-mftest --normal-angle-deg 0 --dry-run
+tomobear filter-picks --manifest outputs/<project>/manifests/<series>.json --registry outputs/<project>/artifacts.json --out outputs/<project> --variant <picks> --output-variant <picks>-mftest --normal-angle-deg 0 --dry-run
 ```
 
 ```bash

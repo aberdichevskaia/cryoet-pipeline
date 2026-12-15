@@ -1,7 +1,7 @@
 # Backends
 
 Every pipeline stage is a `Protocol` in
-[`backends/protocols.py`](../src/cryoet_pipeline/backends/protocols.py) with one
+[`backends/protocols.py`](../src/tomobear/backends/protocols.py) with one
 or more concrete implementations, chosen per run with `--backend`. Backends for
 the same stage produce the same artifact kind, so they are interchangeable and
 can be compared against each other.
@@ -176,7 +176,7 @@ refinement even though that correlation increased.
   wedge-limited particles by a mean of 5.9 degrees while the same loop with the
   wedge removed from the data moved nothing. Off only so that runs already on
   disk stay comparable — the QC report records which score was used and warns
-  when it was the unweighted one. See `cryoet_pipeline.wedge` and
+  when it was the unweighted one. See `tomobear.wedge` and
   [roadmap.md](roadmap.md) section 4 for the numbers and the control.
 
   Cannot be combined with `--alignment-mask-diameter-angstrom`: one restricts the
@@ -315,13 +315,13 @@ produces, and selects inputs carrying the same label, so a whole lane runs in
 parallel with another:
 
 ```bash
-cryoet generate-fiducial-seed ... --backend imod-autofidseed --variant bead
-cryoet track-fiducials        ... --backend imod-beadtrack   --variant bead
-cryoet fine-align-tilt-series ...                            --variant bead
+tomobear generate-fiducial-seed ... --backend imod-autofidseed --variant bead
+tomobear track-fiducials        ... --backend imod-beadtrack   --variant bead
+tomobear fine-align-tilt-series ...                            --variant bead
 
-cryoet generate-fiducial-seed ... --backend imod-patch-seed  --variant patch
-cryoet track-fiducials        ... --backend imod-patch-track --variant patch
-cryoet fine-align-tilt-series ...                            --variant patch
+tomobear generate-fiducial-seed ... --backend imod-patch-seed  --variant patch
+tomobear track-fiducials        ... --backend imod-patch-track --variant patch
+tomobear fine-align-tilt-series ...                            --variant patch
 ```
 
 Both lanes then coexist in one registry and their QC reports can be compared
@@ -346,10 +346,10 @@ beside another. A binning lane parts at the stack rebuild and carries the label
 from there on:
 
 ```bash
-cryoet build-final-aligned-stack ... --output-binning 8 --variant bin8
-cryoet estimate-ctf              ...                    --variant bin8
-cryoet correct-ctf               ...                    --variant bin8
-cryoet reconstruct-tomogram      ...                    --variant bin8
+tomobear build-final-aligned-stack ... --output-binning 8 --variant bin8
+tomobear estimate-ctf              ...                    --variant bin8
+tomobear correct-ctf               ...                    --variant bin8
+tomobear reconstruct-tomogram      ...                    --variant bin8
 ```
 
 The CTF stages write under a fixed per-backend filename prefix, so the label
@@ -383,8 +383,8 @@ not even to see what the correction changed. Pair `--from-stack aligned` with
 `--variant` to keep both results:
 
 ```bash
-cryoet reconstruct-tomogram ...
-cryoet reconstruct-tomogram ... --from-stack aligned --variant noctf
+tomobear reconstruct-tomogram ...
+tomobear reconstruct-tomogram ... --from-stack aligned --variant noctf
 ```
 
 The route itself is not part of the id: the tomogram records it as
@@ -414,7 +414,7 @@ Such a reference is masked with an ellipsoid instead. `pytom_create_mask.py`
 reads `-r` as the x semi-axis and takes y and z separately, so:
 
 ```bash
-cryoet prepare-template ... \
+tomobear prepare-template ... \
   --template-mask-radius-px 12 \
   --template-mask-radius-y-px 12 \
   --template-mask-radius-z-px 3
@@ -532,7 +532,7 @@ viewer pick it:
    the backend name in the artifact id so results can coexist with others.
 3. Write a QC model dump alongside, following the surrounding stages.
 4. Register the name in the matching `_..._backend` dispatcher in
-   [`cli.py`](../src/cryoet_pipeline/cli.py).
+   [`cli.py`](../src/tomobear/cli.py).
 
 External-tool backends take an injectable `CommandRunner`, which is how their
 tests assert on the exact command line without the tool installed.

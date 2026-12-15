@@ -16,8 +16,8 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 from matplotlib.table import Table
 
-from cryoet_pipeline.reports import style, timing
-from cryoet_pipeline.reports.collect import (
+from tomobear.reports import style, timing
+from tomobear.reports.collect import (
     QC_STEPS,
     SeriesReport,
     SummaryRow,

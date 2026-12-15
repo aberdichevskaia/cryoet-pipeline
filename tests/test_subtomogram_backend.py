@@ -10,16 +10,16 @@ import pytest
 import torch
 import zarr
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.protocols import BackendContext
-from cryoet_pipeline.backends.subtomogram import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.protocols import BackendContext
+from tomobear.backends.subtomogram import (
     ConeSearchRefinementBackend,
     CubicCropExtractionBackend,
     FftRefinementAveragingBackend,
     average_and_register,
     extract_and_register,
 )
-from cryoet_pipeline.models import (
+from tomobear.models import (
     Artifact,
     ArtifactKind,
     AxisOrder,
@@ -27,11 +27,11 @@ from cryoet_pipeline.models import (
     TiltImage,
     TiltSeriesManifest,
 )
-from cryoet_pipeline.particles import (
+from tomobear.particles import (
     read_particle_star,
 )
-from cryoet_pipeline.rotations import relion_euler_to_matrix, resample_volume_zyx
-from cryoet_pipeline.runtime import DevicePreference
+from tomobear.rotations import relion_euler_to_matrix, resample_volume_zyx
+from tomobear.runtime import DevicePreference
 
 _TOMOGRAM_SHAPE = (20, 20, 20)
 _BOX_SIZE = 6
@@ -308,7 +308,7 @@ def _particle_stack_artifact(
     for index, volume in enumerate(volumes):
         stack[index] = volume.numpy()
 
-    from cryoet_pipeline.particles import ParticleRecord, write_particle_star
+    from tomobear.particles import ParticleRecord, write_particle_star
 
     records = [
         ParticleRecord(
@@ -557,7 +557,7 @@ def test_fft_refinement_averaging_requires_nonempty_stack(tmp_path: Path) -> Non
         dtype=np.float32,
     )
     metadata_path = tmp_path / "empty.star"
-    from cryoet_pipeline.particles import write_particle_star
+    from tomobear.particles import write_particle_star
 
     write_particle_star(metadata_path, [])
     particle_stack = Artifact(
@@ -589,7 +589,7 @@ def _write_particle_stack(
     name: str = "cone-search",
     pixel_spacing_angstrom: float = 10.0,
 ) -> Artifact:
-    from cryoet_pipeline.particles import ParticleRecord, write_particle_star
+    from tomobear.particles import ParticleRecord, write_particle_star
 
     box_size = int(volumes[0].shape[0])
     stack_path = tmp_path / f"{name}_particles.zarr"
@@ -659,7 +659,7 @@ def _cone_search_context(tmp_path: Path, **overrides: object) -> BackendContext:
 
 
 def test_crowther_increment_matches_the_published_formula() -> None:
-    from cryoet_pipeline.backends.subtomogram import crowther_angular_increment_deg
+    from tomobear.backends.subtomogram import crowther_angular_increment_deg
 
     # dtheta = 180 / (pi * r_max * D) with r_max = 1/d_res, so a 300 A particle
     # at 20 A resolution allows steps no finer than degrees(20/300) = 3.82 deg.
@@ -677,7 +677,7 @@ def test_crowther_increment_matches_the_published_formula() -> None:
 @pytest.mark.parametrize("shift_range", [0.0, 1.0])
 def test_cone_backend_respects_zero_shift_window(tmp_path, missing_wedge, shift_range):
     """Test the backend schedule, not just the kernel's already-correct zero case."""
-    from cryoet_pipeline.particles import write_particle_star
+    from tomobear.particles import write_particle_star
 
     reference = _blob_reference(20)
     particles = _write_particle_stack(
@@ -756,7 +756,7 @@ def _wedge_limited_particles(
     the whole reason it biases a pose search.
     """
 
-    from cryoet_pipeline.wedge import WedgeGeometry, wedge_present_mask_rfft
+    from tomobear.wedge import WedgeGeometry, wedge_present_mask_rfft
 
     present = wedge_present_mask_rfft(
         box_size, WedgeGeometry(-60.0, 60.0), device=torch.device("cpu")
@@ -777,7 +777,7 @@ def test_wedge_weighting_reaches_the_scorer_and_is_recorded(tmp_path: Path) -> N
     """A wiring test: the unit tests pin the score, this pins that it is used.
 
     Without it a mis-wired backend would keep scoring the whole box while every
-    test of `cryoet_pipeline.wedge` still passed.
+    test of `tomobear.wedge` still passed.
     """
 
     box_size = 20
@@ -887,8 +887,8 @@ def test_a_wedge_range_without_the_flag_is_refused(tmp_path: Path) -> None:
 
 
 def test_pose_change_measures_rotations_not_euler_differences() -> None:
-    from cryoet_pipeline.backends.subtomogram import pose_change_summary
-    from cryoet_pipeline.particles import ParticleRecord
+    from tomobear.backends.subtomogram import pose_change_summary
+    from tomobear.particles import ParticleRecord
 
     def record(angles: tuple[float, float, float], shift: tuple[float, float, float]):
         return ParticleRecord(
@@ -1067,10 +1067,10 @@ def test_cone_angular_search_recovers_analytic_ground_truth(perturbed: bool) -> 
     but freeze shifts to isolate angular search. Passing rules out a basic
     geometry/search failure here; it does not validate noisy CZII refinement.
     """
-    from cryoet_pipeline.backends.subtomogram import _search_multi_reference
-    from cryoet_pipeline.filters import low_pass_filter_volume
-    from cryoet_pipeline.particles import ParticleRecord
-    from cryoet_pipeline.rotations import (
+    from tomobear.backends.subtomogram import _search_multi_reference
+    from tomobear.filters import low_pass_filter_volume
+    from tomobear.particles import ParticleRecord
+    from tomobear.rotations import (
         center_particle_volume,
         cone_offsets,
         matrix_to_relion_euler,
@@ -1135,9 +1135,9 @@ def test_cone_angular_search_recovers_analytic_ground_truth(perturbed: bool) -> 
 
 
 def test_cone_search_cannot_take_an_out_of_range_spin_even_if_reference_rewards_it() -> None:
-    from cryoet_pipeline.backends.subtomogram import _search_multi_reference
-    from cryoet_pipeline.particles import ParticleRecord
-    from cryoet_pipeline.rotations import cone_offsets
+    from tomobear.backends.subtomogram import _search_multi_reference
+    from tomobear.particles import ParticleRecord
+    from tomobear.rotations import cone_offsets
 
     device = torch.device("cpu")
     raw = _blob_reference(20)
@@ -1265,9 +1265,9 @@ def test_one_half_set_cannot_influence_the_other_half_maps(tmp_path: Path) -> No
     import numpy as np
     import torch
 
-    from cryoet_pipeline.backends.subtomogram import _refine_half_sets_fft
-    from cryoet_pipeline.particles import ParticleRecord
-    from cryoet_pipeline.rotations import (
+    from tomobear.backends.subtomogram import _refine_half_sets_fft
+    from tomobear.particles import ParticleRecord
+    from tomobear.rotations import (
         center_particle_volume,
         relion_euler_to_matrix,
         resample_volume_zyx,
@@ -1360,9 +1360,9 @@ def test_the_only_channel_between_the_halves_is_shut_when_the_fsc_says_nothing(
     import numpy as np
     import torch
 
-    from cryoet_pipeline.backends.subtomogram import _refine_half_sets_fft
-    from cryoet_pipeline.particles import ParticleRecord
-    from cryoet_pipeline.rotations import (
+    from tomobear.backends.subtomogram import _refine_half_sets_fft
+    from tomobear.particles import ParticleRecord
+    from tomobear.rotations import (
         center_particle_volume,
         relion_euler_to_matrix,
         resample_volume_zyx,
@@ -1444,8 +1444,8 @@ def test_an_uninformative_fsc_crossing_never_loosens_the_low_pass() -> None:
     is worse than holding the start.
     """
 
-    from cryoet_pipeline.backends.subtomogram import next_low_pass_angstrom
-    from cryoet_pipeline.fsc import FscCurve
+    from tomobear.backends.subtomogram import next_low_pass_angstrom
+    from tomobear.fsc import FscCurve
 
     pixel_spacing = 5.4
     start = 60.0
@@ -1481,8 +1481,8 @@ def test_an_uninformative_fsc_crossing_never_loosens_the_low_pass() -> None:
 def test_a_curve_that_never_crosses_holds_the_low_pass_where_it_was() -> None:
     """No crossing is an absence of an estimate, not an estimate of infinity."""
 
-    from cryoet_pipeline.backends.subtomogram import next_low_pass_angstrom
-    from cryoet_pipeline.fsc import FscCurve
+    from tomobear.backends.subtomogram import next_low_pass_angstrom
+    from tomobear.fsc import FscCurve
 
     curve = FscCurve(
         resolution_angstrom=[100.0, 50.0],
@@ -1569,7 +1569,7 @@ def test_a_zero_search_step_offers_one_candidate_not_three_identical_ones() -> N
     identical shifts. Collapsing it is both faster and clearer about intent.
     """
 
-    from cryoet_pipeline.backends.subtomogram import _search_deltas
+    from tomobear.backends.subtomogram import _search_deltas
 
     assert _search_deltas(0.0) == (0.0,)
     assert _search_deltas(6.0) == (-6.0, 0.0, 6.0)
@@ -1591,7 +1591,7 @@ def test_averaging_accepts_a_zero_step_and_keeps_the_orientations_it_was_given(
     import mrcfile
     import numpy as np
 
-    from cryoet_pipeline.particles import read_particle_star
+    from tomobear.particles import read_particle_star
 
     box_size = 24
     reference = _blob_reference(box_size)
@@ -1736,11 +1736,11 @@ def test_averaging_can_be_restricted_to_one_class(tmp_path: Path) -> None:
     than from the records — a record cannot say which tilt-series it came from.
     """
 
-    from cryoet_pipeline.backends.subtomogram import (
+    from tomobear.backends.subtomogram import (
         _CombinedParticles,
         filter_combined_by_class,
     )
-    from cryoet_pipeline.particles import ParticleRecord
+    from tomobear.particles import ParticleRecord
 
     def record(index: int, class_number: int) -> ParticleRecord:
         return ParticleRecord(
@@ -1789,11 +1789,11 @@ def test_averaging_can_be_restricted_to_one_class(tmp_path: Path) -> None:
 def test_asking_for_a_class_nobody_is_in_says_which_classes_exist(tmp_path: Path) -> None:
     """So a typo in --class-number does not read as "this class is empty"."""
 
-    from cryoet_pipeline.backends.subtomogram import (
+    from tomobear.backends.subtomogram import (
         _CombinedParticles,
         filter_combined_by_class,
     )
-    from cryoet_pipeline.particles import ParticleRecord
+    from tomobear.particles import ParticleRecord
 
     combined = _CombinedParticles(
         volumes=["v"],
@@ -1835,7 +1835,7 @@ def test_refining_one_class_reads_the_class_from_a_supplied_star(tmp_path: Path)
     therefore proved nothing about the path.
     """
 
-    from cryoet_pipeline.particles import read_particle_star, write_particle_star
+    from tomobear.particles import read_particle_star, write_particle_star
 
     box_size = 24
     reference = _blob_reference(box_size)
@@ -1893,11 +1893,11 @@ def test_refining_one_class_reads_the_class_from_a_supplied_star(tmp_path: Path)
 def test_a_supplied_star_that_does_not_match_the_stacks_is_refused(tmp_path: Path) -> None:
     """A mismatch would address the wrong particle at every subscript, silently."""
 
-    from cryoet_pipeline.backends.subtomogram import (
+    from tomobear.backends.subtomogram import (
         _CombinedParticles,
         replace_records_from_star,
     )
-    from cryoet_pipeline.particles import read_particle_star, write_particle_star
+    from tomobear.particles import read_particle_star, write_particle_star
 
     box_size = 24
     reference = _blob_reference(box_size)

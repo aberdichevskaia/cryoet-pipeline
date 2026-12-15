@@ -8,31 +8,31 @@ import pytest
 import torch
 import zarr
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.protocols import BackendContext
-from cryoet_pipeline.backends.subtomogram import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.protocols import BackendContext
+from tomobear.backends.subtomogram import (
     ConeSearchRefinementBackend,
     _best_shift_and_correlation,
     average_and_register,
 )
-from cryoet_pipeline.filters import low_pass_filter_volume
-from cryoet_pipeline.models import (
+from tomobear.filters import low_pass_filter_volume
+from tomobear.models import (
     Artifact,
     ArtifactKind,
     AxisOrder,
     TiltImage,
     TiltSeriesManifest,
 )
-from cryoet_pipeline.particles import ParticleRecord, read_particle_star, write_particle_star
-from cryoet_pipeline.rotations import (
+from tomobear.particles import ParticleRecord, read_particle_star, write_particle_star
+from tomobear.rotations import (
     center_particle_volume,
     cone_offsets,
     perturbation_matrix,
     relion_euler_to_matrix,
     resample_volume_zyx,
 )
-from cryoet_pipeline.runtime import DevicePreference
-from cryoet_pipeline.wedge import (
+from tomobear.runtime import DevicePreference
+from tomobear.wedge import (
     WedgeGeometry,
     constrained_shift_and_correlation,
     hermitian_weights_rfft,
@@ -620,7 +620,7 @@ def test_compensation_recovers_the_truth_that_a_plain_mean_leaves_attenuated() -
     coverage and nothing else.
     """
 
-    from cryoet_pipeline.backends.subtomogram import _compensated_reference, _Compensation
+    from tomobear.backends.subtomogram import _compensated_reference, _Compensation
 
     size = 24
     geometry = WedgeGeometry(-45.0, 45.0)
@@ -792,9 +792,9 @@ def test_each_series_takes_the_wedge_its_tomogram_was_built_with(tmp_path: Path)
     out the two most negative views: nominal -42..+42, built from -29..+49.
     """
 
-    from cryoet_pipeline.artifacts import ArtifactRegistry
-    from cryoet_pipeline.backends.subtomogram import _CombinedParticles, _wedge_geometry_per_particle
-    from cryoet_pipeline.cli import _tomogram_tilt_ranges
+    from tomobear.artifacts import ArtifactRegistry
+    from tomobear.backends.subtomogram import _CombinedParticles, _wedge_geometry_per_particle
+    from tomobear.cli import _tomogram_tilt_ranges
 
     angles = tmp_path / "039.tlt"
     angles.write_text("".join(f"{angle:.2f}\n" for angle in (-29.0, -26.0, 0.0, 46.0, 49.0)))

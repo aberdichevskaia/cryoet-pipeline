@@ -7,17 +7,17 @@ import numpy as np
 import pytest
 import torch
 
-from cryoet_pipeline.alignment import (
+from tomobear.alignment import (
     best_masked_shift_and_correlation,
     prepare_masked_ncc,
     soft_spherical_alignment_mask,
 )
-from cryoet_pipeline.backends.subtomogram import (
+from tomobear.backends.subtomogram import (
     _best_shift_and_correlation,
     _search_multi_reference,
 )
-from cryoet_pipeline.particles import ParticleRecord
-from cryoet_pipeline.rotations import relion_euler_to_matrix, resample_volume_zyx
+from tomobear.particles import ParticleRecord
+from tomobear.rotations import relion_euler_to_matrix, resample_volume_zyx
 
 
 def direct_ncc(p, q, w):
@@ -121,8 +121,8 @@ def test_native_masked_backend_reports_score_and_keeps_output_unmasked(tmp_path:
         _write_particle_stack,
     )
 
-    from cryoet_pipeline.backends.subtomogram import ConeSearchRefinementBackend
-    from cryoet_pipeline.particles import read_particle_star
+    from tomobear.backends.subtomogram import ConeSearchRefinementBackend
+    from tomobear.particles import read_particle_star
 
     volume = _blob_reference(20)
     particles = _write_particle_stack(tmp_path, [volume, volume.clone()], [(0, 0, 0)] * 2)

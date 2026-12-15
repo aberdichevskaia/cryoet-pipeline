@@ -15,17 +15,17 @@ import mrcfile  # type: ignore[import-untyped]
 import numpy as np
 import zarr
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.alignment import CommandRunner, run_command
-from cryoet_pipeline.backends.command_log import write_command_log
-from cryoet_pipeline.backends.protocols import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.alignment import CommandRunner, run_command
+from tomobear.backends.command_log import write_command_log
+from tomobear.backends.protocols import (
     BackendContext,
     PickingBackend,
     variant_label,
     variant_suffix,
 )
-from cryoet_pipeline.imod_defocus import read_imod_defocus_file
-from cryoet_pipeline.models import (
+from tomobear.imod_defocus import read_imod_defocus_file
+from tomobear.models import (
     Artifact,
     ArtifactKind,
     AxisOrder,
@@ -36,11 +36,11 @@ from cryoet_pipeline.models import (
     TiltSeriesManifest,
     TomogramBranch,
 )
-from cryoet_pipeline.particles import pytom_template_shape
-from cryoet_pipeline.pick_spacing import Spacing, space_star
-from cryoet_pipeline.runtime import DevicePreference
-from cryoet_pipeline.score_preview import score_preview_from_mrc, write_score_preview
-from cryoet_pipeline.tool_versions import package_version_of
+from tomobear.particles import pytom_template_shape
+from tomobear.pick_spacing import Spacing, space_star
+from tomobear.runtime import DevicePreference
+from tomobear.score_preview import score_preview_from_mrc, write_score_preview
+from tomobear.tool_versions import package_version_of
 
 _PREVIEW_FALLBACK_SLAB_PX = 10
 """Slab depth for the map preview when neither a diameter nor a template box is known."""

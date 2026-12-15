@@ -44,14 +44,14 @@ from typing import Any
 
 import numpy as np
 
-from cryoet_pipeline.backends.dynamo_search import SearchSettings, average_class
-from cryoet_pipeline.dynamo_mra_project import (
+from tomobear.backends.dynamo_search import SearchSettings, average_class
+from tomobear.dynamo_mra_project import (
     MraPlan,
     _particle,
     _search_fields,
     dim_is_ported,
 )
-from cryoet_pipeline.mra_runs import (
+from tomobear.mra_runs import (
     HALVES,
     PARTICLES,
     PLAN,
@@ -60,15 +60,15 @@ from cryoet_pipeline.mra_runs import (
     node_folder,
     run_path,
 )
-from cryoet_pipeline.particle_sources import (
+from tomobear.particle_sources import (
     RegistryParticles,
     SelectionInput,
     registry_particles,
 )
-from cryoet_pipeline.particle_tables import read_particle_table
-from cryoet_pipeline.reports.dynamo_project import read_map, read_table
-from cryoet_pipeline.runs import completed
-from cryoet_pipeline.symmetry_expansion import SymmetryExpansion, symmetrized, tag_stride
+from tomobear.particle_tables import read_particle_table
+from tomobear.reports.dynamo_project import read_map, read_table
+from tomobear.runs import completed
+from tomobear.symmetry_expansion import SymmetryExpansion, symmetrized, tag_stride
 
 SHIFT_LIMIT = 3.0
 """Pixels of the particles' box: how far a particle may move from its box centre, in
@@ -462,7 +462,7 @@ def plan_from_export(
 
     export = Path(export).resolve()
     return make_plan(lambda: read_export(export, data_folder), seeds, source=export,
-                     made_by="cryoet_pipeline.mra_setup.plan_from_export",
+                     made_by="tomobear.mra_setup.plan_from_export",
                      origin={"data_folder": data_folder}, files={"export": str(export)},
                      **options)
 
@@ -486,7 +486,7 @@ def plan_from_registry(
     series = list(series)
     return make_plan(
         lambda: registry_particles(project, label, series, decoy_label, log=log), seeds,
-        source=project, made_by="cryoet_pipeline.mra_setup.plan_from_registry",
+        source=project, made_by="tomobear.mra_setup.plan_from_registry",
         origin={"particles": {"label": label, "series": series, "decoy_label": decoy_label}},
         files={"project": str(project)}, log=log, **options,
     )
@@ -544,7 +544,7 @@ def plan_from_split(
 
     return make_plan(
         read, ["map"], source=project.resolve(),
-        made_by="cryoet_pipeline.mra_setup.plan_from_split",
+        made_by="tomobear.mra_setup.plan_from_split",
         origin={"particles": {"label": particles["label"], "series": particles["series"],
                               "decoy_label": particles["decoy_label"]}},
         files={"project": str(project.resolve())}, reference_file=split / START, log=log,
@@ -697,7 +697,7 @@ def plan_from_classes(
     project = Path(named["project"]).resolve()
     return make_plan(
         lambda: selected_particles(chosen, log=log), seeds, source=project,
-        made_by="cryoet_pipeline.mra_setup.plan_from_classes",
+        made_by="tomobear.mra_setup.plan_from_classes",
         origin={"particles": {"label": named["label"], "series": named["series"],
                               "decoy_label": named["decoy_label"],
                               "from_run": chosen.run.name, "from_iteration": chosen.iteration,

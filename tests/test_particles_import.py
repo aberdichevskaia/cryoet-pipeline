@@ -18,21 +18,21 @@ import pytest
 import torch
 from typer.testing import CliRunner
 
-from cryoet_pipeline import cli
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.dynamo_search import euler_matrix
-from cryoet_pipeline.models import Provenance, SeriesEntry, TiltSeriesManifest
-from cryoet_pipeline.particle_sources import (
+from tomobear import cli
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.dynamo_search import euler_matrix
+from tomobear.models import Provenance, SeriesEntry, TiltSeriesManifest
+from tomobear.particle_sources import (
     ANGLES,
     SHIFTS,
     reconstructed_tilt_range,
     registry_particles,
 )
-from cryoet_pipeline.particles_import import import_particles
-from cryoet_pipeline.reports.dynamo_project import write_em
-from cryoet_pipeline.runs import read_record
-from cryoet_pipeline.tomogram_import import ImportRefused
-from cryoet_pipeline.wedge import WedgeGeometry, wedge_present_mask_rfft
+from tomobear.particles_import import import_particles
+from tomobear.reports.dynamo_project import write_em
+from tomobear.runs import read_record
+from tomobear.tomogram_import import ImportRefused
+from tomobear.wedge import WedgeGeometry, wedge_present_mask_rfft
 
 BOX = 32
 RANGE = (-50.0, 60.0)

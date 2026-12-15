@@ -28,8 +28,8 @@ import pytest
 from PIL import Image
 from test_report import _project
 
-from cryoet_pipeline.dashboard import data as dashboard_data
-from cryoet_pipeline.dashboard.data import (
+from tomobear.dashboard import data as dashboard_data
+from tomobear.dashboard.data import (
     MAX_PAGE_PX,
     ResultsProject,
     band_rows,
@@ -37,8 +37,8 @@ from cryoet_pipeline.dashboard.data import (
     protein_sign,
     slab_centres,
 )
-from cryoet_pipeline.dashboard.mra import ClassificationRuns
-from cryoet_pipeline.dashboard.server import VIEWER_FILES, ResultsServer, tunnel_lines
+from tomobear.dashboard.mra import ClassificationRuns
+from tomobear.dashboard.server import VIEWER_FILES, ResultsServer, tunnel_lines
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -390,7 +390,7 @@ def test_the_printed_tunnel_names_the_cluster_user_and_the_laptops_way_to_the_lo
     assert "  ssh -N -L 41451:localhost:41451 -J max-login2 max027" not in lines
     text = "\n".join(lines)
     assert "(someone@max-login2 is the login node as Slurm names it" in text
-    assert "--login or CRYOET_SSH_LOGIN" in text
+    assert "--login or TOMOBEAR_SSH_LOGIN" in text
     assert "start this again with --host 0.0.0.0" in text
     assert lines[-2:] == ["then open:", "  http://localhost:41451/?token=t0k"]
 
@@ -457,7 +457,7 @@ def test_the_project_is_read_once_before_the_link_with_what_it_holds(
     results = _results(tmp_path)
     missing = ClassificationRuns(tmp_path / "no-mra", cache_dir=tmp_path / "cache")
     line = serve_results.read_once(results, missing)
-    assert imported == ["cryoet_pipeline.cli"]
+    assert imported == ["tomobear.cli"]
     assert re.fullmatch(
         r"read in \d+\.\d s: the pipeline's modules \d+\.\d s; 3 series, 1 with picks, "
         rf"\d+\.\d s; no classification runs: no folder {re.escape(str(tmp_path / 'no-mra'))}",
@@ -522,9 +522,9 @@ def test_each_answer_is_logged_with_the_time_it_took(
 
 def test_the_login_for_the_tunnel_can_be_set_once_in_the_environment(
         monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("CRYOET_SSH_LOGIN", "max-login")
+    monkeypatch.setenv("TOMOBEAR_SSH_LOGIN", "max-login")
     assert serve_results.arguments().parse_args(["--project", "p"]).login == "max-login"
     assert serve_results.arguments().parse_args(
         ["--project", "p", "--login", "other"]).login == "other"
-    monkeypatch.delenv("CRYOET_SSH_LOGIN")
+    monkeypatch.delenv("TOMOBEAR_SSH_LOGIN")
     assert serve_results.arguments().parse_args(["--project", "p"]).login is None

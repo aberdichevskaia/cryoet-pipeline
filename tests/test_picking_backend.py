@@ -10,8 +10,8 @@ import numpy as np
 import pytest
 import zarr
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.picking import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.picking import (
     _validate_extraction_options,
     PytomMatchPickBackend,
     _dilate,
@@ -27,8 +27,8 @@ from cryoet_pipeline.backends.picking import (
     parse_volume_split,
     pick_and_register,
 )
-from cryoet_pipeline.backends.protocols import BackendContext
-from cryoet_pipeline.models import (
+from tomobear.backends.protocols import BackendContext
+from tomobear.models import (
     Artifact,
     ArtifactKind,
     AxisOrder,
@@ -36,8 +36,8 @@ from cryoet_pipeline.models import (
     TiltImage,
     TiltSeriesManifest,
 )
-from cryoet_pipeline.runtime import DevicePreference
-from cryoet_pipeline.score_preview import read_score_preview
+from tomobear.runtime import DevicePreference
+from tomobear.score_preview import read_score_preview
 
 
 def test_pytom_match_pick_writes_star_and_qc(tmp_path: Path) -> None:
@@ -1555,7 +1555,7 @@ def test_defocus_for_pytom_follows_the_views_the_tomogram_kept(tmp_path: Path) -
     paired with the tomogram's views by z value, which the model records.
     """
 
-    from cryoet_pipeline.backends.picking import _write_defocus_micrometres
+    from tomobear.backends.picking import _write_defocus_micrometres
 
     defocus = tmp_path / "TS_TEST.defocus"
     defocus.write_text(

@@ -67,15 +67,15 @@ from pathlib import Path
 
 import numpy as np
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.subtomogram import _read_pytom_star
-from cryoet_pipeline.models import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.subtomogram import _read_pytom_star
+from tomobear.models import (
     Artifact,
     ArtifactKind,
     RetentionPolicy,
     StorageRole,
 )
-from cryoet_pipeline.particles import pytom_template_shape
+from tomobear.particles import pytom_template_shape
 
 _STAR_COLUMNS = (
     "rlnCoordinateX",

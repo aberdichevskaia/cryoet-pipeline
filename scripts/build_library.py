@@ -75,7 +75,7 @@ from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from cryoet_pipeline.tool_versions import (
+from tomobear.tool_versions import (
     Version,
     aretomo_version_of,
     bash_version,
@@ -103,7 +103,7 @@ SHA256 = re.compile(r"^[0-9a-f]{64}$")
 # The kinds of pinned file a converter here reads.
 PINNED_KINDS = {".pdf": "pdf", ".txt": "text", ".md": "text"}
 # One request at a time, under a generic client name (docs/library.md, "Politeness").
-USER_AGENT = "cryoet-pipeline-library-builder"
+USER_AGENT = "tomobear-library-builder"
 FETCH_SECONDS = 120.0
 FETCH_LIMIT = 64 << 20
 SITE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
@@ -293,7 +293,7 @@ def find_tools(sources: dict[str, Any], lanes: list[Lane],
 
 def find_imod(needed: bool = False) -> Tool:
     """IMOD's folder, from where the backends would find its programs
-    (cryoet_pipeline.backends.alignment.resolve_imod_executable): newstack on
+    (tomobear.backends.alignment.resolve_imod_executable): newstack on
     PATH, then $IMOD_DIR/bin, then /Applications/IMOD/bin. The first folder
     that has a VERSION file wins. Every lane runs IMOD, so with lane configs
     given (`needed`) a missing IMOD is a problem, not a note."""
@@ -1440,7 +1440,7 @@ def collect_site(snapshot: Snapshot, out: Path, env: dict[str, str]) -> None:
 def builder_state() -> dict[str, Any]:
     """The commit this script ran from, and which of its files differed from it."""
 
-    files = ["scripts/build_library.py", "src/cryoet_pipeline/tool_versions.py",
+    files = ["scripts/build_library.py", "src/tomobear/tool_versions.py",
              "configs/library.toml"]
     commit = _git("rev-parse", "HEAD")
     status = _git("status", "--porcelain", "--", *files)
@@ -1777,7 +1777,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
                         help="the site's short name, such as mdc or munich; it starts the snapshot's name")
     parser.add_argument("--root", type=Path,
                         default=library_from_environment(),
-                        help="the library folder that holds the snapshots (default: $CRYOET_LIBRARY)")
+                        help="the library folder that holds the snapshots (default: $TOMOBEAR_LIBRARY)")
     parser.add_argument("--config", type=Path, action="append", default=[],
                         help="a lane config whose executables to document; may be repeated")
     parser.add_argument("--version-of", action="append", default=[], metavar="NAME=VERSION",
@@ -1821,7 +1821,7 @@ def main(argv: list[str] | None = None) -> int:
         print_plan(snapshot, args.root, items)
         return 0
     if args.root is None:
-        raise SystemExit("name the library folder with --root, or set CRYOET_LIBRARY")
+        raise SystemExit("name the library folder with --root, or set TOMOBEAR_LIBRARY")
     if not args.root.is_dir():
         raise SystemExit(f"no library folder {args.root}: make it once, with group read and setgid "
                          "(docs/library.md, \"Where snapshots live\")")

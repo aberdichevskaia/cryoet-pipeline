@@ -46,7 +46,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from cryoet_pipeline.filters import low_pass_filter_volume
+from tomobear.filters import low_pass_filter_volume
 
 PLANES = ("xy", "xz", "yz")
 """Planes through the box centre. Arrays are indexed (z, y, x), as mrcfile reads them."""

@@ -10,14 +10,14 @@ import numpy as np
 import pytest
 import zarr
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.alignment import parse_imod_xf
-from cryoet_pipeline.backends.alignment_qc import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.alignment import parse_imod_xf
+from tomobear.backends.alignment_qc import (
     ImodCoarseAlignmentQcBackend,
     evaluate_coarse_alignment_and_register,
 )
-from cryoet_pipeline.backends.protocols import BackendContext
-from cryoet_pipeline.models import (
+from tomobear.backends.protocols import BackendContext
+from tomobear.models import (
     AlignmentTransform,
     Artifact,
     ArtifactKind,
@@ -28,7 +28,7 @@ from cryoet_pipeline.models import (
     TiltImage,
     TiltSeriesManifest,
 )
-from cryoet_pipeline.runtime import DevicePreference
+from tomobear.runtime import DevicePreference
 
 
 def test_coarse_alignment_qc_writes_ordered_preview_and_report(

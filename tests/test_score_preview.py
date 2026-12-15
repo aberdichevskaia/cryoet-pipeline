@@ -6,7 +6,7 @@ import mrcfile
 import numpy as np
 import pytest
 
-from cryoet_pipeline.score_preview import (
+from tomobear.score_preview import (
     read_score_preview,
     score_preview_from_mrc,
     score_preview_from_volume,

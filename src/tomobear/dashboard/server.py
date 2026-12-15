@@ -28,8 +28,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from cryoet_pipeline.dashboard.data import ResultsProject
-from cryoet_pipeline.dashboard.mra import ClassificationRuns
+from tomobear.dashboard.data import ResultsProject
+from tomobear.dashboard.mra import ClassificationRuns
 
 STATIC = Path(__file__).with_name("static")
 STATIC_FILES = {
@@ -68,12 +68,12 @@ class ResultsServer(ThreadingHTTPServer):
 
     @property
     def cookie_name(self) -> str:
-        return f"cryoet_results_{self.port}"
+        return f"tomobear_results_{self.port}"
 
 
 class ResultsHandler(BaseHTTPRequestHandler):
     server: ResultsServer
-    server_version = "cryoet-results"
+    server_version = "tomobear-results"
 
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
         """One line per answer, when it is sent: the clock, the client, the request, the

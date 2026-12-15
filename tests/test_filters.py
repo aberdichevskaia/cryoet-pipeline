@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 import torch
 
-from cryoet_pipeline.filters import low_pass_filter_volume
+from tomobear.filters import low_pass_filter_volume
 
 BOX = 32
 APIX = 5.4

@@ -8,7 +8,7 @@ the end, with the open questions.
 
 ## Purpose
 
-The reports are PDFs: `cryoet report` for a series, the classification report for
+The reports are PDFs: `tomobear report` for a series, the classification report for
 an MRA, `scripts/show_tilts.py` for raw tilts. They show fixed pictures chosen in
 advance: a tomogram at three depths, picks in score bands, an MRA's classes as
 runs of z sections. What a PDF cannot do is let the reader page through a
@@ -254,7 +254,7 @@ starts the server, from a lane config (`--lane`, its [run] project and [lane]
 variant, as `show_project.py` takes one) or from `--project` and `--variant`; a
 --project that holds no registry is answered with the project of a lane of that
 name and the folders beside it that hold one, after the first try on max gave
-the lane's name, outputs/ryr1-bin8, as the project (`src/cryoet_pipeline/dashboard/`: `data.py` cuts and places,
+the lane's name, outputs/ryr1-bin8, as the project (`src/tomobear/dashboard/`: `data.py` cuts and places,
 `server.py` serves with the token, `static/` is the page). For each series: XY
 slabs through z and XZ slabs through y on sliders, each view marking where the
 other's slab cuts it; the picks as sphere sections coloured by score; a score
@@ -354,7 +354,7 @@ cluster's. `ssh -G` on that laptop's config, which connects nowhere, resolves th
 old line to max-login2 directly under the laptop's name, and the new one, with
 `--login`, to the cluster's name through the gateway. The line now names the
 cluster's user for the node and, by default, for the login node; it takes the
-laptop's name for the login node from `--login` or `CRYOET_SSH_LOGIN`, says so
+laptop's name for the login node from `--login` or `TOMOBEAR_SSH_LOGIN`, says so
 when it falls back to Slurm's name, and, when the server listens on 127.0.0.1,
 says that `--host 0.0.0.0` gives a tunnel that ends on the login node. Whether MDC
 lets any tunnel through from outside is not measured: neither VS Code Remote-SSH
@@ -379,7 +379,7 @@ answered ERR_CONNECTION_RESET. The printed lines now say what to do about it.
 
 The page then stayed empty: its first request, `/api/project`, had no answer in
 the log while the page's scripts had been served. That request is the first to
-import the pipeline's commands (`cryoet_pipeline.cli`: 1416 modules, torch, scipy
+import the pipeline's commands (`tomobear.cli`: 1416 modules, torch, scipy
 and matplotlib among them; 6.9 s on the Mac in a fresh process); whether it was
 slow there or stuck is not known. The server now reads the project once before it
 prints the link and says what it found and how long the modules, the series and

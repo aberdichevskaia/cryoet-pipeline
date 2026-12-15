@@ -12,9 +12,9 @@ from matplotlib.figure import Figure
 from matplotlib.gridspec import GridSpec
 from matplotlib.ticker import PercentFormatter
 
-from cryoet_pipeline.reports import style, timing
-from cryoet_pipeline.reports.collect import SeriesReport, TomogramInfo, aligned_angle_by_z
-from cryoet_pipeline.reports.imaging import (
+from tomobear.reports import style, timing
+from tomobear.reports.collect import SeriesReport, TomogramInfo, aligned_angle_by_z
+from tomobear.reports.imaging import (
     SMOOTHING_SIGMA_PX,
     Depth,
     block_mean,

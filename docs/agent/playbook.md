@@ -10,7 +10,7 @@ states about itself is explained below, in
 
 | File | Steps | Entries |
 |---|---|---|
-| [data.md](playbook/data.md) | the data folder, `cryoet init`, `import-tilt-stack` | D-1 to D-9 |
+| [data.md](playbook/data.md) | the data folder, `tomobear init`, `import-tilt-stack` | D-1 to D-9 |
 | [motion.md](playbook/motion.md) | `prepare-tilt-series` (MotionCor3) | M-1 to M-10 |
 | [alignment.md](playbook/alignment.md) | coarse alignment, fiducial seed and tracking, fine alignment (tiltalign, AreTomo2 or AreTomo3) | A-1 to A-13 |
 | [ctf.md](playbook/ctf.md) | `build-ctf-stack`, `estimate-ctf`, `correct-ctf` | C-1 to C-15 |

@@ -74,13 +74,13 @@ cleanup tooling may remove it after downstream artifacts or exports exist.
 
 ## Current MVP behavior
 
-`cryoet prepare-tilt-series` defaults to `--storage-policy debug`, because the
+`tomobear prepare-tilt-series` defaults to `--storage-policy debug`, because the
 current development loop uses IMOD/`3dmod` for visual QC.
 
 For lower disk usage, run:
 
 ```bash
-cryoet prepare-tilt-series \
+tomobear prepare-tilt-series \
   --manifest outputs/dev-ts01-registry/manifests/TS_01.json \
   --registry outputs/dev-ts01-registry/artifacts.json \
   --out outputs/dev-ts01-registry \

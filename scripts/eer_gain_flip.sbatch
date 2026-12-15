@@ -13,7 +13,7 @@
 # The data, from the repo root: one EMPIAR-11830 series (41 movies, ~6.5 GB) with
 # its mdoc and its session's gain.
 #
-#     cryoet download-empiar --out data/empiar-11830 --empiar-id 11830 \
+#     tomobear download-empiar --out data/empiar-11830 --empiar-id 11830 \
 #         --layout configs/empiar-layouts/11830.yaml \
 #         --tilt-series 01082023_BrnoKrios_Arctis_WebUI_Position_1
 #
@@ -43,7 +43,7 @@ set -euo pipefail
 
 REPO=${SLURM_SUBMIT_DIR:?not running under Slurm}
 [[ -f "$REPO/scripts/eer_gain_flip.py" ]] \
-    || { echo "submit from the root of a cryoet-pipeline clone, not $REPO" >&2; exit 1; }
+    || { echo "submit from the root of a tomobear clone, not $REPO" >&2; exit 1; }
 cd "$REPO"
 
 for name in FRAMES GAIN MOTIONCOR3; do

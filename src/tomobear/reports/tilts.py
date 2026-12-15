@@ -1,6 +1,6 @@
 """The raw-tilts PDF: a few tilts per series, the dark round spots, and the tilt axis.
 
-Drawn from what cryoet_pipeline.tilt_preview measured; nothing is read here but
+Drawn from what tomobear.tilt_preview measured; nothing is read here but
 those measurements. Written for the person who fills a lane config before any
 lane has run, and has no 3dmod: one title page with a table, then three pages a
 series (tilts, beads, axis).
@@ -24,11 +24,11 @@ from matplotlib.gridspec import GridSpec
 from matplotlib.lines import Line2D
 from matplotlib.patches import Circle
 
-from cryoet_pipeline.reports import style
-from cryoet_pipeline.reports.imaging import display_range, smooth
-from cryoet_pipeline.reports.sections.front import error_page, fit_width
-from cryoet_pipeline.reports.sections.tomogram import add_scale_bar
-from cryoet_pipeline.tilt_preview import (
+from tomobear.reports import style
+from tomobear.reports.imaging import display_range, smooth
+from tomobear.reports.sections.front import error_page, fit_width
+from tomobear.reports.sections.tomogram import add_scale_bar
+from tomobear.tilt_preview import (
     AXIS_AGREEMENT_DEG,
     GALLERY_SPOTS,
     SPOT_MAX_DARKNESS,

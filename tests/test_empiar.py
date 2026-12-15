@@ -9,7 +9,7 @@ import mrcfile
 import numpy as np
 import pytest
 
-from cryoet_pipeline.empiar import (
+from tomobear.empiar import (
     DEFAULT_EMPIAR_10164_LAYOUT,
     DatasetLayout,
     DownloadGaveUp,
@@ -25,7 +25,7 @@ from cryoet_pipeline.empiar import (
     load_dataset_layout,
     select_group_files,
 )
-from cryoet_pipeline.mrc_validation import IncompleteMrcError
+from tomobear.mrc_validation import IncompleteMrcError
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -425,7 +425,7 @@ def test_a_download_shorter_than_announced_is_kept_as_partial(
 ) -> None:
     destination = tmp_path / "movie.eer"
     response = _FakeResponse(b"x" * 60, headers={"Content-Length": "100"})
-    monkeypatch.setattr("cryoet_pipeline.empiar.urlopen", lambda request: response)
+    monkeypatch.setattr("tomobear.empiar.urlopen", lambda request: response)
 
     with pytest.raises(IncompleteDownloadError, match="announced 100 bytes and 60 arrived"):
         download_file("https://example.test/movie.eer", destination)
@@ -449,7 +449,7 @@ def test_a_resumed_download_is_checked_against_the_whole_size(
             headers={"Content-Range": "bytes 60-99/100", "Content-Length": "40"},
         )
 
-    monkeypatch.setattr("cryoet_pipeline.empiar.urlopen", fake_urlopen)
+    monkeypatch.setattr("tomobear.empiar.urlopen", fake_urlopen)
 
     download_file("https://example.test/gain.gain", destination)
 
@@ -464,7 +464,7 @@ def test_a_restarted_download_is_held_to_the_whole_files_length(
     destination = tmp_path / "movie.eer"
     destination.with_suffix(".eer.part").write_bytes(b"a" * 60)
     response = _FakeResponse(b"c" * 100, status=200, headers={"Content-Length": "100"})
-    monkeypatch.setattr("cryoet_pipeline.empiar.urlopen", lambda request: response)
+    monkeypatch.setattr("tomobear.empiar.urlopen", lambda request: response)
 
     download_file("https://example.test/movie.eer", destination)
 
@@ -500,7 +500,7 @@ def test_a_403_is_waited_out_and_the_file_completes(
         _http_error(403),
         _FakeResponse(b"x" * 100, headers={"Content-Length": "100"}),
     )
-    monkeypatch.setattr("cryoet_pipeline.empiar.urlopen", server)
+    monkeypatch.setattr("tomobear.empiar.urlopen", server)
     waits: list[float] = []
     messages: list[str] = []
     remote = RemoteFile(
@@ -522,7 +522,7 @@ def test_a_dropped_transfer_resumes_where_it_stopped(
         _FakeResponse(b"a" * 60, headers={"Content-Length": "100"}),
         _FakeResponse(b"b" * 40, status=206, headers={"Content-Range": "bytes 60-99/100"}),
     )
-    monkeypatch.setattr("cryoet_pipeline.empiar.urlopen", server)
+    monkeypatch.setattr("tomobear.empiar.urlopen", server)
     remote = RemoteFile(url="https://example.test/gain.gain", relative_path=Path("gain.gain"))
 
     download_files([remote], output_root=tmp_path, sleep=lambda wait: None)
@@ -540,7 +540,7 @@ def test_overwrite_does_not_throw_away_what_the_run_itself_fetched(
         _FakeResponse(b"a" * 60, headers={"Content-Length": "100"}),
         _FakeResponse(b"b" * 40, status=206, headers={"Content-Range": "bytes 60-99/100"}),
     )
-    monkeypatch.setattr("cryoet_pipeline.empiar.urlopen", server)
+    monkeypatch.setattr("tomobear.empiar.urlopen", server)
     remote = RemoteFile(url="https://example.test/movie.eer", relative_path=Path("movie.eer"))
 
     download_files([remote], output_root=tmp_path, overwrite=True, sleep=lambda wait: None)
@@ -557,7 +557,7 @@ def test_a_refused_connection_is_retried(
         URLError(ConnectionRefusedError(61, "Connection refused")),
         _FakeResponse(b"x" * 10, headers={"Content-Length": "10"}),
     )
-    monkeypatch.setattr("cryoet_pipeline.empiar.urlopen", server)
+    monkeypatch.setattr("tomobear.empiar.urlopen", server)
     remote = RemoteFile(url="https://example.test/m.eer", relative_path=Path("m.eer"))
 
     download_files([remote], output_root=tmp_path, sleep=lambda wait: None)
@@ -566,7 +566,7 @@ def test_a_refused_connection_is_retried(
 
 
 def test_a_404_is_not_waited_for(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("cryoet_pipeline.empiar.urlopen", _Server(_http_error(404)))
+    monkeypatch.setattr("tomobear.empiar.urlopen", _Server(_http_error(404)))
     waits: list[float] = []
     remote = RemoteFile(url="https://example.test/m.eer", relative_path=Path("m.eer"))
 
@@ -585,7 +585,7 @@ def test_after_the_last_retry_the_download_gives_up_and_keeps_its_part(
         _http_error(403),
         _http_error(403),
     )
-    monkeypatch.setattr("cryoet_pipeline.empiar.urlopen", server)
+    monkeypatch.setattr("tomobear.empiar.urlopen", server)
     waits: list[float] = []
     remote = RemoteFile(url="https://example.test/m.eer", relative_path=Path("m.eer"))
 
@@ -636,12 +636,12 @@ def test_the_command_says_how_to_resume_when_it_gives_up(
 ) -> None:
     from typer.testing import CliRunner
 
-    from cryoet_pipeline import cli
+    from tomobear import cli
 
     layout = tmp_path / "layout.yaml"
     layout.write_text("groups:\n  - remote_dir: g\n    file_pattern: '*.gain'\n    shared: true\n")
-    monkeypatch.setattr("cryoet_pipeline.empiar.read_text_url", lambda url: GAIN_LISTING)
-    monkeypatch.setattr("cryoet_pipeline.empiar.urlopen", _Server(_http_error(403)))
+    monkeypatch.setattr("tomobear.empiar.read_text_url", lambda url: GAIN_LISTING)
+    monkeypatch.setattr("tomobear.empiar.urlopen", _Server(_http_error(403)))
 
     result = CliRunner().invoke(
         cli.app,
@@ -662,7 +662,7 @@ def test_download_file_keeps_incomplete_mrc_as_partial(
     destination = tmp_path / "downloaded.mrc"
     incomplete_response = _FakeResponse(complete_mrc[:-4])
     monkeypatch.setattr(
-        "cryoet_pipeline.empiar.urlopen",
+        "tomobear.empiar.urlopen",
         lambda request: incomplete_response,
     )
 
@@ -686,7 +686,7 @@ def test_download_file_resumes_incomplete_existing_mrc(
         assert request.get_header("Range") == f"bytes={resume_at}-"
         return _FakeResponse(complete_mrc[resume_at:], status=206)
 
-    monkeypatch.setattr("cryoet_pipeline.empiar.urlopen", fake_urlopen)
+    monkeypatch.setattr("tomobear.empiar.urlopen", fake_urlopen)
 
     download_file("https://example.test/movie.mrc", destination)
 

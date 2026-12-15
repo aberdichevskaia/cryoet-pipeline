@@ -13,8 +13,8 @@ from statistics import median
 
 import numpy as np
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.alignment import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.alignment import (
     CommandRunner,
     imod_environment,
     resolve_imod_executable,
@@ -22,15 +22,15 @@ from cryoet_pipeline.backends.alignment import (
     write_binned_mrc_stack,
     write_tilt_angles_file,
 )
-from cryoet_pipeline.backends.command_log import write_command_log
-from cryoet_pipeline.backends.protocols import (
+from tomobear.backends.command_log import write_command_log
+from tomobear.backends.protocols import (
     BackendContext,
     FiducialSeedBackend,
     FiducialTrackingBackend,
     variant_label,
     variant_suffix,
 )
-from cryoet_pipeline.models import (
+from tomobear.models import (
     AlignmentTransform,
     Artifact,
     ArtifactKind,
@@ -43,8 +43,8 @@ from cryoet_pipeline.models import (
     TiltAlignment,
     TiltSeriesManifest,
 )
-from cryoet_pipeline.mrc_validation import validate_complete_mrc
-from cryoet_pipeline.tool_versions import imod_version_of
+from tomobear.mrc_validation import validate_complete_mrc
+from tomobear.tool_versions import imod_version_of
 
 
 @dataclass(frozen=True)

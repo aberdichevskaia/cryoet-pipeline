@@ -4,7 +4,7 @@
 The RELION export turns a particle the pipeline aligned (a box cut from the
 canonical tomogram, Dynamo's angles and shift about N/2, as MRA records them)
 into rlnCenteredCoordinate*Angst and rlnAngleRot/Tilt/Psi
-(cryoet_pipeline.relion_export.relion_pose), and the class average into RELION's
+(tomobear.relion_export.relion_pose), and the class average into RELION's
 frame (standard_frame_reference). RELION's own relion_tomo_reconstruct_particle
 reconstructs the particle from the tilt images at the exported pose; the
 pipeline's average_class, which makes the MRA class averages, averages the same
@@ -45,12 +45,12 @@ import numpy as np
 import zarr
 from scipy import ndimage
 
-from cryoet_pipeline.backends.dynamo_search import (
+from tomobear.backends.dynamo_search import (
     average_class,
     dynamo_angles_from_matrix,
     euler_matrix,
 )
-from cryoet_pipeline.relion_export import (
+from tomobear.relion_export import (
     RelionParticle,
     export_series,
     relion_pose,

@@ -13,7 +13,7 @@
 # "{tilt_series}.mrc.mdoc", and remote_dir Untreated_dataset with
 # "{tilt_series}.mrc". Then, --dry-run first:
 #
-#   cryoet download-empiar --empiar-id 11538 \
+#   tomobear download-empiar --empiar-id 11538 \
 #     --layout configs/empiar-layouts/11538-untreated.yaml \
 #     --out /mnt/cephfs/home/tomobear/data/empiar-11538 \
 #     --tilt-series TS_0306 --tilt-series TS_0463 --tilt-series TS_0493 \

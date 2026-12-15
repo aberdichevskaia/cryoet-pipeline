@@ -8,8 +8,8 @@ membrane's normal. A plane's Fourier power lies along its normal, and a tilt ser
 measures a direction only if some view's beam is perpendicular to it: here, only if
 some view saw the membrane edge-on. For every class of the last finished iteration
 (or --iteration) this turns each member's refined angles into its axis in the
-tomogram (cryoet_pipeline.backends.dynamo_search.dynamo_to_native: the reference's
-z axis, A @ z) and asks the pipeline's own wedge rule (cryoet_pipeline.wedge: the
+tomogram (tomobear.backends.dynamo_search.dynamo_to_native: the reference's
+z axis, A @ z) and asks the pipeline's own wedge rule (tomobear.wedge: the
 beam at tilt t is (sin t, 0, cos t), and a direction k was measured when
 kx sin t + kz cos t changes sign over the series' tilt range, read from the export
 manifest) whether that axis was measured. It prints, per class, how many axes were,
@@ -45,8 +45,8 @@ from pathlib import Path
 
 import numpy as np
 
-from cryoet_pipeline.backends.dynamo_search import dynamo_to_native
-from cryoet_pipeline.reports.dynamo_project import (
+from tomobear.backends.dynamo_search import dynamo_to_native
+from tomobear.reports.dynamo_project import (
     _starting_table,
     read_dynamo_classification,
     read_table,

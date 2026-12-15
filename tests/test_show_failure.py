@@ -65,16 +65,16 @@ def _project(root: Path) -> None:
     (root / "slurm-p-cpu-120.log").write_text(
         "job         p-cpu (120) on node1\nstarted     2026-10-26T08:00:00+00:00\n" + header
         + "series      A\npreflight   ok\n\n# ---- A (ribo-bin8) ----\n\n# track-fiducials\n"
-        "cryoet track-fiducials --manifest outputs/p/manifests/A.json\n"
+        "tomobear track-fiducials --manifest outputs/p/manifests/A.json\n"
         "ERROR: too few points\n# track-fiducials: 1.0 min, +0.00 GB\n\n"
         "# FAILED at track-fiducials (exit 1) for A.\n"
     )
     (root / "slurm-p-cpu-123.log").write_text(
         "job         p-cpu (123) on node1\nstarted     2026-10-27T09:00:00+00:00\n" + header
         + "series      B\npreflight   ok\n\n# ---- B (ribo-bin8) ----\n\n# align-tilt-series\n"
-        "cryoet align-tilt-series --manifest outputs/p/manifests/B.json\n"
+        "tomobear align-tilt-series --manifest outputs/p/manifests/B.json\n"
         "# align-tilt-series: 2.0 min, +0.10 GB\n\n# generate-fiducial-seed\n"
-        "cryoet generate-fiducial-seed --manifest outputs/p/manifests/B.json\n"
+        "tomobear generate-fiducial-seed --manifest outputs/p/manifests/B.json\n"
         "seeding at binning 2\nsubprocess failed: autofidseed returned -11\n"
         "# generate-fiducial-seed: 1.0 min, +0.00 GB\n\n"
         "# FAILED at generate-fiducial-seed (exit 139) for B.\n"
@@ -88,7 +88,7 @@ def _project(root: Path) -> None:
     (root / "slurm-p-gpu-125.log").write_text(
         "job         p-gpu (125) on node2\nstarted     2026-10-27T12:00:00+00:00\n" + header
         + "series      A\npreflight   ok\n\n# ---- A (ribo-bin8) ----\n\n# pick-particles\n"
-        "cryoet pick-particles --manifest outputs/p/manifests/A.json\nmatching rotations 1/3\n"
+        "tomobear pick-particles --manifest outputs/p/manifests/A.json\nmatching rotations 1/3\n"
     )
 
 
@@ -112,7 +112,7 @@ def test_a_crash_shows_its_command_its_error_lines_and_its_programs_log(tmp_path
 
     texts = [line["text"] for line in seed["slurm_lines"]]
     assert texts[0] == "# generate-fiducial-seed"
-    assert texts[1].startswith("cryoet generate-fiducial-seed")
+    assert texts[1].startswith("tomobear generate-fiducial-seed")
     assert "subprocess failed: autofidseed returned -11" in texts
     assert texts[-1] == "# FAILED at generate-fiducial-seed (exit 139) for B."
     assert not any("align-tilt-series" in text for text in texts)
@@ -219,7 +219,7 @@ def test_a_job_submitted_from_another_folder_is_read_where_it_ran(
         "job         p-gpu-A (131) on node2\nstarted     2026-10-27T13:00:00+00:00\n" + HEADER
         + "series      A\nsteps       pick-particles\npreflight   ok\n\n"
         "# ---- A (ribo-bin8) ----\n\n# pick-particles\n"
-        "cryoet pick-particles --manifest outputs/p/manifests/A.json\n"
+        "tomobear pick-particles --manifest outputs/p/manifests/A.json\n"
         "cupy.cuda.memory.OutOfMemoryError: Out of memory allocating 1,179,648,000 bytes\n"
         "# pick-particles: 1.8 min, +0.00 GB\n\n# FAILED at pick-particles (exit 1) for A.\n"
     )})
@@ -274,7 +274,7 @@ def _other_lane(root: Path) -> None:
 
     def ran(series: str, step: str, *lines: str) -> str:
         return (f"preflight   ok\n\n# ---- {series} (ribo-bin4) ----\n\n# {step}\n"
-                f"cryoet {step} --manifest outputs/p/manifests/{series}.json\n" + "".join(lines))
+                f"tomobear {step} --manifest outputs/p/manifests/{series}.json\n" + "".join(lines))
 
     log("201", 12, "D", "align-tilt-series", ran(
         "D", "align-tilt-series", "ERROR: no tilt angles\n",
@@ -376,7 +376,7 @@ def test_no_failed_step_still_says_what_failed_before(tmp_path):
 # cryoem.se on 26 November 2026, one second after it started.
 NO_HEADER = (
     "scripts/activate_env.sh: line 12: micromamba: command not found\n"
-    "no environment cryoet-pipeline: run session.sh first\n"
+    "no environment tomobear: run session.sh first\n"
 )
 
 
@@ -534,7 +534,7 @@ def test_a_log_without_the_checks_line_that_ran_its_steps_is_not_a_preflight_sto
     (tmp_path / "slurm-p-cpu-171.log").write_text(
         "job         p-cpu (171) on node1\nstarted     2026-10-28T10:00:00+00:00\n" + HEADER
         + "series      B\n\n# ---- B (ribo-bin8) ----\n\n# align-tilt-series\n"
-        "cryoet align-tilt-series --manifest outputs/p/manifests/B.json\n"
+        "tomobear align-tilt-series --manifest outputs/p/manifests/B.json\n"
         "# align-tilt-series: 2.0 min, +0.10 GB\n"
     )
     assert show_failure.failures(_config(), tmp_path, slurm=False)["failures"] == []

@@ -75,7 +75,7 @@
 
 set -euo pipefail
 
-REPO=/lustre/groups/shared/users/peng_marr/a.berdichevskaia/cryoet-pipeline
+REPO=/lustre/groups/shared/users/peng_marr/a.berdichevskaia/tomobear
 PROJECT=outputs/ribo
 SERIES=(TS_0005 TS_0006 TS_0007 TS_0008 TS_0009)
 BOX=48                    # the extraction box, configs/lanes/ribo-bin8.toml
@@ -154,7 +154,7 @@ fi
 echo "preflight   ok, ${#SERIES[@]} series"
 echo
 
-cryoet average-particles \
+tomobear average-particles \
     "${MANIFESTS[@]}" \
     --registry "$REGISTRY" \
     --out "$PROJECT" \
@@ -177,7 +177,7 @@ echo "next, once BOTH tasks have finished — the same FSC against the same"
 echo "template for each, unfiltered maps, no mask, so the two are treated alike:"
 echo
 for label in real-tplnull decoy-tplnull; do
-    echo "  cryoet compute-fsc --mode map-to-model \\"
+    echo "  tomobear compute-fsc --mode map-to-model \\"
     echo "    --average-map $PROJECT/averages/*/*_${label}_average.mrc \\"
     echo "    --model-map $TPL \\"
     echo "    --out $PROJECT/fsc/${label}-vs-template.json \\"

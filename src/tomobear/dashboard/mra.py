@@ -36,8 +36,8 @@ from typing import Any
 import mrcfile  # type: ignore[import-untyped]
 import numpy as np
 
-from cryoet_pipeline.dashboard.data import png_bytes, sign_inside
-from cryoet_pipeline.reports.imaging import display_range
+from tomobear.dashboard.data import png_bytes, sign_inside
+from tomobear.reports.imaging import display_range
 
 CACHE_FORMAT = 1
 PLAN = "plan.json"
@@ -79,7 +79,7 @@ def view_strip(views: list[np.ndarray]) -> np.ndarray:
 def map_pictures(volume: np.ndarray) -> tuple[bytes, bytes]:
     """A map's z sections and its central views, as two PNGs on one grey scale."""
 
-    from cryoet_pipeline.reports.classification import central_views
+    from tomobear.reports.classification import central_views
 
     volume = np.asarray(volume, np.float32)
     views = central_views(volume)
@@ -168,7 +168,7 @@ class ClassificationRuns:
         return hashlib.sha1(json.dumps(source).encode()).hexdigest()[:16]
 
     def _loaded(self, name: str) -> _Run:
-        from cryoet_pipeline.reports.classification_reader import read_classification
+        from tomobear.reports.classification_reader import read_classification
 
         folder = self._run_folder(name)
         key = self._key(folder)
@@ -278,7 +278,7 @@ def _class_map(run: Any, number: int, channel: int) -> Any:
 def run_document(run: Any, key: str) -> dict[str, Any]:
     """What the page shows of a `ClassificationRun`: no map, only what to ask for."""
 
-    from cryoet_pipeline.reports.classification import class_changes
+    from tomobear.reports.classification import class_changes
 
     decoys = np.asarray(sorted(run.decoys), dtype=np.int64)
     iterations: list[dict[str, Any]] = [{

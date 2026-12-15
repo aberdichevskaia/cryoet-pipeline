@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from cryoet_pipeline.ingest import parse_mdoc_text
+from tomobear.ingest import parse_mdoc_text
 
 MDOC_TEXT = """PixelSpacing = 5.4
 ImageFile = TS_01.mrc

@@ -84,8 +84,8 @@ from typing import Any
 import mrcfile  # type: ignore[import-untyped]
 import numpy as np
 
-from cryoet_pipeline.particles import read_star_blocks
-from cryoet_pipeline.rotations import relion_euler_to_matrix
+from tomobear.particles import read_star_blocks
+from tomobear.rotations import relion_euler_to_matrix
 
 PARTICLES = "particles.star"
 NAME = "rlnTomoParticleName"
@@ -243,13 +243,13 @@ def read_map(path: Path) -> tuple[np.ndarray, float | None]:
 
 def fsc(a: np.ndarray, b: np.ndarray, mask: np.ndarray | None,
         pixel: float) -> dict[str, Any]:
-    """The FSC of two half maps (the pipeline's, cryoet_pipeline.fsc), with the mask
+    """The FSC of two half maps (the pipeline's, tomobear.fsc), with the mask
     when there is one: the curve, and for 0.5 and 0.143 the shells it holds before its
     final descent and the resolution where it falls through, None at Nyquist."""
 
     import torch
 
-    from cryoet_pipeline.fsc import compute_fsc_curve
+    from tomobear.fsc import compute_fsc_curve
 
     if mask is not None:
         a, b = a * mask, b * mask

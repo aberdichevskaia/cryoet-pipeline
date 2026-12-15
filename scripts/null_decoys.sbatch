@@ -66,7 +66,7 @@ echo "started     $(date -Is)"
 echo "project     $PROJECT   config $CONFIG   lane $LANE -> $VARIANT"
 echo "series      $SERIES"
 echo "overwrite   $([[ "${OVERWRITE:-0}" == 1 ]] && echo yes || echo no)"
-echo "cryoet      $(command -v cryoet)"
+echo "tomobear      $(command -v tomobear)"
 nvidia-smi -L 2>/dev/null || true
 echo
 

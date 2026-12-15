@@ -9,18 +9,18 @@ import pytest
 from test_tomogram_import import SHAPE, wedged_noise, write_angles, write_mrc
 from typer.testing import CliRunner
 
-from cryoet_pipeline import cli
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.methods_record import (
+from tomobear import cli
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.methods_record import (
     MethodsRefused,
     methods_markdown,
     methods_record,
     ordered_lineage,
     write_methods_record,
 )
-from cryoet_pipeline.models import Artifact, ArtifactKind
-from cryoet_pipeline.runs import bytes_fingerprint, read_record, writing
-from cryoet_pipeline.tomogram_import import import_tomogram
+from tomobear.models import Artifact, ArtifactKind
+from tomobear.runs import bytes_fingerprint, read_record, writing
+from tomobear.tomogram_import import import_tomogram
 
 
 def _chain(root: Path) -> ArtifactRegistry:

@@ -7,7 +7,7 @@ import mrcfile  # type: ignore[import-untyped]
 import numpy as np
 import zarr
 
-from cryoet_pipeline.models import (
+from tomobear.models import (
     Artifact,
     ArtifactKind,
     AxisOrder,
@@ -15,7 +15,7 @@ from cryoet_pipeline.models import (
     RetentionPolicy,
     StorageRole,
 )
-from cryoet_pipeline.mrc_validation import validate_complete_mrc
+from tomobear.mrc_validation import validate_complete_mrc
 
 
 def import_external_tomogram_for_extraction(

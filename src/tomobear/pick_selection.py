@@ -28,8 +28,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from cryoet_pipeline.backends.picking import _search_statistics
-from cryoet_pipeline.models import (
+from tomobear.backends.picking import _search_statistics
+from tomobear.models import (
     Artifact,
     ArtifactKind,
     QcStatus,
@@ -37,8 +37,8 @@ from cryoet_pipeline.models import (
     StorageRole,
     TiltSeriesManifest,
 )
-from cryoet_pipeline.particles import read_star_loop
-from cryoet_pipeline.pick_geometry import write_star_subset
+from tomobear.particles import read_star_loop
+from tomobear.pick_geometry import write_star_subset
 
 ScoreUnit = Literal["sigma", "score"]
 SCORE_UNITS: tuple[ScoreUnit, ...] = ("sigma", "score")

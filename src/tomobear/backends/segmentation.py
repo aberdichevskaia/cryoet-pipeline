@@ -14,16 +14,16 @@ import mrcfile  # type: ignore[import-untyped]
 import numpy as np
 import zarr
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.alignment import CommandRunner, run_command
-from cryoet_pipeline.backends.command_log import write_command_log
-from cryoet_pipeline.backends.protocols import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.alignment import CommandRunner, run_command
+from tomobear.backends.command_log import write_command_log
+from tomobear.backends.protocols import (
     BackendContext,
     SegmentationBackend,
     variant_label,
     variant_suffix,
 )
-from cryoet_pipeline.models import (
+from tomobear.models import (
     Artifact,
     ArtifactKind,
     AxisOrder,
@@ -33,7 +33,7 @@ from cryoet_pipeline.models import (
     TiltSeriesManifest,
     TomogramBranch,
 )
-from cryoet_pipeline.tool_versions import package_version_of
+from tomobear.tool_versions import package_version_of
 
 
 class MemBrainSegSegmentationBackend:

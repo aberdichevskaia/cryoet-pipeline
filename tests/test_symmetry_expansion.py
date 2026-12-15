@@ -8,8 +8,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from cryoet_pipeline.backends.dynamo_search import average_class, euler_matrix, resample
-from cryoet_pipeline.symmetry_expansion import (
+from tomobear.backends.dynamo_search import average_class, euler_matrix, resample
+from tomobear.symmetry_expansion import (
     SymmetryExpansion,
     copy_disagreement,
     expand_poses,

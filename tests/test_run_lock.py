@@ -1,4 +1,4 @@
-"""One job at a time on a run: cryoet_pipeline.run_lock, scripts/hold_run_lock.py, and
+"""One job at a time on a run: tomobear.run_lock, scripts/hold_run_lock.py, and
 scripts/mra_port_run.sbatch running its whole job under the lock.
 
 On 2026-10-29 two jobs carrying mra_pad_ssn_g2atan2_port on, submitted a minute
@@ -22,8 +22,8 @@ from typing import IO
 
 import pytest
 
-from cryoet_pipeline import run_lock as run_lock_module
-from cryoet_pipeline.run_lock import RunLockError, run_lock
+from tomobear import run_lock as run_lock_module
+from tomobear.run_lock import RunLockError, run_lock
 
 ROOT = Path(__file__).resolve().parents[1]
 HOLDER = ROOT / "scripts" / "hold_run_lock.py"

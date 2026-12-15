@@ -14,14 +14,14 @@ import mrcfile
 import numpy as np
 import pytest
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.motion import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.motion import (
     MotionCor3MotionCorrectionBackend,
     motioncor3_eer_fmint,
 )
-from cryoet_pipeline.backends.protocols import BackendContext
-from cryoet_pipeline.models import Artifact, ArtifactKind, TiltImage, TiltSeriesManifest
-from cryoet_pipeline.runtime import DevicePreference
+from tomobear.backends.protocols import BackendContext
+from tomobear.models import Artifact, ArtifactKind, TiltImage, TiltSeriesManifest
+from tomobear.runtime import DevicePreference
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "mc3_patch_check.py"

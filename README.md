@@ -1,4 +1,4 @@
-# cryoet-pipeline
+# tomobear
 
 Extensible Python MVP for cryo-electron tomography preprocessing.
 
@@ -106,7 +106,7 @@ What is not supported yet:
 
 ### 0. One-time setup
 
-1. Clone the repository on the cluster and install it into the `cryoet-pipeline`
+1. Clone the repository on the cluster and install it into the `tomobear`
    conda environment (`python -m pip install -e ".[io]"`). IMOD, CTFFIND and
    pytom-match-pick must also be installed, plus MotionCor3 for movies and
    MemBrain-seg for membranes; ask the maintainers where the shared copies are.
@@ -118,7 +118,7 @@ What is not supported yet:
    environment active. The jobs run in the clone they were submitted from.
 
    ```bash
-   conda activate cryoet-pipeline
+   conda activate tomobear
    ```
 
 **At MDC (max)** each person has their own clone and their own environments.
@@ -132,9 +132,9 @@ Only the tools in the group folder are shared.
    the host:
 
    ```bash
-   export CRYOET_WORK=/fast/AG_Kudryashev/<your folder>
-   export MAMBA_ROOT_PREFIX=$CRYOET_WORK/micromamba
-   export PIP_CACHE_DIR=$CRYOET_WORK/cache/pip
+   export TOMOBEAR_WORK=/fast/AG_Kudryashev/<your folder>
+   export MAMBA_ROOT_PREFIX=$TOMOBEAR_WORK/micromamba
+   export PIP_CACHE_DIR=$TOMOBEAR_WORK/cache/pip
    export ENV_MANAGER=micromamba
    source /fast/AG_Kudryashev/software/cryoet-tools.sh
    export PYTOMO_MP_DIR=$MAMBA_ROOT_PREFIX/envs/pytom_tm/bin
@@ -145,16 +145,16 @@ Only the tools in the group folder are shared.
    group's tools. A lane's jobs take these variables
    from the shell you submit from, and that shell is on a login node. In a new
    terminal, `echo "$MAMBA_ROOT_PREFIX"` must print your folder followed by
-   `/micromamba`; then `cd "$CRYOET_WORK"` and clone there.
+   `/micromamba`; then `cd "$TOMOBEAR_WORK"` and clone there.
 
-2. Your clone, and its `cryoet-pipeline` environment, with micromamba. `gpu`
+2. Your clone, and its `tomobear` environment, with micromamba. `gpu`
    brings PyTorch, which the MRA stage runs on; `viz` brings matplotlib, which
    the reports need; `library` brings pypdf, which reads AreTomo2's manual into
    the assistant's reference library:
 
    ```bash
-   micromamba create -n cryoet-pipeline -c conda-forge python=3.13
-   micromamba activate cryoet-pipeline
+   micromamba create -n tomobear -c conda-forge python=3.13
+   micromamba activate tomobear
    python -m pip install -e ".[io,viz,gpu,library]"
    ```
 
@@ -196,7 +196,7 @@ set the folders and file name patterns (details in
 Then download with `--dry-run` first, to see which files it would fetch:
 
 ```bash
-cryoet download-empiar --out data/empiar-11538 --empiar-id 11538 --tilt-series TS_0201 --tilt-series TS_0388 --layout configs/empiar-layouts/11538-untreated.yaml --dry-run
+tomobear download-empiar --out data/empiar-11538 --empiar-id 11538 --tilt-series TS_0201 --tilt-series TS_0388 --layout configs/empiar-layouts/11538-untreated.yaml --dry-run
 ```
 
 **Your own data.** Copy it under `data/<name>/`: the `.mdoc` files plus either
@@ -256,7 +256,7 @@ config uses but your shell does not set. Fix what it lists, then submit for real
 python3 scripts/submit_lanes.py configs/lanes/<name>-bin8.toml
 ```
 
-For movies, a project that does not exist yet is created first (`cryoet
+For movies, a project that does not exist yet is created first (`tomobear
 init`, on the login node). An existing project is never
 re-created, because that would erase it; to add tilt-series later, use a new
 project. The script then only queues the jobs and exits. Follow them with `squeue -u $USER`;
@@ -305,7 +305,7 @@ per class. Run it in a job, not on a login node: it writes each tomogram again a
 an MRC.
 
 ```bash
-cryoet visualize-classes --run outputs/<project>/mra/<NAME> --class 1 --class 3
+tomobear visualize-classes --run outputs/<project>/mra/<NAME> --class 1 --class 3
 ```
 
 It writes `outputs/<project>/classes_view/<NAME>-ite<N>-class1+3/<series>/`, a
@@ -323,7 +323,7 @@ picking and turned to the template's orientation by pytom's angles. It reads the
 matplotlib: `python -m pip install -e ".[io,viz]"`.
 
 ```bash
-cryoet report --project outputs/<project> --variant bin8 --config configs/lanes/<name>-bin8.toml
+tomobear report --project outputs/<project> --variant bin8 --config configs/lanes/<name>-bin8.toml
 ```
 
 The PDF goes to `outputs/<project>/reports/report-bin8.pdf`. The correlation
@@ -394,8 +394,8 @@ browser-generated ZIP files can fail without a valid central directory. Download
 the two MVP tilt-series as individual files instead:
 
 ```bash
-cryoet download-empiar --out data/empiar-10164 --dry-run
-cryoet download-empiar --out data/empiar-10164
+tomobear download-empiar --out data/empiar-10164 --dry-run
+tomobear download-empiar --out data/empiar-10164
 ```
 
 This writes:
@@ -425,7 +425,7 @@ groups:
 ```
 
 ```bash
-cryoet download-empiar \
+tomobear download-empiar \
   --out data/empiar-11538 \
   --empiar-id 11538 \
   --tilt-series TS_0002 \
@@ -487,7 +487,7 @@ download, `--retries 20` waits up to about three hours.
 Initialize a local project manifest after the files are present:
 
 ```bash
-cryoet init \
+tomobear init \
   --frames data/empiar-10164/data/frames \
   --mdocs data/empiar-10164/data/mdoc-files \
   --out outputs/dev \
@@ -505,7 +505,7 @@ found is included. Without mdocs, `align-tilt-series` also needs the tilt axis
 (`--tilt-axis-angle`, `[align] tilt_axis_angle` in a lane config).
 
 ```bash
-cryoet init \
+tomobear init \
   --frames data/my-dataset/frames \
   --frames-pattern 'tomogram_(?P<series>\d+)_(?P<tilt>\d+)_(?P<angle>[-+]?\d+(?:\.\d+)?)\.tif' \
   --out outputs/my-dataset
@@ -523,7 +523,7 @@ individual movies. There is nothing to motion-correct, so `init` and
 `align-tilt-series`:
 
 ```bash
-cryoet import-tilt-stack \
+tomobear import-tilt-stack \
   --mdoc data/empiar-11538/data/mdoc_files/TS_0002.mrc.mdoc \
   --stack data/empiar-11538/data/Untreated_dataset/TS_0002.mrc \
   --tilt-series-id TS_0002 \
@@ -536,14 +536,14 @@ own MRC header.
 Run the current baseline stages:
 
 ```bash
-cryoet prepare-tilt-series \
+tomobear prepare-tilt-series \
   --manifest outputs/dev/manifests/TS_01.json \
   --registry outputs/dev/artifacts.json \
   --out outputs/dev \
   --storage-policy working \
   --device cpu
 
-cryoet align-tilt-series \
+tomobear align-tilt-series \
   --manifest outputs/dev/manifests/TS_01.json \
   --registry outputs/dev/artifacts.json \
   --out outputs/dev \
@@ -551,7 +551,7 @@ cryoet align-tilt-series \
   --imod-dir /Applications/IMOD \
   --device cpu
 
-cryoet qc-coarse-alignment \
+tomobear qc-coarse-alignment \
   --manifest outputs/dev/manifests/TS_01.json \
   --registry outputs/dev/artifacts.json \
   --out outputs/dev \
@@ -559,7 +559,7 @@ cryoet qc-coarse-alignment \
   --imod-dir /Applications/IMOD \
   --device cpu
 
-cryoet generate-fiducial-seed \
+tomobear generate-fiducial-seed \
   --manifest outputs/dev/manifests/TS_01.json \
   --registry outputs/dev/artifacts.json \
   --out outputs/dev \
@@ -568,21 +568,21 @@ cryoet generate-fiducial-seed \
   --imod-dir /Applications/IMOD \
   --device cpu
 
-cryoet track-fiducials \
+tomobear track-fiducials \
   --manifest outputs/dev/manifests/TS_01.json \
   --registry outputs/dev/artifacts.json \
   --out outputs/dev \
   --imod-dir /Applications/IMOD \
   --device cpu
 
-cryoet fine-align-tilt-series \
+tomobear fine-align-tilt-series \
   --manifest outputs/dev/manifests/TS_01.json \
   --registry outputs/dev/artifacts.json \
   --out outputs/dev \
   --imod-dir /Applications/IMOD \
   --device cpu
 
-cryoet build-final-aligned-stack \
+tomobear build-final-aligned-stack \
   --manifest outputs/dev/manifests/TS_01.json \
   --registry outputs/dev/artifacts.json \
   --out outputs/dev \
@@ -590,7 +590,7 @@ cryoet build-final-aligned-stack \
   --imod-dir /Applications/IMOD \
   --device cpu
 
-cryoet estimate-ctf \
+tomobear estimate-ctf \
   --manifest outputs/dev/manifests/TS_01.json \
   --registry outputs/dev/artifacts.json \
   --out outputs/dev \
@@ -598,21 +598,21 @@ cryoet estimate-ctf \
   --ctf-spherical-aberration-mm 2.7 \
   --device cpu
 
-cryoet correct-ctf \
+tomobear correct-ctf \
   --manifest outputs/dev/manifests/TS_01.json \
   --registry outputs/dev/artifacts.json \
   --out outputs/dev \
   --imod-dir /Applications/IMOD \
   --device cpu
 
-cryoet reconstruct-tomogram \
+tomobear reconstruct-tomogram \
   --manifest outputs/dev/manifests/TS_01.json \
   --registry outputs/dev/artifacts.json \
   --out outputs/dev \
   --imod-dir /Applications/IMOD \
   --device cpu
 
-cryoet segment-tomogram \
+tomobear segment-tomogram \
   --manifest outputs/dev/manifests/TS_01.json \
   --registry outputs/dev/artifacts.json \
   --out outputs/dev \
@@ -641,15 +641,15 @@ and the adapter cannot infer the intended segmentation volume.
 ```bash
 # Motion-correct without assembling a stack. prepare-tilt-series does both;
 # this is for inspecting corrected projections on their own.
-cryoet correct-motion --manifest ... --registry ... --out outputs/dev
+tomobear correct-motion --manifest ... --registry ... --out outputs/dev
 
 # Fit one near-zero-tilt image first. estimate-ctf picks the result up
 # automatically and skips its own first pass.
-cryoet estimate-defocus-hint --manifest ... --registry ... --out outputs/dev \
+tomobear estimate-defocus-hint --manifest ... --registry ... --out outputs/dev \
   --ctf-voltage-kv 300 --ctf-spherical-aberration-mm 2.7
 
 # Denoise/restore a reconstructed tomogram. Needs a trained IsoNet2 model.
-cryoet restore-tomogram --manifest ... --registry ... --out outputs/dev \
+tomobear restore-tomogram --manifest ... --registry ... --out outputs/dev \
   --isonet2-model /path/to/model
 ```
 
@@ -659,21 +659,21 @@ Fetch a reference map from EMDB and build a matching template and mask, pick
 against it, then look at the picks before committing to averaging:
 
 ```bash
-cryoet prepare-template \
+tomobear prepare-template \
   --manifest outputs/dev/manifests/TS_01.json \
   --registry outputs/dev/artifacts.json \
   --out outputs/dev \
   --emdb-id EMD-2638 \
   --template-particle-diameter-angstrom 250
 
-cryoet pick-particles \
+tomobear pick-particles \
   --manifest outputs/dev/manifests/TS_01.json \
   --registry outputs/dev/artifacts.json \
   --out outputs/dev \
   --pytom-particle-diameter 250 \
   --device cuda
 
-cryoet visualize-picks \
+tomobear visualize-picks \
   --manifest outputs/dev/manifests/TS_01.json \
   --registry outputs/dev/artifacts.json \
   --out outputs/dev
@@ -702,7 +702,7 @@ curves and register the kept ones under a label of their own; extraction, the
 Dynamo export, averaging and the report then select them with `--variant`:
 
 ```bash
-cryoet select-picks \
+tomobear select-picks \
   --manifest outputs/dev/manifests/TS_01.json --manifest outputs/dev/manifests/TS_43.json \
   --registry outputs/dev/artifacts.json --out outputs/dev \
   --variant bin8 --output-variant bin8-sel
@@ -737,20 +737,20 @@ over 1) is refused rather than read as given.
 Then extract subvolumes, refine and classify them, and estimate resolution:
 
 ```bash
-cryoet extract-particles \
+tomobear extract-particles \
   --manifest outputs/dev/manifests/TS_01.json \
   --registry outputs/dev/artifacts.json \
   --out outputs/dev \
   --box-size-px 96
 
-cryoet average-particles \
+tomobear average-particles \
   --manifest outputs/dev/manifests/TS_01.json \
   --registry outputs/dev/artifacts.json \
   --out outputs/dev \
   --particle-diameter-angstrom 250 \
   --device cuda
 
-cryoet compute-fsc \
+tomobear compute-fsc \
   --mode half-set \
   --particle-stack outputs/dev/particles/TS_01/TS_01_cubic-crop_particles.zarr \
   --metadata outputs/dev/averages/TS_01/TS_01_dynamo-search_particles.star \
@@ -787,7 +787,7 @@ On a Linux/NVIDIA processing host where MotionCor3 is already managed by the
 user or cluster, replace only the motion backend:
 
 ```bash
-cryoet prepare-tilt-series \
+tomobear prepare-tilt-series \
   --manifest outputs/dev/manifests/TS_01.json \
   --registry outputs/dev/artifacts.json \
   --out outputs/dev \
@@ -814,8 +814,8 @@ calibration.
 For specimens without gold beads, switch both fiducial steps to patch tracking:
 
 ```bash
-cryoet generate-fiducial-seed ... --backend imod-patch-seed
-cryoet track-fiducials       ... --backend imod-patch-track
+tomobear generate-fiducial-seed ... --backend imod-patch-seed
+tomobear track-fiducials       ... --backend imod-patch-track
 ```
 
 Patch size is derived from the image size, the requested patch count, and the

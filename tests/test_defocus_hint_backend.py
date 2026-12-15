@@ -8,14 +8,14 @@ import mrcfile
 import numpy as np
 import pytest
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.defocus_hint import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.defocus_hint import (
     Ctffind5DefocusHintBackend,
     _parse_ctffind_summary,
     estimate_defocus_hint_and_register,
 )
-from cryoet_pipeline.backends.protocols import BackendContext
-from cryoet_pipeline.models import (
+from tomobear.backends.protocols import BackendContext
+from tomobear.models import (
     Artifact,
     ArtifactKind,
     AxisOrder,
@@ -24,7 +24,7 @@ from cryoet_pipeline.models import (
     TiltImage,
     TiltSeriesManifest,
 )
-from cryoet_pipeline.runtime import DevicePreference
+from tomobear.runtime import DevicePreference
 
 
 def test_ctffind5_defocus_hint_writes_summary_and_qc(tmp_path: Path) -> None:

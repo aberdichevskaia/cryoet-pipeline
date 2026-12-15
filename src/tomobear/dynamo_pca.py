@@ -93,7 +93,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from cryoet_pipeline.backends.dynamo_search import (
+from tomobear.backends.dynamo_search import (
     _cube,
     _triple,
     _xyz,

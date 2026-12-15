@@ -43,9 +43,9 @@ from typing import Any
 import mrcfile  # type: ignore[import-untyped]
 import numpy as np
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.dynamo_search import average_class, resample
-from cryoet_pipeline.reports.classification import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.dynamo_search import average_class, resample
+from tomobear.reports.classification import (
     DEFAULT_DECOY_KIND,
     ClassificationRun,
     ClassResult,
@@ -57,7 +57,7 @@ from cryoet_pipeline.reports.classification import (
     Volume,
     template_in_box,
 )
-from cryoet_pipeline.reports.collect import load_tomogram_info
+from tomobear.reports.collect import load_tomogram_info
 
 TAG = 0
 AVERAGED = 2

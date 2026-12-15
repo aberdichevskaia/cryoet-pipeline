@@ -19,9 +19,9 @@ pytest.importorskip("matplotlib")
 
 from test_mra_from_registry import QUIET, ROOT, SERIES, SETUP, _project, _short  # noqa: E402
 
-from cryoet_pipeline.filters import low_pass_filter_volume  # noqa: E402
-from cryoet_pipeline.mra_runs import Refused, run_plan  # noqa: E402
-from cryoet_pipeline.mra_setup import (  # noqa: E402
+from tomobear.filters import low_pass_filter_volume  # noqa: E402
+from tomobear.mra_runs import Refused, run_plan  # noqa: E402
+from tomobear.mra_setup import (  # noqa: E402
     ANGLES,
     SHIFTS,
     TAG,
@@ -29,13 +29,13 @@ from cryoet_pipeline.mra_setup import (  # noqa: E402
     plan_from_registry,
     plan_from_split,
 )
-from cryoet_pipeline.mra_stop import EarlyStop  # noqa: E402
-from cryoet_pipeline.particle_sources import registry_particles  # noqa: E402
-from cryoet_pipeline.particle_tables import read_particle_table  # noqa: E402
-from cryoet_pipeline.reports.classification_reader import read_classification  # noqa: E402
-from cryoet_pipeline.reports.dynamo_project import average_at_poses, read_map  # noqa: E402
-from cryoet_pipeline.runs import completed  # noqa: E402
-from cryoet_pipeline.symmetry_expansion import (  # noqa: E402
+from tomobear.mra_stop import EarlyStop  # noqa: E402
+from tomobear.particle_sources import registry_particles  # noqa: E402
+from tomobear.particle_tables import read_particle_table  # noqa: E402
+from tomobear.reports.classification_reader import read_classification  # noqa: E402
+from tomobear.reports.dynamo_project import average_at_poses, read_map  # noqa: E402
+from tomobear.runs import completed  # noqa: E402
+from tomobear.symmetry_expansion import (  # noqa: E402
     SymmetryExpansion,
     symmetrized,
     tag_stride,

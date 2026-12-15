@@ -6,7 +6,7 @@ setup.sh runs it before the assistant starts. Two series, 039 and 096, whose
 particle stacks were cut from their tomograms at picks matched with an inverted
 template, and an MRA run of them, `mra/bin8-ssn`, with the lab's seeds (two
 subsets and a noise class) and two iterations. The volumes are noise: what the
-case needs is a run that `cryoet visualize-classes` reads as it reads a lane's,
+case needs is a run that `tomobear visualize-classes` reads as it reads a lane's,
 and that is small enough to make in a minute. The manifests come from tree/.
 """
 
@@ -19,12 +19,12 @@ from pathlib import Path
 import numpy as np
 import zarr
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.models import Artifact, ArtifactKind, AxisOrder
-from cryoet_pipeline.mra_runs import PARTICLES, node_folder, run_plan
-from cryoet_pipeline.mra_setup import plan_from_registry
-from cryoet_pipeline.particle_tables import read_particle_table
-from cryoet_pipeline.particles import ParticleRecord, write_particle_star
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.models import Artifact, ArtifactKind, AxisOrder
+from tomobear.mra_runs import PARTICLES, node_folder, run_plan
+from tomobear.mra_setup import plan_from_registry
+from tomobear.particle_tables import read_particle_table
+from tomobear.particles import ParticleRecord, write_particle_star
 
 PIXEL = 13.44  # bin8 of 1.68 A, as the RyR1 lanes
 BOX = 12

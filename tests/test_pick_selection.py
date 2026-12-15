@@ -7,11 +7,11 @@ import pytest
 from test_wedge import _manifest
 from typer.testing import CliRunner
 
-from cryoet_pipeline import cli
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.models import Artifact, ArtifactKind
-from cryoet_pipeline.particles import read_star_loop
-from cryoet_pipeline.pick_selection import (
+from tomobear import cli
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.models import Artifact, ArtifactKind
+from tomobear.particles import read_star_loop
+from tomobear.pick_selection import (
     ScoreThreshold,
     measure_score_selection,
     select_picks_by_score,
@@ -336,7 +336,7 @@ def test_each_series_can_keep_what_lies_above_its_own_false_positive_height(tmp_
     TS_A keeps its three picks at or above LCCmax ~0.12.
     """
 
-    from cryoet_pipeline.pick_selection import false_positive_height_sigma
+    from tomobear.pick_selection import false_positive_height_sigma
 
     registry_path, manifests = _project(tmp_path)
     picks = ArtifactRegistry.load(registry_path).get("TS_A:picks:full:pytom-match-pick:bin8")

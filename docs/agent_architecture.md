@@ -128,7 +128,7 @@ file:
 
 - **Voxel size is derived, not stored.** It is `cella / mx`, and `mx` is not
   always `nx`; the naive `cella / nx` is silently wrong when they differ.
-  [`inspect_mrc_file`](../src/cryoet_pipeline/mrc_validation.py) already gets this
+  [`inspect_mrc_file`](../src/tomobear/mrc_validation.py) already gets this
   right by going through `mrcfile`'s `voxel_size`, and the interpreted view should
   reuse it rather than re-derive it.
 - **Box size only means something against a target.** A template's physical extent
@@ -157,7 +157,7 @@ Fields a raw dump hides and an interpreted view must surface:
 - file completeness, which `validate_complete_mrc` already provides.
 
 The same interpretation should be reachable two ways from one implementation: a
-`cryoet describe` command for a person, and this tool for an agent. The value is
+`tomobear describe` command for a person, and this tool for an agent. The value is
 not agent-specific — the same wall of fields is unreadable for whoever is looking
 at it — so the human-facing half is worth having whether or not the agent surface
 is ever built.
@@ -547,9 +547,9 @@ record a person's action would.
       assistant          an existing agentic client on a login node,
           ↕              under the person's own Unix account
  lane TOML · run_series.py --list-steps · submit_lanes.py --dry-run
- show_series.py · step_timings.jsonl · QC JSON · Slurm logs · cryoet report
+ show_series.py · step_timings.jsonl · QC JSON · Slurm logs · tomobear report
           ↓              only after a dry-run and an explicit yes
- submit_lanes.py → Slurm → lane.sbatch → run_series.py → cryoet steps
+ submit_lanes.py → Slurm → lane.sbatch → run_series.py → tomobear steps
  submit_recipe.py → Slurm → a recipe script → the lane's steps, under its labels
 ```
 
@@ -629,9 +629,9 @@ the hashes of the files they name.
   - the second holds the job IDs, or what failed and which jobs were already in
     the queue.
 - **A dry run and a submission's first entry** name the user, the host, and the
-  client's own variables, as they are: `CRYOET_ASSISTANT`, `AI_AGENT`,
+  client's own variables, as they are: `TOMOBEAR_ASSISTANT`, `AI_AGENT`,
   `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, Codex's `CODEX_THREAD_ID`, and the model as
-  `CRYOET_ASSISTANT_MODEL`. The two `CRYOET_` variables come from the launcher,
+  `TOMOBEAR_ASSISTANT_MODEL`. The two `TOMOBEAR_` variables come from the launcher,
   `scripts/assistant`; a session started without it does not record the model.
 
 **Prerequisites in code**, small, deterministic, and useful to a person without
@@ -662,7 +662,7 @@ the assistant:
     plan: no problems, at most 30 minutes old. The plan covers the config text,
     the series, the stages, `--overwrite`, and the values of the variables the
     commands name. One dry run stands for one submission;
-  - the assistant is recognised by `CRYOET_ASSISTANT` (its launcher) or by the
+  - the assistant is recognised by `TOMOBEAR_ASSISTANT` (its launcher) or by the
     `AI_AGENT` or `CLAUDECODE` that Claude Code sets in every shell it starts,
     or the `CODEX_THREAD_ID` that Codex sets in every command it runs. A client
     that sets none of them has to go through the launcher;

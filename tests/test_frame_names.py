@@ -9,11 +9,11 @@ import pytest
 import tifffile
 from typer.testing import CliRunner
 
-from cryoet_pipeline.cli import app
-from cryoet_pipeline.ingest.frame_names import manifest_from_frame_names, match_frames
-from cryoet_pipeline.models import ProjectConfig
-from cryoet_pipeline.movies import MovieFormat, inspect_movie, read_movie
-from cryoet_pipeline.project import initialize_project
+from tomobear.cli import app
+from tomobear.ingest.frame_names import manifest_from_frame_names, match_frames
+from tomobear.models import ProjectConfig
+from tomobear.movies import MovieFormat, inspect_movie, read_movie
+from tomobear.project import initialize_project
 
 # The naming of the first local TIFF dataset: tomogram_<series>_<tilt>_<angle>.0.tif
 PATTERN = r"tomogram_(?P<series>\d+)_(?P<tilt>\d+)_(?P<angle>[-+]?\d+(?:\.\d+)?)\.tif"

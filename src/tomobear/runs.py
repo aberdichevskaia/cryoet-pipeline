@@ -32,7 +32,7 @@ from typing import Any, Literal
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
 
-from cryoet_pipeline.models import Artifact, ArtifactKind
+from tomobear.models import Artifact, ArtifactKind
 
 SCHEMA_VERSION = 1
 RECORD = "run.json"
@@ -162,7 +162,7 @@ def code_record() -> dict[str, str]:
     uncommitted changes: recorded with every run, never fingerprinted."""
 
     try:
-        package = version("cryoet-pipeline")
+        package = version("tomobear")
     except PackageNotFoundError:
         package = "unknown"
     record = {"package": package}

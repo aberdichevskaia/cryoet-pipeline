@@ -47,8 +47,8 @@ import numpy as np
 import torch
 import torch_search_check as check
 
-from cryoet_pipeline.backends import dynamo_search_torch as kernel
-from cryoet_pipeline.reports.dynamo_project import read_card, read_em, read_table
+from tomobear.backends import dynamo_search_torch as kernel
+from tomobear.reports.dynamo_project import read_card, read_em, read_table
 
 # The kernel's functions timed in 2, each under its step's name.
 STEPS = {

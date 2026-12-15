@@ -37,8 +37,8 @@ from pathlib import Path
 import numpy as np
 from scipy.spatial import cKDTree  # type: ignore[import-untyped]
 
-from cryoet_pipeline.particles import read_star_loop
-from cryoet_pipeline.pick_geometry import write_star_subset
+from tomobear.particles import read_star_loop
+from tomobear.pick_geometry import write_star_subset
 
 COORDINATE_COLUMNS = ("rlnCoordinateX", "rlnCoordinateY", "rlnCoordinateZ")
 

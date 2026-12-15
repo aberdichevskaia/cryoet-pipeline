@@ -5,7 +5,7 @@
 
 reads the export's manifest (its project, its stacks' label, the series in the order
 it numbered them, the decoys' label), reads the same particles from the project's
-registry through cryoet_pipeline.particle_sources, the conversion
+registry through tomobear.particle_sources, the conversion
 scripts/export_dynamo.py writes from (docs/mra_from_registry.md), and compares:
 
 - initial.tbl with the registry's rows written as the export writes them, 12
@@ -30,7 +30,7 @@ from pathlib import Path
 import mrcfile
 import numpy as np
 
-from cryoet_pipeline.particle_sources import registry_particles
+from tomobear.particle_sources import registry_particles
 
 
 def main() -> int:

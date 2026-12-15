@@ -40,7 +40,7 @@ from typing import Any
 
 import numpy as np
 
-from cryoet_pipeline.backends.dynamo_search import euler_matrix, resample
+from tomobear.backends.dynamo_search import euler_matrix, resample
 
 
 def rz(degrees: float) -> np.ndarray:

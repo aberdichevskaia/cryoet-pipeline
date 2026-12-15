@@ -32,7 +32,7 @@ asks every tool for its version and imports PyTorch in the environment, so give
 it up to five minutes.
 
 - `--env <name or folder>`: ask another environment than the one named
-  `cryoet-pipeline`.
+  `tomobear`.
 - `--config <lane config>`: find the tools as that lane names them, and need
   only what it needs.
 - `--folder <path> --sizes`: the room where the data will go, and what each
@@ -142,7 +142,7 @@ The last step, the site's reference library, is done once per site, not once
 per person (`setup.md`, "Order of installation", 7). If this session has no
 library (your instructions name no snapshot), say what one would add, and ask
 whether the group has one. If it has, the person names its folder with
-`export CRYOET_LIBRARY=<folder>` in `~/.bashrc` and starts the session again
+`export TOMOBEAR_LIBRARY=<folder>` in `~/.bashrc` and starts the session again
 from a new terminal. If not, once the check shows no problems, give the build
 commands of step 7 for one person of the group to run;
 `scripts/build_library.py` is refused to you.

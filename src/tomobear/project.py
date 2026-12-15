@@ -5,15 +5,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.ingest import parse_mdoc_text, with_raw_pixel_spacing
-from cryoet_pipeline.ingest.frame_names import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.ingest import parse_mdoc_text, with_raw_pixel_spacing
+from tomobear.ingest.frame_names import (
     compile_frame_pattern,
     manifest_from_frame_names,
     match_frames,
 )
-from cryoet_pipeline.models import ProjectConfig, TiltSeriesManifest
-from cryoet_pipeline.movies import common_pixel_spacing, inspect_movie
+from tomobear.models import ProjectConfig, TiltSeriesManifest
+from tomobear.movies import common_pixel_spacing, inspect_movie
 
 
 @dataclass(frozen=True)

@@ -72,10 +72,10 @@ from typing import Any
 
 import numpy as np
 
-from cryoet_pipeline.backends import dynamo_search as core
-from cryoet_pipeline.dynamo_mra import assign, mra_iteration
-from cryoet_pipeline.dynamo_mra_project import MraPlan, plan_from_dynamo, torch_search
-from cryoet_pipeline.reports.dynamo_project import DYNAMO_TIME, read_em, read_map, read_table
+from tomobear.backends import dynamo_search as core
+from tomobear.dynamo_mra import assign, mra_iteration
+from tomobear.dynamo_mra_project import MraPlan, plan_from_dynamo, torch_search
+from tomobear.reports.dynamo_project import DYNAMO_TIME, read_em, read_map, read_table
 
 TAG, AVERAGED, CC, CLASS = 0, 2, 9, 33
 SHIFT, ANGLES, TILTS = slice(3, 6), slice(6, 9), slice(13, 15)

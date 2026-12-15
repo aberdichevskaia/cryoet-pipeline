@@ -46,7 +46,7 @@ from typing import Any
 import numpy as np
 import torch
 
-from cryoet_pipeline.backends.dynamo_search import (
+from tomobear.backends.dynamo_search import (
     DEFAULT_SETTINGS,
     SearchResult,
     SearchSettings,

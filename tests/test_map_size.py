@@ -1,4 +1,4 @@
-"""cryoet_pipeline.map_size: the density in a map measured at a level, on shapes whose
+"""tomobear.map_size: the density in a map measured at a level, on shapes whose
 sizes are known or found by brute force over every pair of voxels."""
 
 import math
@@ -9,7 +9,7 @@ import pytest
 from scipy import ndimage
 from scipy.spatial.distance import pdist
 
-from cryoet_pipeline.map_size import EDGE_NOISE, KEEP_SHARE, MapSize, measure_density, read_map
+from tomobear.map_size import EDGE_NOISE, KEEP_SHARE, MapSize, measure_density, read_map
 
 BOX = 48
 VOXEL = 2.0

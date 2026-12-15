@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from cryoet_pipeline.resolution import (
+from tomobear.resolution import (
     alignment_residual_from_low_pass,
     low_pass_from_alignment_residual,
 )
@@ -85,8 +85,8 @@ def _registry_with_alignment(
 
     import json
 
-    from cryoet_pipeline.artifacts import ArtifactRegistry
-    from cryoet_pipeline.models import Artifact, ArtifactKind
+    from tomobear.artifacts import ArtifactRegistry
+    from tomobear.models import Artifact, ArtifactKind
 
     registry = ArtifactRegistry.empty()
     registry.add(
@@ -127,7 +127,7 @@ def test_the_resolver_finds_the_residual_through_the_qc_artifact(tmp_path) -> No
     alignment to add a field.
     """
 
-    from cryoet_pipeline.cli import _derived_low_pass_angstrom
+    from tomobear.cli import _derived_low_pass_angstrom
 
     registry = _registry_with_alignment(tmp_path, residual_nm=0.812)
 
@@ -149,7 +149,7 @@ def test_no_fine_alignment_is_refused_rather_than_falling_back_to_nyquist(
 
     import typer
 
-    from cryoet_pipeline.cli import _derived_low_pass_angstrom
+    from tomobear.cli import _derived_low_pass_angstrom
 
     registry = _registry_with_alignment(tmp_path, residual_nm=0.8, stage="coarse")
 
@@ -160,7 +160,7 @@ def test_no_fine_alignment_is_refused_rather_than_falling_back_to_nyquist(
 def test_an_alignment_without_a_usable_residual_is_refused_too(tmp_path) -> None:
     import typer
 
-    from cryoet_pipeline.cli import _derived_low_pass_angstrom
+    from tomobear.cli import _derived_low_pass_angstrom
 
     registry = _registry_with_alignment(tmp_path, residual_nm=None)
 
@@ -178,9 +178,9 @@ def test_picks_are_selected_by_variant_when_several_exist(tmp_path) -> None:
     lookup honoured it.
     """
 
-    from cryoet_pipeline.artifacts import ArtifactRegistry
-    from cryoet_pipeline.cli import _picks_artifact
-    from cryoet_pipeline.models import Artifact, ArtifactKind
+    from tomobear.artifacts import ArtifactRegistry
+    from tomobear.cli import _picks_artifact
+    from tomobear.models import Artifact, ArtifactKind
 
     registry = ArtifactRegistry.empty()
     for label in (None, "bin8-tightmask", "bin8-mask16"):
@@ -224,9 +224,9 @@ def test_the_tomogram_comes_from_the_picks_rather_than_a_second_lookup(tmp_path)
     and it removes a flag rather than adding one.
     """
 
-    from cryoet_pipeline.artifacts import ArtifactRegistry
-    from cryoet_pipeline.cli import _tomogram_from_picks
-    from cryoet_pipeline.models import Artifact, ArtifactKind
+    from tomobear.artifacts import ArtifactRegistry
+    from tomobear.cli import _tomogram_from_picks
+    from tomobear.models import Artifact, ArtifactKind
 
     registry = ArtifactRegistry.empty()
     registry.add(
@@ -262,9 +262,9 @@ def test_picks_naming_a_tomogram_that_is_gone_are_refused_with_the_reason(
 
     import typer
 
-    from cryoet_pipeline.artifacts import ArtifactRegistry
-    from cryoet_pipeline.cli import _tomogram_from_picks
-    from cryoet_pipeline.models import Artifact, ArtifactKind
+    from tomobear.artifacts import ArtifactRegistry
+    from tomobear.cli import _tomogram_from_picks
+    from tomobear.models import Artifact, ArtifactKind
 
     registry = ArtifactRegistry.empty()
     picks = Artifact(

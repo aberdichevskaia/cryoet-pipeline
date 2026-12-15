@@ -21,10 +21,10 @@ import torch
 import zarr
 from typer.testing import CliRunner
 
-from cryoet_pipeline import cli
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.bypass_external_inputs import import_external_picks_for_extraction
-from cryoet_pipeline.models import (
+from tomobear import cli
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.bypass_external_inputs import import_external_picks_for_extraction
+from tomobear.models import (
     Artifact,
     ArtifactKind,
     Provenance,
@@ -32,15 +32,15 @@ from cryoet_pipeline.models import (
     TiltImage,
     TiltSeriesManifest,
 )
-from cryoet_pipeline.runs import bytes_fingerprint, read_record
-from cryoet_pipeline.tomogram_import import (
+from tomobear.runs import bytes_fingerprint, read_record
+from tomobear.tomogram_import import (
     ImportRefused,
     import_tomogram,
     parse_processing,
     read_tilt_angles,
 )
-from cryoet_pipeline.wedge import WedgeGeometry, wedge_present_mask_rfft
-from cryoet_pipeline.wedge_check import measure_wedge
+from tomobear.wedge import WedgeGeometry, wedge_present_mask_rfft
+from tomobear.wedge_check import measure_wedge
 
 SHAPE = (48, 96, 112)
 LOW, HIGH = -60.0, 30.0

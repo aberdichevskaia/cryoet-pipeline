@@ -19,8 +19,8 @@
 #     Likewise for submit_recipe.py and export_relion.py;
 #   - Bash(python3 scripts/run_series.py * --execute*): assistant/guard.py
 #     blocks it wherever --execute stands;
-#   - Bash(cryoet * --help*): no rule. A command's help reads nothing and
-#     writes nothing, so it runs in the sandbox as it is; cryoet --help alone
+#   - Bash(tomobear * --help*): no rule. A command's help reads nothing and
+#     writes nothing, so it runs in the sandbox as it is; tomobear --help alone
 #     has the rule below.
 #
 # Check a command against them:
@@ -65,7 +65,7 @@ prefix_rule(
 )
 # The pipeline's commands, listed; a command's own --help runs in the sandbox.
 prefix_rule(
-    pattern = ["cryoet", "--help"],
+    pattern = ["tomobear", "--help"],
     decision = "allow",
 )
 prefix_rule(

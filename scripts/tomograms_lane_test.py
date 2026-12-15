@@ -61,12 +61,12 @@ import repick  # noqa: E402
 import run_series  # noqa: E402
 import show_imports  # noqa: E402
 
-from cryoet_pipeline.artifacts import ArtifactRegistry  # noqa: E402
-from cryoet_pipeline.backends.subtomogram import pick_centre_offset  # noqa: E402
-from cryoet_pipeline.emdb import normalize_emdb_id  # noqa: E402
-from cryoet_pipeline.models import Artifact, ArtifactKind  # noqa: E402
-from cryoet_pipeline.particles import read_star_blocks  # noqa: E402
-from cryoet_pipeline.tomogram_export import processing_of, tilt_angles_of  # noqa: E402
+from tomobear.artifacts import ArtifactRegistry  # noqa: E402
+from tomobear.backends.subtomogram import pick_centre_offset  # noqa: E402
+from tomobear.emdb import normalize_emdb_id  # noqa: E402
+from tomobear.models import Artifact, ArtifactKind  # noqa: E402
+from tomobear.particles import read_star_blocks  # noqa: E402
+from tomobear.tomogram_export import processing_of, tilt_angles_of  # noqa: E402
 
 ORIENTATION = "imod-standard"
 RECORD = "test.json"

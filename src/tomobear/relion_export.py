@@ -67,11 +67,11 @@ from typing import Any
 import mrcfile  # type: ignore[import-untyped]
 import numpy as np
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.alignment import write_binned_mrc_stack
-from cryoet_pipeline.backends.dynamo_search import euler_matrix, native_to_dynamo
-from cryoet_pipeline.imod_defocus import read_imod_defocus_file
-from cryoet_pipeline.models import (
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.alignment import write_binned_mrc_stack
+from tomobear.backends.dynamo_search import euler_matrix, native_to_dynamo
+from tomobear.imod_defocus import read_imod_defocus_file
+from tomobear.models import (
     AlignmentTransform,
     Artifact,
     ArtifactKind,
@@ -79,7 +79,7 @@ from cryoet_pipeline.models import (
     TiltAlignment,
     TiltSeriesManifest,
 )
-from cryoet_pipeline.rotations import matrix_to_relion_euler, relion_euler_to_matrix
+from tomobear.rotations import matrix_to_relion_euler, relion_euler_to_matrix
 
 # The STAR dialect RELION 5.0 writes at the top of its files.
 STAR_VERSION_LINE = "# version 50001"
@@ -1023,8 +1023,8 @@ def _registry_run(run: Path) -> bool:
 def origins_from_setup(run: Path) -> tuple[Path, int, float, Origins]:
     """The project, box, pixel and particles' origins a registry run's setup table holds."""
 
-    from cryoet_pipeline.mra_runs import PARTICLES, node_folder
-    from cryoet_pipeline.particle_tables import read_particle_table
+    from tomobear.mra_runs import PARTICLES, node_folder
+    from tomobear.particle_tables import read_particle_table
 
     setup, about = read_particle_table(node_folder(run, 0) / PARTICLES)
     origins: Origins = {}
@@ -1065,7 +1065,7 @@ def origins_from_manifest(manifest: Path) -> tuple[Path, int, float, Origins]:
 
 
 def _class_members(run: Path, channel: int, iteration: int | None) -> tuple[Any, int, set[int]]:
-    from cryoet_pipeline.reports.classification_reader import read_classification
+    from tomobear.reports.classification_reader import read_classification
 
     classification = read_classification(run, compute_initial_average=False)
     if not classification.iterations:
@@ -1103,7 +1103,7 @@ def read_run_class(
     with `agree`, only those also in that run's class after its last finished
     iteration, as scripts/consensus_halves.py takes them."""
 
-    from cryoet_pipeline.runs import completed, files_fingerprint
+    from tomobear.runs import completed, files_fingerprint
 
     run = Path(run)
     manifest = run.parent / "export_manifest.json"
@@ -1172,7 +1172,7 @@ def read_run_class(
 
     fingerprints: dict[str, str] = {}
     if _registry_run(run):
-        from cryoet_pipeline.mra_runs import node_folder
+        from tomobear.mra_runs import node_folder
 
         for name, folder in (
             ("mra_setup", node_folder(run, 0)),
@@ -1272,7 +1272,7 @@ def _file_digest(path: Path) -> str:
 def _record_digest(artifact: Artifact, path: Path) -> str:
     import hashlib
 
-    from cryoet_pipeline.runs import canonical_json
+    from tomobear.runs import canonical_json
 
     document = {"record": artifact.model_dump(mode="json"), "file": _file_digest(path)}
     return hashlib.sha256(canonical_json(document).encode()).hexdigest()
@@ -1300,8 +1300,8 @@ def read_particle_set(
     here), and tomograms of several pixel sizes.
     """
 
-    from cryoet_pipeline.backends.subtomogram import _read_pytom_star, pick_centre_offset
-    from cryoet_pipeline.particles import read_particle_star
+    from tomobear.backends.subtomogram import _read_pytom_star, pick_centre_offset
+    from tomobear.particles import read_particle_star
 
     project = Path(project)
     if not artifact_ids:

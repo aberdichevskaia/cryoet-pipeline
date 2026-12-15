@@ -25,7 +25,7 @@
 # box, which is used as Dynamo uses one, so a mask made for the Dynamo project
 # can serve both. Optional: ITERATIONS (default 3), START_LOWPASS_ANGSTROM
 # (the halves' common start; default 60), OVERWRITE=1, VARIANT to average
-# picks under another label than the lane's, such as the ones `cryoet
+# picks under another label than the lane's, such as the ones `tomobear
 # filter-picks --output-variant` registers, and ENV_MANAGER=conda|micromamba
 # (scripts/activate_env.sh). Extracting again under a label that has an
 # extraction, the lane's own unless VARIANT names another, replaces it, and so
@@ -42,7 +42,7 @@ set -euo pipefail
 # repo root, and so does the README. Every relative path below is from there.
 REPO=${SLURM_SUBMIT_DIR:?not running under Slurm}
 [[ -f "$REPO/scripts/run_series.py" ]] \
-    || { echo "submit from the root of a cryoet-pipeline clone, not $REPO" >&2; exit 1; }
+    || { echo "submit from the root of a tomobear clone, not $REPO" >&2; exit 1; }
 cd "$REPO"
 
 for name in CONFIG THRESHOLDS MASK; do
@@ -100,7 +100,7 @@ manifests=()
 for i in "${!SERIES_LIST[@]}"; do
     series=${SERIES_LIST[$i]}
     echo "# $series: LCCmax >= ${minimums[$i]}"
-    cryoet extract-particles \
+    tomobear extract-particles \
         --manifest "$PROJECT/manifests/$series.json" \
         --registry "$PROJECT/artifacts.json" \
         --out "$PROJECT" \
@@ -113,7 +113,7 @@ done
 
 echo
 echo "# average-particles over ${#SERIES_LIST[@]} series"
-cryoet average-particles \
+tomobear average-particles \
     "${manifests[@]}" \
     --registry "$PROJECT/artifacts.json" \
     --out "$PROJECT" \

@@ -1,4 +1,4 @@
-# Activates the cryoet-pipeline env in a Slurm job. Sourced, not run, by the job
+# Activates the tomobear env in a Slurm job. Sourced, not run, by the job
 # scripts (scripts/*.sbatch) once they are in the repo root; leaves ENV_MANAGER
 # saying how it did it.
 #

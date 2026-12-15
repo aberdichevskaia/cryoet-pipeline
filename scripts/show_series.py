@@ -7,7 +7,7 @@
 Read-only. Nothing here knows about individual stages: QC documents are rendered
 generically, so a stage added tomorrow shows up without touching this file.
 
-Disposable, like scripts/run_series.py. It is a draft of `cryoet describe`
+Disposable, like scripts/run_series.py. It is a draft of `tomobear describe`
 (roadmap section 8) whose shape is being learned by use; promote it once the
 fields actually read every day are known, and delete this then.
 """

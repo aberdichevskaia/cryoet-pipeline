@@ -49,9 +49,9 @@ from typing import Any, cast
 
 import numpy as np
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.backends.subtomogram import _read_pytom_star
-from cryoet_pipeline.models import Artifact, ArtifactKind
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.backends.subtomogram import _read_pytom_star
+from tomobear.models import Artifact, ArtifactKind
 
 _MEMBRANE_FRACTION_FLOOR = 1e-5
 _MEMBRANE_FRACTION_CEILING = 0.5

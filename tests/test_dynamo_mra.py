@@ -8,8 +8,8 @@ import numpy as np
 import pytest
 from test_wedge import _granular_phantom
 
-from cryoet_pipeline import dynamo_mra as mra
-from cryoet_pipeline.backends import dynamo_search as core
+from tomobear import dynamo_mra as mra
+from tomobear.backends import dynamo_search as core
 
 BOX = 24
 FAST = core.SearchSettings(

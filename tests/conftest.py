@@ -20,10 +20,10 @@ os.environ["PYTHONPATH"] = os.pathsep.join(
     [str(SRC), *(part for part in os.environ.get("PYTHONPATH", "").split(os.pathsep) if part)]
 )
 
-import cryoet_pipeline  # noqa: E402
+import tomobear  # noqa: E402
 
-if not Path(cryoet_pipeline.__file__).resolve().is_relative_to(SRC):
+if not Path(tomobear.__file__).resolve().is_relative_to(SRC):
     raise RuntimeError(
-        f"cryoet_pipeline was imported from {Path(cryoet_pipeline.__file__).parent}, "
+        f"tomobear was imported from {Path(tomobear.__file__).parent}, "
         f"not from this clone's {SRC}, before tests/conftest.py ran"
     )

@@ -13,8 +13,8 @@ from pathlib import Path
 from test_dynamo_mra_project import _project
 from test_mra_setup import _export
 
-from cryoet_pipeline.dynamo_mra_project import plan_from_dynamo, run_mra_project
-from cryoet_pipeline.runs import completed
+from tomobear.dynamo_mra_project import plan_from_dynamo, run_mra_project
+from tomobear.runs import completed
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "mra_port_run.py"

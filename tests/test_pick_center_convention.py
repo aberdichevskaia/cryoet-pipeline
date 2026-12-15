@@ -18,15 +18,15 @@ import pytest
 import zarr
 from test_subtomogram_backend import _manifest
 
-from cryoet_pipeline.backends.protocols import BackendContext
-from cryoet_pipeline.backends.subtomogram import CubicCropExtractionBackend
-from cryoet_pipeline.models import Artifact, ArtifactKind, AxisOrder
-from cryoet_pipeline.particles import (
+from tomobear.backends.protocols import BackendContext
+from tomobear.backends.subtomogram import CubicCropExtractionBackend
+from tomobear.models import Artifact, ArtifactKind, AxisOrder
+from tomobear.particles import (
     pick_center_offset_px,
     pytom_template_shape,
     read_particle_star,
 )
-from cryoet_pipeline.runtime import DevicePreference
+from tomobear.runtime import DevicePreference
 
 
 def _pytom_scores(volume: np.ndarray, template: np.ndarray) -> np.ndarray:

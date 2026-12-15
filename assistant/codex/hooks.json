@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$CRYOET_ASSISTANT_REPO/assistant/guard.py\""
+            "command": "python3 \"$TOMOBEAR_ASSISTANT_REPO/assistant/guard.py\""
           }
         ]
       },
@@ -15,7 +15,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$CRYOET_ASSISTANT_REPO/assistant/guard.py\""
+            "command": "python3 \"$TOMOBEAR_ASSISTANT_REPO/assistant/guard.py\""
           }
         ]
       }
@@ -26,7 +26,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$CRYOET_ASSISTANT_REPO/assistant/guard.py\""
+            "command": "python3 \"$TOMOBEAR_ASSISTANT_REPO/assistant/guard.py\""
           }
         ]
       }

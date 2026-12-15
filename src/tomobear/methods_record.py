@@ -24,10 +24,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from cryoet_pipeline.artifacts import ArtifactRegistry
-from cryoet_pipeline.models import Artifact, ArtifactKind, Provenance
-from cryoet_pipeline.runs import RunInput, RunRecord, files_fingerprint, read_record, writing
-from cryoet_pipeline.tool_versions import EXTERNAL
+from tomobear.artifacts import ArtifactRegistry
+from tomobear.models import Artifact, ArtifactKind, Provenance
+from tomobear.runs import RunInput, RunRecord, files_fingerprint, read_record, writing
+from tomobear.tool_versions import EXTERNAL
 
 STEP = "methods-record"
 STEP_VERSION = 1
@@ -180,7 +180,7 @@ def _steps(lineage: list[Artifact]) -> list[dict[str, Any]]:
 def _mra(run: Path) -> tuple[dict[str, Any], list[str], list[dict[str, Any]]]:
     """An MRA run of the registry: its plan, its stacks' ids, and its nodes' records."""
 
-    from cryoet_pipeline.particle_sources import particle_stack
+    from tomobear.particle_sources import particle_stack
 
     plan_path = run / "plan.json"
     if not plan_path.is_file():
@@ -280,7 +280,7 @@ def methods_markdown(record: dict[str, Any]) -> str:
     lines = [
         f"# Methods record: {named}",
         "",
-        f"Written {record['written_at']} by `cryoet methods-record` from the registry and",
+        f"Written {record['written_at']} by `tomobear methods-record` from the registry and",
         f"the run records of {record['project']}. It holds what those hold and nothing more:",
         "a version a record lacks is written as not recorded.",
         "",

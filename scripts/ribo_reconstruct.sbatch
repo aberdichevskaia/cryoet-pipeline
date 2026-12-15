@@ -25,7 +25,7 @@
 
 set -euo pipefail
 
-REPO=/lustre/groups/shared/users/peng_marr/a.berdichevskaia/cryoet-pipeline
+REPO=/lustre/groups/shared/users/peng_marr/a.berdichevskaia/tomobear
 PROJECT=outputs/ribo
 
 # ---- fill these in from measure_thickness.py, bin8 pixels ----
@@ -53,7 +53,7 @@ echo
 for series in TS_0006 TS_0007 TS_0008 TS_0009; do
     thickness="${THICKNESS[$series]}"
     echo "==== $series, thickness ${thickness} bin8 px ===="
-    cryoet reconstruct-tomogram \
+    tomobear reconstruct-tomogram \
         --manifest "$PROJECT/manifests/${series}.json" \
         --registry "$PROJECT/artifacts.json" \
         --out "$PROJECT" \
