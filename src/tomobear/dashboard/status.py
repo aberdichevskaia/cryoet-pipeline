@@ -14,7 +14,9 @@ the last good snapshot and adds the error, so a page keeps showing the last stat
 it knew and says how old it is.
 
 `scripts/show_failure.py --json` gives the log lines that matter for a step that
-crashed, asked by a page when a person opens that step, and kept for a minute too.
+crashed, and for the jobs a step failed in before it passed when run again
+(`--earlier-excerpts`), asked by a page when a person opens that step, and kept
+for a minute too.
 `scripts/show_mra.py --json` says where a classification run stands (the iteration a
 job is on, the estimate of the rest from the run's own search rate), asked while a page
 shows that run, and kept for a minute: it asks squeue about the run's job.
@@ -153,7 +155,8 @@ class LaneStatus:
             if snapshot is None:
                 snapshot = Snapshot([str(self.root / "scripts" / "show_failure.py"),
                                      str(self.lane), "--series", series, "--step", step,
-                                     "--json"], self.runner, every=self.every)
+                                     "--earlier-excerpts", "--json"],
+                                    self.runner, every=self.every)
                 self.failures[(series, step)] = snapshot
         return snapshot.ask(wait=True)
 

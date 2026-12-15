@@ -43,8 +43,10 @@ can be run, wherever else a job of the project was submitted from.
 Two kinds of record are listed after the failures, without excerpts, so that an
 answer of "no failed step" is not read as "nothing ever failed": a step that
 failed in a job and passed when run again since, or a preflight a later job got
-past, with the jobs it failed in; and a step that ran but whose result failed QC,
-with the QC file and its first warning. scripts/show_project.py has every QC
+past, with the jobs it failed in (with `--earlier-excerpts`, each with the lines
+of its Slurm log that a failure has, for a person asking why it failed then);
+and a step that ran but whose result failed QC, with the QC file and its first
+warning. scripts/show_project.py has every QC
 verdict, the warnings included.
 
 A program's log is found by where its step writes and by when: the logs written
@@ -366,9 +368,10 @@ def _job(job: dict[str, Any]) -> dict[str, Any]:
 
 def failures(
     cfg: dict[str, Any], root: Path, series: list[str] | None = None,
-    step: str | None = None, slurm: bool = True,
+    step: str | None = None, slurm: bool = True, earlier_excerpts: bool = False,
 ) -> dict[str, Any]:
-    """Every failed step of the lane, each with its excerpts."""
+    """Every failed step of the lane, each with its excerpts; with earlier_excerpts,
+    the jobs a step failed in before it passed carry their Slurm excerpts too."""
     project_name = cfg["run"]["project"]
     project = Path(project_name) if Path(project_name).is_absolute() else root / project_name
     lane = cfg["lane"]
@@ -425,10 +428,14 @@ def failures(
             if runs.get(key, {}).get("exit_code") == 0:
                 # Rerun since, and the rerun worked: no longer a failure, but on record.
                 if wanted(*key):
+                    record = _job(job)
+                    if earlier_excerpts:
+                        window = slurm_window(lines, *key)
+                        record["slurm_lines"] = slurm_excerpt(lines, window) if window else []
                     rerun.setdefault(key, {
                         "series": key[0], "step": key[1], "jobs": [],
                         "passed_at": runs[key].get("finished_at"),
-                    })["jobs"].append(_job(job))
+                    })["jobs"].append(record)
                 continue
             window = slurm_window(lines, *key)
             add(*key, kind="crashed", exit_code=failure["exit_code"], job=_job(job),
@@ -454,9 +461,12 @@ def failures(
                         job=_job(job), slurm_lines=excerpt)
                 elif wanted(one, "preflight"):
                     # A later job got past the preflight: on record, no longer a failure.
+                    record = _job(job)
+                    if earlier_excerpts:
+                        record["slurm_lines"] = excerpt
                     rerun.setdefault((one, "preflight"), {
                         "series": one, "step": "preflight", "jobs": [], "passed_at": passed,
-                    })["jobs"].append(_job(job))
+                    })["jobs"].append(record)
         stopped = in_progress(lines) if not job["failed"] and "finished" not in job else None
         if stopped is not None and sees(job, stopped[1]):
             run = runs.get(stopped)
@@ -576,6 +586,10 @@ def render(result: dict[str, Any]) -> list[str]:
             jobs = ", ".join(_job_name(job, result["lane"]) for job in entry["jobs"])
             passed = f"; passed {entry['passed_at']}" if entry.get("passed_at") else ""
             lines.append(f"  {entry['series']}  {entry['step']}  failed in {jobs}{passed}")
+            for job in entry["jobs"]:
+                if "slurm_lines" in job:
+                    lines.append(f"  {job['log']} (job {_job_name(job, result['lane'])})")
+                    lines += _excerpt(job["slurm_lines"], "  ") or ["      (no lines of this step)"]
     if result.get("before_start_since"):
         lines += ["", "stopped before lane.sbatch's header, and a later job of the same stage "
                   "started since:"]
@@ -602,6 +616,9 @@ def main() -> int:
                         help="only this series; repeat for several")
     parser.add_argument("--step", default=None, help="only this step")
     parser.add_argument("--json", action="store_true", help="print the excerpts as JSON")
+    parser.add_argument("--earlier-excerpts", action="store_true",
+                        help="also cut the Slurm logs of the jobs a step failed in before it "
+                             "passed when run again")
     parser.add_argument("--no-slurm", action="store_true",
                         help="do not ask sacct and squeue; read the logs in the repository "
                              "root only")
@@ -611,7 +628,8 @@ def main() -> int:
     run_series.check_keys(cfg, args.config)
     if not isinstance(cfg.get("run"), dict) or not cfg["run"].get("project"):
         raise SystemExit(f"{args.config}: no [run] project")
-    result = failures(cfg, ROOT, series=args.series, step=args.step, slurm=not args.no_slurm)
+    result = failures(cfg, ROOT, series=args.series, step=args.step, slurm=not args.no_slurm,
+                      earlier_excerpts=args.earlier_excerpts)
     if args.json:
         print(json.dumps({"config": str(args.config), **result}, indent=2))
     else:

@@ -182,7 +182,7 @@ details summary { cursor: pointer; font-weight: 600; color: var(--muted); }
 .steps li button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   text-decoration: underline; cursor: pointer; }
 .failure pre, .jobs { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
-.failure pre { max-height: 18em; overflow: auto; background: #f3f4f6; padding: 6px; margin: 4px 0; }
+.failure pre { overflow-x: auto; background: #f3f4f6; padding: 6px; margin: 4px 0; }  /* show_failure.py bounds an excerpt: the error lines at its end stay on view */
 .jobs { margin: 4px 0; padding-left: 18px; }
 
 /* where a classification run stands (show_mra.py) */

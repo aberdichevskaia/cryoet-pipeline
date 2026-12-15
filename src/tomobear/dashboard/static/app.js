@@ -76,6 +76,10 @@ function scoreText(i) {
 
 async function start() {
   setStatus("Reading the project.");
+  if (!live.laneWhileReading) {
+    live.laneWhileReading = true;
+    laneWhileReading();
+  }
   try {
     state.overview = await api("/api/project");
   } catch (error) {
@@ -108,6 +112,21 @@ async function start() {
     setStatus(overview.waiting || "This project has no series and no classification yet.");
   }
   setTimeout(poll, POLL_MS);
+}
+
+// While the server reads the project (minutes on a cold node in Munich), the lane
+// panel already says where the lane stands: /api/status answers at once. poll()
+// takes over once the project is read.
+async function laneWhileReading() {
+  while (!state.overview) {
+    try {
+      const status = await api("/api/status");
+      if (!state.overview) renderLane(status.lane);
+    } catch {
+      // start() says what is wrong with the server.
+    }
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+  }
 }
 
 // The list of what can be shown; the current choice stays chosen while it exists.
@@ -1018,9 +1037,15 @@ async function showFailure(series, step) {
   const details = document.createElement("details");
   details.open = true;
   const summary = document.createElement("summary");
-  const failures = (answer.data && answer.data.failures) || [];
-  summary.textContent = `${series} · ${step}: ${failures.length} failure` +
-    `${failures.length === 1 ? "" : "s"}` + (answer.error ? ` (${answer.error})` : "");
+  const data = answer.data || {};
+  const failures = data.failures || [];
+  const earlier = (data.rerun_since || []).filter((one) => one.step === step);
+  const qcs = (data.qc_failures || []).filter((one) => one.step === step);
+  summary.textContent = `${series} · ${step}: ` + (failures.length
+    ? `${failures.length} failure${failures.length === 1 ? "" : "s"}`
+    : earlier.length ? "failed before, and passed when run again"
+      : qcs.length ? "ran, but its result failed QC" : "no failure on record") +
+    (answer.error ? ` (${answer.error})` : "");
   details.append(summary);
   for (const failure of failures) {
     const found = excerpts(failure);
@@ -1033,25 +1058,32 @@ async function showFailure(series, step) {
       (found.length ? "" : ". No log of this run was found: no Slurm log names it, and no " +
         "program log was written while it ran.");
     details.append(line);
-    for (const [title, lines] of found) {
-      const heading = document.createElement("p");
-      heading.className = "numbers";
-      heading.textContent = title;
-      const pre = document.createElement("pre");
-      pre.textContent = lines.map((one) => `${String(one.line).padStart(6)}  ${one.text}`).join("\n");
-      details.append(heading, pre);
+    for (const [title, lines] of found) details.append(...logLines(title, lines));
+  }
+  for (const entry of earlier) {
+    const line = document.createElement("p");
+    line.textContent = `It failed in job${entry.jobs.length === 1 ? "" : "s"} ` +
+      entry.jobs.map((job) => `${job.id} (started ${localTime(job.started)})`).join(", ") +
+      ` and passed when run again, at ${localTime(entry.passed_at)}.`;
+    details.append(line);
+    for (const job of entry.jobs) {
+      const title = `${job.log} (job ${job.id}${job.slurm && job.slurm.state ? `, Slurm ${job.slurm.state}` : ""})`;
+      if (!("slurm_lines" in job)) {
+        const where = document.createElement("p");
+        where.className = "numbers";
+        where.textContent = title;
+        details.append(where);
+      } else if (!job.slurm_lines.length) {
+        const where = document.createElement("p");
+        where.className = "numbers";
+        where.textContent = `${title}: no lines of this step in it`;
+        details.append(where);
+      } else {
+        details.append(...logLines(title, job.slurm_lines));
+      }
     }
   }
-  const data = answer.data || {};
-  for (const earlier of (data.rerun_since || []).filter((one) => one.step === step)) {
-    const line = document.createElement("p");
-    line.textContent = `It failed in job${earlier.jobs.length === 1 ? "" : "s"} ` +
-      earlier.jobs.map((job) => `${job.id} (${job.started || "?"})`).join(", ") +
-      ` and passed when run again, at ${earlier.passed_at}. Logs: ` +
-      earlier.jobs.map((job) => job.log).join(", ");
-    details.append(line);
-  }
-  for (const qc of (data.qc_failures || []).filter((one) => one.step === step)) {
+  for (const qc of qcs) {
     const line = document.createElement("p");
     line.textContent = `It ran, but its result failed QC: ${qc.path}` +
       ((qc.warnings || []).length ? ` · ${qc.warnings[0]}` : "");
@@ -1063,6 +1095,28 @@ async function showFailure(series, step) {
     details.append(line);
   }
   holder.replaceChildren(details);
+}
+
+// A log's excerpt under its name, numbered as in the file, "…" where lines were left out.
+function logLines(title, lines) {
+  const heading = document.createElement("p");
+  heading.className = "numbers";
+  heading.textContent = title;
+  const pre = document.createElement("pre");
+  const out = [];
+  let previous = null;
+  for (const one of lines) {
+    if (previous !== null && one.line > previous + 1) out.push(`${"…".padStart(6)}`);
+    out.push(`${String(one.line).padStart(6)}  ${one.text}`);
+    previous = one.line;
+  }
+  pre.textContent = out.join("\n");
+  return [heading, pre];
+}
+
+function localTime(text) {
+  const date = text ? new Date(text) : null;
+  return date && !Number.isNaN(date.getTime()) ? date.toLocaleString() : (text || "?");
 }
 
 // The excerpts of one failure, wherever show_failure.py put them: [title, lines].

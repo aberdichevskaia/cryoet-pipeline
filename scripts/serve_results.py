@@ -64,7 +64,13 @@ from pathlib import Path
 
 from tomobear.dashboard.data import ResultsProject
 from tomobear.dashboard.mra import ClassificationRuns
-from tomobear.dashboard.records import SERVICE, host_keys, record_path, write_record
+from tomobear.dashboard.records import (
+    SERVICE,
+    host_keys,
+    read_record,
+    record_path,
+    write_record,
+)
 from tomobear.dashboard.server import LOCAL_ONLY, ResultsServer, tunnel_lines
 from tomobear.dashboard.status import LaneStatus
 
@@ -340,7 +346,11 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         server.server_close()
         if record is not None and handshake is not None:
-            write_record(handshake, {**record, "state": "stopped", "stopped": now()})
+            # Only while the record is still this server's: a new server for the
+            # lane, started while this one ends, has written its own there.
+            current = read_record(handshake)
+            if current is None or current.get("token") == record.get("token"):
+                write_record(handshake, {**record, "state": "stopped", "stopped": now()})
     return 0
 
 

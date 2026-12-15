@@ -68,7 +68,7 @@ function fillCtfFacts() {
       .filter(Boolean).join(" · ")],
     ["Tilts", `${doc.views.length}` + (doc.views.some((one) => one.no_rings)
       ? `, ${doc.views.filter((one) => one.no_rings).length} without Thon rings` : "")],
-    ["Estimate at 0°", doc.hint_defocus_um != null ? `${doc.hint_defocus_um} µm` : null],
+    ["Estimate at 0°", doc.hint_defocus_um != null ? `${doc.hint_defocus_um.toFixed(2)} µm` : null],
   ];
   $("ctf-facts").replaceChildren(...facts.filter(([, value]) => value).flatMap(([term, value]) => {
     const dt = document.createElement("dt");

@@ -146,6 +146,24 @@ def test_a_lane_without_a_registry_is_served_waiting_and_makes_no_project_folder
     assert not project.exists()
 
 
+def test_a_server_ending_leaves_a_newer_servers_record_alone(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = tmp_path / "outputs" / "fresh"
+    handshake = tmp_path / "records" / "fresh.json"
+    newer = {"state": "ready", "job_id": "5151", "port": 40001, "token": "newer"}
+
+    def replaced(self: ResultsServer) -> None:
+        assert self.read.wait(60)
+        write_record(handshake, newer)  # the next server, started while this one ends
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(serve_results.ResultsServer, "serve_forever", replaced)
+    monkeypatch.setenv("SLURM_JOB_ID", "4242")
+    assert serve_results.main(["--lane", str(_lane(tmp_path, project)),
+                               "--handshake", str(handshake)]) == 0
+    assert read_record(handshake) == {"format": 1, **newer}
+
+
 def test_a_lane_with_unknown_keys_is_refused_before_serving(tmp_path: Path) -> None:
     lane = _lane(tmp_path, tmp_path / "p", 'variantt = "x"')
     with pytest.raises(SystemExit, match="variantt"):
@@ -292,6 +310,35 @@ def test_a_job_that_ends_without_listening_says_why(
     assert answer["state"] == "failed" and answer["exit"] == 1
     assert "FAILED 1:0" in answer["reason"]
     assert answer["log_tail"][-1] == "ModuleNotFoundError: no tomobear"
+
+
+def test_a_server_on_its_way_out_is_not_waited_for(
+        tmp_path: Path, slurm: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # As in Munich on 15 December: `stop`, then the same command at once, while
+    # Slurm still shows the cancelled job COMPLETING and its record says stopped.
+    lane = _lane(tmp_path, tmp_path / "outputs" / "hiv")
+    _ensure(capsys, "--lane", str(lane))
+    [handshake] = (tmp_path / "records").glob("*.json")
+    write_record(handshake, {**read_record(handshake), "state": "stopped"})  # type: ignore[dict-item]
+    (slurm / "777").write_text("COMPLETING|None|cpusrv83.scidom.de|")
+    (slurm / "sbatch_args").unlink()
+    answer = _ensure(capsys, "--lane", str(lane), "--wait", "2")
+    assert (slurm / "sbatch_args").exists()  # a new server submitted
+    assert answer["state"] == "ready" and answer["reused"] is False
+
+    # A job COMPLETING whose record was never marked (killed, not stopped) is not
+    # waited for either.
+    (slurm / "777").write_text("COMPLETING|None|cpusrv83.scidom.de|")
+    (slurm / "sbatch_args").unlink()
+    answer = _ensure(capsys, "--lane", str(lane), "--wait", "2")
+    assert (slurm / "sbatch_args").exists() and answer["state"] == "ready"
+
+    # Nor one Slurm still shows running whose server has said it stopped.
+    write_record(handshake, {**read_record(handshake), "state": "stopped"})  # type: ignore[dict-item]
+    (slurm / "777").write_text("RUNNING|None|cpusrv83.scidom.de|")
+    (slurm / "sbatch_args").unlink()
+    answer = _ensure(capsys, "--lane", str(lane), "--wait", "2")
+    assert (slurm / "sbatch_args").exists() and answer["state"] == "ready"
 
 
 def test_sbatch_refusing_and_a_bad_lane_are_answered_not_raised(

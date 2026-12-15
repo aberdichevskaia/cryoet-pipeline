@@ -112,7 +112,8 @@ def test_the_failure_of_a_step_runs_show_failure_for_that_step(tmp_path: Path) -
     answer = status.failure("TS_01", "pick-particles")
     assert answer["data"]["failures"][0]["lines"][0]["text"] == "CUDA error"
     assert asked == [[str(tmp_path / "scripts" / "show_failure.py"), "configs/lanes/gag-bin8.toml",
-                      "--series", "TS_01", "--step", "pick-particles", "--json"]]
+                      "--series", "TS_01", "--step", "pick-particles", "--earlier-excerpts",
+                      "--json"]]
     status.failure("TS_01", "pick-particles")
     assert len(asked) == 1  # kept for a minute
 

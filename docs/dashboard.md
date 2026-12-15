@@ -568,16 +568,13 @@ pick, when removed, named as gone), the tunnel stand-in stopped and started
 new token (view kept, and the note says the server was replaced and to run
 `open_dashboard` again), and two classification runs, one finished and
 one cut after 3 of 5 iterations (next iteration 4 of 5, round 4, with an
-estimate). Not tried: the failed steps in the job list, which need Slurm logs.
+estimate). The failed steps in the job list, which need Slurm logs, were tried
+in Munich (below).
 Two faults found that way and fixed: the threshold crept up by one
 pick on each refresh (the slider's rounding), and failed steps in the job list
 were printed as `[object Object]`. Tests: `tests/test_dashboard_status.py`, 6.
 
-Not yet checked in Munich: the lane panel on gag-bin8 through the tunnel, and a
-step failing in a real job with its Slurm log (Munich's gag-bin8 has three such
-jobs, from 7 October, whose step passed since; `show_failure.py` lists them as
-"rerun since", 8.4 s on the login node). The Munich login node stopped resolving
-from this Mac during the check.
+In Munich the same afternoon (below), once the login node resolved again.
 
 **2026-12-15: the CTF of a series (step 3 of the plan, its first item).** A tab
 beside "Tomogram and picks" shows the PDF's CTF page per tilt
@@ -594,7 +591,56 @@ file and its parents), so a new fit is read again without cutting the slabs, and
 a page on view picks it up keeping its tilt. Tests: `tests/test_dashboard_ctf.py`,
 5 (the table row for row against the PDF's, the corner's lines in the PDF's
 corner, a diagnostic pixel for pixel with the first row at the bottom, the key,
-the routes); 5 of 5 mutants caught. Seen in the app's browser on the synthetic
-project only: no CTF fit on this Mac points at files that are here. On Munich's
-gag-bin8, next to its PDF, is the check still to do.
+the routes); 5 of 5 mutants caught. Compared with the PDF on Munich's gag-bin8
+(below).
 
+**2026-12-15, Munich, steps 2 and 3 on gag-bin8.** The test copy as above, the
+launcher from this Mac, three servers in turn (cpusrv37, cpusrv26, cpusrv36):
+
+- The link through the tunnel at 69.5 s, 34.0 s and 65.6 s from the command; the
+  project read in 170.9 s, 149.4 s and 120.8 s, all but 0.3 s of it the pipeline's
+  modules. So from the command to the first tomogram on screen is about four
+  minutes on a cold node, three of them that import.
+- The lane panel, through the tunnel: every step of TS_01 with its last run and
+  QC (warnings on coarse alignment, fine alignment, picking and CTF correction,
+  word for word as the PDF's warnings page), "every step has run", and 16 Slurm
+  jobs, three of them failed at TS_01 prepare-tilt-series on 7 October.
+  `show_project.py` took 2.5 to 3.7 s on the node.
+- Those three jobs, opened from the job list: the step had passed since, so
+  `show_failure.py` listed them as "rerun since" without their lines, and the page
+  said "0 failures" over them. `show_failure.py --earlier-excerpts` (new, opt-in;
+  the terminal's answer is unchanged without it) now cuts each such job's Slurm
+  log with the same `slurm_window` and `slurm_excerpt` as a failure's, and the page
+  asks with it: three causes in 1 s, a manifest not yet written (41051519),
+  `libnvToolsExt.so.1` missing (41074288), and MotionCor3 unable to open
+  `TS_01_000_0.0.mrc` (41074613). The heading now says "failed before, and passed
+  when run again", times are local, and a log's box shows the whole excerpt (at
+  most 20 lines), where it had cut off the error lines at its end.
+- The lane panel had stayed empty during the read, as the page asked
+  `/api/status` only once the project was read. It now asks while it waits: the
+  lane, its series count and its jobs 3 s after the page opened, two minutes before
+  the first picture.
+- The CTF of TS_01 and TS_43 next to `reports/report-bin8-membrane.pdf` (pages 9
+  and 18): the corner's numbers equal line for line (TS_01: mean defocus 3.93 µm,
+  range 3.77 to 4.38, astigmatism 137 nm, best fit 7.6 Å at −3°, 8.0 Å at 0°; TS_43:
+  2.56, 2.39 to 2.85, 80 nm, 6.2 Å at −2°, 7.4 Å at +1°), and so the sampling, the
+  microscope and the QC verdict. The three tilts the PDF shows (−0°, −31°, +62°) are
+  on the slider at −0.3°, −30.8° and +62.5° with the PDF's fit limits (8.0, 29.4,
+  15.2 Å). Their diagnostic images against the PDF's embedded ones (215 px there,
+  512 here): correlation 0.98 at a quarter of the size, 0.08 turned upside down,
+  −0.3 mirrored, 0.6 against another tilt; the grey scale the same (PDF = 1.00 ×
+  page + 0, 3% saturated in both). One fault seen and fixed: the estimate at 0°
+  was printed unrounded (3.9020185546499997 µm).
+- A fault of the launcher, met by stopping a server and running the command at
+  once: Slurm still showed the cancelled job COMPLETING, the launcher waited for
+  it, and said it had "ended without listening". A job on its way out (COMPLETING,
+  or its record says stopped) is now not waited for: another is submitted, and the
+  launcher says why; seen so in Munich on the third server. A server that ends
+  marks its record stopped only while the record is still its own, so it cannot
+  overwrite the next server's. Tests: 2 new in test_dashboard_launch (25 there),
+  3 of 3 mutants caught; 1 new in test_show_failure for `--earlier-excerpts`, 4 of
+  4 mutants caught.
+
+Not checked in Munich: a classification run's progress (no run-record MRA there),
+a lane running while the page follows it, and a step crashing now rather than
+in October.

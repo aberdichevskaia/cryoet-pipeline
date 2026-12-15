@@ -17,7 +17,8 @@ a registry yet):
 1. a server whose record (outputs/.dashboard/, written by serve_results.py) says
    it listens, in a Slurm job that squeue still shows running, is answered as it is;
 2. a job submitted earlier for this lane that is still queued or starting is waited
-   for, so a second command does not start a second server;
+   for, so a second command does not start a second server; one on its way out
+   (Slurm's COMPLETING, or its record says it stopped, as after `stop`) is not;
 3. otherwise scripts/serve_results.sbatch is submitted with --sbatch-arg (the site's
    partition and QOS), and waited for until its record says it listens.
 
@@ -69,7 +70,8 @@ record_path = _RECORDS.record_path
 records_dir = _RECORDS.records_dir
 
 JOB_SCRIPT = ROOT / "scripts" / "serve_results.sbatch"
-LIVE = {"PENDING", "CONFIGURING", "RUNNING", "COMPLETING", "REQUEUED", "RESIZING", "SUSPENDED"}
+# A job in these states may still come to listen; COMPLETING is a job on its way out.
+STARTING = {"PENDING", "CONFIGURING", "RUNNING", "REQUEUED", "RESIZING", "SUSPENDED"}
 POLL_SECONDS = 2.0
 
 
@@ -210,10 +212,15 @@ def ensure(args: argparse.Namespace) -> dict[str, Any]:
     except OSError:
         job = ""
     state = job_state(job) if job else None
-    if state is not None and state["state"] in LIVE:
+    record = read_record(target["record"]) or {}
+    ending = str(record.get("job_id")) == job and record.get("state") == "stopped"
+    if state is not None and state["state"] in STARTING and not ending:
         say(f"job {job}, submitted earlier for this lane, is {state['state'].lower()}: "
             "waiting for it")
     else:
+        if state is not None:
+            say(f"job {job}, this lane's last server, is ending "
+                f"({'stopped' if ending else state['state'].lower()}): starting another")
         if not JOB_SCRIPT.is_file():
             raise RuntimeError(f"no {JOB_SCRIPT.relative_to(ROOT)} in this clone: it predates "
                                "the launcher")

@@ -181,6 +181,27 @@ def test_a_failure_rerun_since_is_listed_apart_with_the_jobs_it_failed_in(tmp_pa
     assert rerun["passed_at"] == "2026-10-26T12:00:00+00:00"
     text = "\n".join(show_failure.render(result))
     assert "A  track-fiducials  failed in p-cpu 120; passed 2026-10-26T12:00:00+00:00" in text
+    assert "slurm_lines" not in rerun["jobs"][0]
+    assert "too few points" not in text
+
+
+def test_earlier_excerpts_cut_the_log_of_each_job_a_step_failed_in_before(tmp_path):
+    _project(tmp_path)
+    result = show_failure.failures(_config(), tmp_path, slurm=False, earlier_excerpts=True)
+    [rerun] = result["rerun_since"]
+    [job] = rerun["jobs"]
+    texts = [line["text"] for line in job["slurm_lines"]]
+    assert texts[0] == "# track-fiducials"
+    assert texts[1].startswith("tomobear track-fiducials")
+    assert "ERROR: too few points" in texts
+    assert texts[-1] == "# FAILED at track-fiducials (exit 1) for A."
+    lines = (tmp_path / "slurm-p-cpu-120.log").read_text().splitlines()
+    assert all(lines[line["line"] - 1] == line["text"] for line in job["slurm_lines"])
+    # The failures themselves are what they were without the flag.
+    assert result["failures"] == show_failure.failures(_config(), tmp_path, slurm=False)["failures"]
+    text = "\n".join(show_failure.render(result))
+    assert f"  {job['log']} (job p-cpu 120)" in text
+    assert "ERROR: too few points" in text
 
 
 def _submitted_elsewhere(
