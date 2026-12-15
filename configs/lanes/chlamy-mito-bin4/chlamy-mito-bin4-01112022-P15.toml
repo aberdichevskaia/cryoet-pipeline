@@ -1,0 +1,123 @@
+# One-series lane for the IsoNet2 control on EMPIAR-11830 (isonet2 branch):
+# 01112022_BrnoKrios_Arctis_p3xe_grid1_Position_15, the authors' tomo_num 773.
+# Frames to a CTF-corrected (phase-flipped) bin4 tomogram, nothing after it: IsoNet2
+# trains on these tomograms (dataset-scoped, isCTFflipped True), not run by this lane.
+# Written 2026-12-15 from configs/lanes/chlamy-atps-bin8.toml (Position_1, 2026-11-07)
+# and the authors' metadata; one file per series because [align] exclude_tilt_angles
+# is one list per lane and the authors removed different views in each series.
+#
+# Why these series: the authors' Chlamy_Tomo_Annotations.xlsx marks Mitochondria = 1
+# for all six (Position_1 = 0); the IsoNet2 paper trained on 15 mitochondria tomograms
+# of this dataset, unnamed. The authors also deposited this series' bin4 tomograms:
+# ctf3d_bin4/773.rec and cryocare_bin4/773.mrc, a same-tomogram reference.
+#
+# Pixel sizes: the stack keeps the EER header's pixel (1.9037 A on the 01082023
+# session; the 01112022 session's header not read yet); bin4 is ~7.6 A/px, the
+# paper's 7.84 A/px at the authors' 1.96 A.
+
+[lane]
+name = "chlamy-mito-bin4"
+input = "frames"
+variant = "bin4"
+
+[run]
+project = "outputs/chlamy"
+series = ["01112022_BrnoKrios_Arctis_p3xe_grid1_Position_15"]
+
+# Site: MDC (max), stages and times as chlamy-atps-bin8.toml.
+[[run.stage]]
+name = "motion"
+from = "prepare-tilt-series"
+until = "prepare-tilt-series"
+time = "3:00:00"
+sbatch = ["--partition=gpu", "--gres=gpu:a40:1", "--cpus-per-task=8", "--mem=64G"]
+
+[[run.stage]]
+name = "coarse"
+from = "align-tilt-series"
+until = "qc-coarse-alignment"
+time = "1:00:00"
+sbatch = ["--partition=normal", "--cpus-per-task=8", "--mem=32G"]
+
+[[run.stage]]
+name = "aretomo"
+from = "fine-align-tilt-series"
+until = "fine-align-tilt-series"
+time = "2:00:00"
+sbatch = ["--partition=gpu", "--gres=gpu:a40:1", "--cpus-per-task=8", "--mem=64G"]
+
+# Ends at the tomogram: the IsoNet2 input.
+[[run.stage]]
+name = "cpu"
+from = "build-ctf-stack"
+until = "reconstruct-tomogram"
+time = "10:00:00"
+sbatch = ["--partition=normal", "--cpus-per-task=8", "--mem=32G"]
+
+[data]
+frames = "data/empiar-11830/frames"
+mdocs = "data/empiar-11830/mdocs"
+
+[motion]
+backend = "motioncor3"
+patch_x = 1                 # as chlamy-atps-bin8.toml: 5x5 patches broke the dark ends
+patch_y = 1
+gpu = 0
+# The 01112022 session's gain: configs/empiar-layouts/11830.yaml's per-session rule,
+# and the gainref the authors' tomolist.star names for tomo_num 773.
+gain_reference = "data/empiar-11830/gain/20220717_000157_EER_GainReference.gain"
+
+[binning]
+ctf_fit = 1                 # rule: fit stack Nyquist finer than ~6 A
+tomogram = 4                # the IsoNet2 paper's binning for this dataset
+
+[align]
+binning = 4                 # rule: the same as [binning] tomogram
+min_std_ratio = 0.2         # rule: example.toml
+# As chlamy-atps-bin8.toml (the mdocs' RotationAngle); the authors' tomolist gives
+# -85 with the stack mirrored in y for both sessions. Direction not checked.
+tilt_axis_angle = 84.1
+exclude_tilt_angles = [-74, -71, -68, -65]  # the authors' removed_tilts.star
+
+[qc_coarse]
+preview_binning = 16        # rule: example.toml
+residual_warning_px = 2.0   # rule: example.toml
+
+[fine_align]
+backend = "aretomo"         # no gold; the authors aligned with AreTomo too
+
+[reconstruct]
+thickness = 500             # 381 nm, as chlamy-atps-bin8.toml's 250 at bin8
+
+[ctf]
+voltage_kv = 300.0
+spherical_aberration_mm = 2.7
+amplitude_contrast = 0.07   # rule: example.toml
+# The authors' tomolist.star target_defocus for tomo_num 773, 1.45 um, with
+# 1 um to spare each side. Not the mdoc's TargetDefocus: check it in the dry run.
+min_defocus_angstrom = 4000
+max_defocus_angstrom = 25000
+defocus_search_window_angstrom = 10000
+
+# Placeholders: run_series.py requires [template], [pick], [extract] and the pytom
+# executables of every lane that reconstructs. The stages above end at
+# reconstruct-tomogram, so none of this runs. Values from chlamy-atps-bin8.toml.
+[template]
+emdb_id = "EMD-65574"
+low_pass_angstrom = 30.5
+
+[pick]
+particle_diameter_angstrom = 364.0
+gpu_ids = "0"
+
+[extract]
+box_size_px = 96
+
+[executables]
+motioncor3 = "$MOTIONCOR3"
+ctffind = "$CTFFIND5"
+aretomo = "$ARETOMO"
+pytom_create_template = "$PYTOMO_MP_DIR/pytom_create_template.py"
+pytom_create_mask = "$PYTOMO_MP_DIR/pytom_create_mask.py"
+pytom_match_template = "$PYTOMO_MP_DIR/pytom_match_template.py"
+pytom_extract_candidates = "$PYTOMO_MP_DIR/pytom_extract_candidates.py"
