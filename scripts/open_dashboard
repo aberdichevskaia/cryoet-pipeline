@@ -1,0 +1,517 @@
+#!/usr/bin/env python3
+"""Open a project's result pages on a laptop, from a server on the cluster, in one command.
+
+    ./scripts/open_dashboard --ssh hpc-submit02.scidom.de \\
+        --repo /lustre/groups/shared/users/peng_marr/a.berdichevskaia/tomobear \\
+        --lane configs/lanes/gag-bin8.toml \\
+        --sbatch-arg=--partition=cpu_p --sbatch-arg=--qos=cpu_normal
+    ./scripts/open_dashboard                    # again, with the settings remembered
+    ./scripts/open_dashboard --lane configs/lanes/ribo-bin8.toml   # another lane, same site
+    ./scripts/open_dashboard --stop             # end the server job
+
+Each step is said as it happens, with the seconds since the command started:
+
+1. ssh to the login node, by the Host of ~/.ssh/config, so a gateway, a user name
+   and the usual way of signing in work as for any ssh. In the clone (--repo),
+   scripts/dashboard_server.py finds the lane's server if one runs, or submits one
+   as a small CPU job (scripts/serve_results.sbatch, with --sbatch-arg for the
+   site's partition and QOS) and waits until it listens.
+2. A tunnel from 127.0.0.1:<a free port> on this laptop to the server's port on its
+   node, hopping through the login node over the connection of step 1, so the
+   person signs in once. The node's host key is checked against the keys the
+   server's job read on that node (its record), not accepted blindly.
+3. Requests through the tunnel, with a time limit: /healthz must answer as a
+   results server, then the token must open the page. A started ssh is not taken
+   for a working tunnel; a failure names the step and what ssh or the server said.
+4. The link is printed and the browser opened (--no-open: only printed). The page
+   opens at once and fills in as the server reads the project.
+
+The command then keeps the tunnel open, opening it again on the same port if it
+drops, so an open page carries on. Ctrl-C closes the tunnel and nothing else: the
+server job and every pipeline job keep running, and the same command finds the
+server again. --stop cancels the server job.
+
+The first run's --ssh, --repo, --lane, --variant, --mra and --sbatch-arg are
+remembered for that --ssh in ~/.config/tomobear/open_dashboard.json, and the
+last --ssh is the default. Standard library only, Python 3.9 or later: the Mac's
+own python3 runs it.
+"""
+
+from __future__ import annotations
+
+import argparse
+import http.client
+import json
+import os
+import shlex
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import webbrowser
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+SENTINEL = "TOMOBEAR-DASHBOARD "
+"""As in src/tomobear/dashboard/records.py, which this script does not import:
+it runs on a laptop that need not have the pipeline installed."""
+SERVICE = "tomobear-results"
+PROGRESS = "tomobear-dashboard: "
+FORMAT = 1
+CONFIG = Path(os.environ.get("TOMOBEAR_DASHBOARD_CONFIG",
+                             Path.home() / ".config" / "tomobear" / "open_dashboard.json"))
+STATE = Path.home() / ".cache" / "tomobear"
+REMEMBERED = ("repo", "lane", "variant", "mra", "sbatch")
+CONTROL_PERSIST = "120"
+"""Seconds the shared ssh connection outlives its last user."""
+
+STARTED = time.monotonic()
+
+
+class Failure(Exception):
+    """A step that did not work, with what the person can do about it."""
+
+
+def say(text: str) -> None:
+    print(f"[{time.monotonic() - STARTED:5.1f} s] {text}", flush=True)
+
+
+# ---- settings ------------------------------------------------------------------
+
+
+def read_config(path: Path = CONFIG) -> Dict[str, Any]:
+    try:
+        config = json.loads(path.read_text())
+    except FileNotFoundError:
+        return {"sites": {}}
+    except ValueError as error:
+        raise Failure(f"{path} is not JSON ({error}); fix or remove it") from None
+    config.setdefault("sites", {})
+    return config
+
+
+def settings(args: argparse.Namespace, config: Dict[str, Any]) -> Dict[str, Any]:
+    """The command line over what was remembered for its --ssh (or the last one)."""
+
+    ssh = args.ssh or config.get("default")
+    if not ssh:
+        raise Failure("no --ssh: name the login node as a Host of ~/.ssh/config "
+                      "(for example --ssh hpc-submit02.scidom.de); it is remembered after")
+    saved = dict(config["sites"].get(ssh, {}))
+    given = {"repo": args.repo, "lane": args.lane, "variant": args.variant,
+             "mra": args.mra, "sbatch": args.sbatch_arg or None}
+    chosen = {key: given[key] if given[key] is not None else saved.get(key)
+              for key in REMEMBERED}
+    chosen["ssh"] = ssh
+    for key in ("repo", "lane"):
+        if not chosen[key]:
+            raise Failure(f"no --{key} for {ssh}: give it once, it is remembered after")
+    chosen["sbatch"] = list(chosen["sbatch"] or [])
+    return chosen
+
+
+def remember(chosen: Dict[str, Any], config: Dict[str, Any], path: Path = CONFIG) -> bool:
+    site = {key: chosen[key] for key in REMEMBERED if chosen.get(key) not in (None, [])}
+    if config["sites"].get(chosen["ssh"]) == site and config.get("default") == chosen["ssh"]:
+        return False
+    config["sites"][chosen["ssh"]] = site
+    config["default"] = chosen["ssh"]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name(path.name + ".partial")
+    partial.write_text(json.dumps(config, indent=1, sort_keys=True) + "\n")
+    partial.replace(path)
+    return True
+
+
+# ---- ssh -------------------------------------------------------------------------
+
+
+SOCKET_LIMIT = 104
+"""sun_path on macOS, the terminating NUL included."""
+
+
+def control_path(candidates: Optional[List[Path]] = None) -> str:
+    """Where the shared connection's socket lives: in a folder only this user can
+    enter, with a path short enough for a Unix socket. ssh names it by %C (40
+    characters) and first binds it under a temporary name 17 characters longer
+    ("unix_listener: ... too long for Unix domain socket", Munich, 15 December 2026,
+    under ~/.cache/tomobear/ssh). Empty where no folder is short enough: then
+    nothing is shared, and a login that asks for a password asks twice."""
+
+    if candidates is None:
+        candidates = [STATE / "ssh", Path("/tmp") / f"tomobear-{os.getuid()}"]
+    for folder in candidates:
+        if len(str(folder)) + 1 + 40 + 17 < SOCKET_LIMIT:
+            folder.mkdir(parents=True, exist_ok=True)
+            folder.chmod(0o700)
+            return str(folder / "%C")
+    say("no folder with a short enough path for ssh's shared connection; going without")
+    return ""
+
+
+def shared(control: str) -> List[str]:
+    if not control:
+        return []
+    return ["-o", "ControlMaster=auto", "-o", f"ControlPath={control}",
+            "-o", f"ControlPersist={CONTROL_PERSIST}"]
+
+
+def cluster_command(chosen: Dict[str, Any], action: str, wait: float) -> str:
+    """The command run on the login node: in the clone, in the pipeline's environment,
+    with this clone's code; everything but the answer goes to stderr."""
+
+    helper = ["python", "scripts/dashboard_server.py", action]
+    if action in ("ensure", "stop"):
+        helper += ["--lane", chosen["lane"]]
+        if chosen.get("variant"):
+            helper += ["--variant", chosen["variant"]]
+        if chosen.get("mra"):
+            helper += ["--mra", chosen["mra"]]
+    if action == "ensure":
+        helper += [f"--sbatch-arg={one}" for one in chosen["sbatch"]]
+        helper += ["--wait", str(int(wait))]
+    script = (f"cd {shlex.quote(chosen['repo'])} && "
+              "source scripts/activate_env.sh >&2 && "
+              "export PYTHONPATH=\"$PWD/src${PYTHONPATH:+:$PYTHONPATH}\" && "
+              + " ".join(shlex.quote(one) for one in helper))
+    return "bash -c " + shlex.quote(script)
+
+
+def on_cluster(chosen: Dict[str, Any], control: str, action: str,
+               wait: float = 300.0) -> Dict[str, Any]:
+    command = ["ssh", *shared(control), chosen["ssh"], cluster_command(chosen, action, wait)]
+    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               text=True)
+    lines: List[str] = []
+    assert process.stderr is not None and process.stdout is not None
+    for line in process.stderr:  # the cluster side's progress, as it comes
+        line = line.rstrip()
+        lines.append(line)
+        if line.startswith(PROGRESS):
+            say(f"  {chosen['ssh']}: {line[len(PROGRESS):]}")
+    out = process.stdout.read()
+    code = process.wait()
+    answer = None
+    for line in out.splitlines():
+        if line.startswith(SENTINEL):
+            try:
+                answer = json.loads(line[len(SENTINEL):])
+            except ValueError:
+                pass
+    if answer is None:
+        tail = "\n".join(f"    {one}" for one in lines[-12:] if one)
+        if code == 255:
+            raise Failure(f"ssh {chosen['ssh']} failed (exit 255): it did not sign in or "
+                          f"did not reach the login node.\n{tail}")
+        raise Failure(f"the cluster side answered nothing usable (exit {code}); its last "
+                      f"lines:\n{tail}\n  is {chosen['repo']} a clone with "
+                      "scripts/dashboard_server.py, on the dashboard's branch?")
+    return answer
+
+
+def known_hosts_file(node: str, keys: List[str]) -> Optional[Path]:
+    """A known_hosts holding the node's keys, as the server's job read them there."""
+
+    if not keys:
+        return None
+    path = STATE / "known_hosts"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    keep = []
+    if path.is_file():
+        keep = [one for one in path.read_text().splitlines()
+                if one and one.split()[0] != node]
+    lines = keep + [f"{node} {key}" for key in keys]
+    path.write_text("\n".join(lines) + "\n")
+    path.chmod(0o600)
+    return path
+
+
+def tunnel_command(chosen: Dict[str, Any], control: str, record: Dict[str, Any],
+                   local_port: int) -> List[str]:
+    # ssh expands % in ProxyCommand itself, where %C means nothing ("unknown key %C",
+    # Munich, 15 December 2026): the hop's ControlPath is written with %%.
+    hop = " ".join(["ssh", *(shlex.quote(one.replace("%", "%%")) for one in shared(control)),
+                    "-W", "%h:%p", shlex.quote(chosen["ssh"])])
+    command = ["ssh", "-N", "-o", "ExitOnForwardFailure=yes",
+               "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
+               "-o", f"ProxyCommand={hop}"]
+    hosts = known_hosts_file(record["node"], record.get("host_keys") or [])
+    if hosts is not None:
+        command += ["-o", f"UserKnownHostsFile={hosts}", "-o", "StrictHostKeyChecking=yes",
+                    "-o", "CheckHostIP=no"]
+    remote_host = "127.0.0.1" if record.get("host") in (None, "127.0.0.1", "localhost") \
+        else "localhost"
+    command += ["-L", f"127.0.0.1:{local_port}:{remote_host}:{record['port']}",
+                f"{record['user']}@{record['node']}"]
+    return command
+
+
+def free_port(wanted: Optional[int]) -> int:
+    """The wanted port if nothing holds it on 127.0.0.1, else one the system gives."""
+
+    if wanted:
+        with socket.socket() as probe:
+            try:
+                probe.bind(("127.0.0.1", wanted))
+                return wanted
+            except OSError:
+                say(f"port {wanted} is taken on this laptop; taking a free one instead")
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return int(probe.getsockname()[1])
+
+
+def _banner(line: str) -> bool:
+    """A line of a login banner: its rules and comment lines, and what a site prints
+    between them (Helmholtz Munich's nodes greet every ssh with one on stderr)."""
+
+    text = line.strip()
+    return (text[:1] in {"=", "#", "*", "-"} or text.startswith(("Welcome", "Hosted by"))
+            or set(text) <= set("=#-* "))
+
+
+class Tunnel:
+    def __init__(self, command: List[str]) -> None:
+        self.command = command
+        self.log = tempfile.TemporaryFile(mode="w+")
+        self.process = subprocess.Popen(command, stdin=subprocess.DEVNULL,
+                                        stdout=subprocess.DEVNULL, stderr=self.log)
+
+    def said(self) -> str:
+        """What ssh said, without the node's login banner (Munich prints one there too)."""
+
+        self.log.flush()
+        self.log.seek(0)
+        return " ".join(line.strip() for line in self.log.read().splitlines()
+                        if line.strip() and not _banner(line))
+
+    def alive(self) -> bool:
+        return self.process.poll() is None
+
+    def close(self) -> None:
+        if self.alive():
+            self.process.terminate()
+            try:
+                self.process.wait(5)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+
+
+# ---- the check through the tunnel ----------------------------------------------------
+
+
+def request(port: int, path: str, timeout: float) -> http.client.HTTPResponse:
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
+    connection.request("GET", path)
+    return connection.getresponse()
+
+
+def why_not(tunnel: Tunnel, error: Exception) -> str:
+    said = tunnel.said()
+    explained = [
+        ("Host key verification failed", "the node's host key is not the one its job read "
+         "there; remove its line from ~/.cache/tomobear/known_hosts only if you know why"),
+        ("Permission denied", "the node refused your key: does the site let you ssh to a node "
+         "that runs your job?"),
+        ("No route to host", "the login node cannot reach the node"),
+        ("Connection refused", "nothing listens there: the server may have stopped"),
+        ("open failed", "the node refused the forwarded connection: the server may have stopped"),
+        ("Could not resolve", "the login node does not know the node's name"),
+        ("Address already in use", "another program took the local port meanwhile"),
+    ]
+    for marker, meaning in explained:
+        if marker in said:
+            return f"{meaning} (ssh: {said})"
+    if not tunnel.alive():
+        return f"the tunnel's ssh ended (exit {tunnel.process.returncode}): {said or 'no message'}"
+    return f"{type(error).__name__}: {error}" + (f" (ssh: {said})" if said else "")
+
+
+def check(port: int, token: str, tunnel: Tunnel, limit: float) -> str:
+    """Wait until the server answers through the tunnel as itself and takes the token;
+    the server's state ('reading' or 'ready'). Raises Failure with the reason."""
+
+    deadline = time.monotonic() + limit
+    error: Exception = TimeoutError("no answer")
+    while time.monotonic() < deadline:
+        if not tunnel.alive():
+            raise Failure(f"the tunnel did not open: {why_not(tunnel, error)}")
+        try:
+            response = request(port, "/healthz", 5)
+            body = response.read()
+            if response.status != 200:
+                raise Failure(f"127.0.0.1:{port}/healthz answered {response.status}: not a "
+                              "results server")
+            health = json.loads(body)
+            if health.get("service") != SERVICE:
+                raise Failure(f"127.0.0.1:{port} answered as {health.get('service')!r}, not "
+                              "as a results server")
+            response = request(port, f"/?token={token}", 5)
+            response.read()
+            if response.status == 403:
+                raise Failure("the server refused the token from its record: the record is "
+                              "older than the server; run the command again")
+            if response.status != 303 or not response.getheader("Set-Cookie"):
+                raise Failure(f"the token gave {response.status}, not the expected redirect")
+            return str(health.get("state"))
+        except Failure:
+            raise
+        except (OSError, http.client.HTTPException, ValueError) as caught:
+            error = caught
+            time.sleep(0.5)
+    raise Failure(f"no answer through the tunnel within {limit:.0f} s: {why_not(tunnel, error)}")
+
+
+# ---- the command -----------------------------------------------------------------------
+
+
+def open_browser(url: str) -> None:
+    if sys.platform == "darwin" and shutil.which("open"):
+        subprocess.run(["open", url], check=False)
+    else:
+        webbrowser.open(url)
+
+
+def start(args: argparse.Namespace, chosen: Dict[str, Any], control: str
+          ) -> tuple:
+    say(f"asking {chosen['ssh']} for the server of {chosen['lane']} in {chosen['repo']}")
+    record = on_cluster(chosen, control, "ensure", args.wait)
+    state = record.get("state")
+    if state == "failed":
+        tail = "\n".join(f"    {one}" for one in record.get("log_tail") or [])
+        raise Failure(f"no server: {record.get('reason')}"
+                      + (f"\n  its log ({record.get('log')}):\n{tail}" if tail else ""))
+    if state != "ready":
+        raise Failure(f"the server's job is not running yet: {record.get('reason')}. It stays "
+                      "queued; the same command later finds it (--stop cancels it).")
+    if record.get("format", FORMAT) > FORMAT:
+        raise Failure("the cluster's clone writes a newer record than this launcher reads: "
+                      "update this clone")
+    said = "found" if record.get("reused") else "started"
+    job = f"job {record['job_id']}" if record.get("job_id") else "no Slurm job"
+    until = f", until {record['job_end']}" if record.get("job_end") else ""
+    say(f"server {said}: {job} on {record['node']}, port {record['port']}{until}")
+    return record
+
+
+def connect(args: argparse.Namespace, chosen: Dict[str, Any], control: str,
+            record: Dict[str, Any], port: int) -> tuple:
+    command = tunnel_command(chosen, control, record, port)
+    say(f"tunnel 127.0.0.1:{port} -> {record['node']}:{record['port']} through {chosen['ssh']}")
+    tunnel = Tunnel(command)
+    try:
+        state = check(port, record["token"], tunnel, args.timeout)
+    except Failure:
+        tunnel.close()
+        raise
+    return tunnel, state
+
+
+def keep_open(args: argparse.Namespace, chosen: Dict[str, Any], control: str,
+              record: Dict[str, Any], port: int, live: Dict[str, Tunnel]) -> None:
+    """Until Ctrl-C: open the tunnel again on the same port when it drops, so an open
+    page goes on where it was. live["tunnel"] is always the current one, for the
+    caller to close."""
+
+    pause = 1.0
+    while True:
+        time.sleep(1.0)
+        if live["tunnel"].alive():
+            continue
+        say(f"the tunnel dropped: {why_not(live['tunnel'], TimeoutError('closed'))}")
+        while True:
+            try:
+                live["tunnel"], _ = connect(args, chosen, control, record, port)
+                say("the tunnel is back; the open page carries on")
+                pause = 1.0
+                break
+            except Failure as failure:
+                say(f"not yet: {failure}; trying again in {pause:.0f} s (Ctrl-C stops)")
+                time.sleep(pause)
+                pause = min(pause * 2, 30.0)
+
+
+def arguments() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0],
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--ssh", help="the login node, as a Host of ~/.ssh/config")
+    parser.add_argument("--repo", help="the clone on the cluster, an absolute path")
+    parser.add_argument("--lane", help="the lane config, relative to the clone")
+    parser.add_argument("--variant", default=None, help="label of the picks, instead of the lane's")
+    parser.add_argument("--mra", default=None, help="folder of classification runs, if not "
+                        "<project>/mra")
+    parser.add_argument("--sbatch-arg", action="append", default=None,
+                        help="for the server's job, such as --sbatch-arg=--partition=cpu_p; "
+                        "repeat it; given once, it replaces what was remembered")
+    parser.add_argument("--port", type=int, default=None,
+                        help="local port to use if it is free (default: any free one)")
+    parser.add_argument("--no-open", action="store_true", help="print the link, open no browser")
+    parser.add_argument("--timeout", type=float, default=60.0,
+                        help="seconds to wait for an answer through the tunnel (default 60)")
+    parser.add_argument("--wait", type=float, default=300.0,
+                        help="seconds to wait for the server's job to start (default 300)")
+    parser.add_argument("--stop", action="store_true", help="cancel the lane's server job")
+    parser.add_argument("--list", action="store_true", help="list your servers on the cluster")
+    return parser
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    args = arguments().parse_args(argv)
+    live: Dict[str, Tunnel] = {}
+    control = ""
+    chosen: Dict[str, Any] = {}
+    record: Dict[str, Any] = {}
+    try:
+        config = read_config()
+        chosen = settings(args, config)
+        control = control_path()
+        if args.stop or args.list:
+            answer = on_cluster(chosen, control, "stop" if args.stop else "list")
+            return 0 if answer.get("state") != "failed" else 1
+        record = start(args, chosen, control)
+        port = free_port(args.port)
+        live["tunnel"], state = connect(args, chosen, control, record, port)
+        url = f"http://127.0.0.1:{port}/?token={record['token']}"
+        reading = " (it is still reading the project; the page says so)" \
+            if state == "reading" else ""
+        say(f"the server answers through the tunnel{reading}")
+        if remember(chosen, config):
+            say(f"settings for {chosen['ssh']} remembered in {CONFIG}")
+        print(f"\n  {url}\n", flush=True)
+        if not args.no_open:
+            open_browser(url)
+            say("opened in the browser")
+        print("  Ctrl-C closes the tunnel; the server keeps running, and this same command "
+              "opens it again.\n  ./scripts/open_dashboard --stop ends the server.",
+              flush=True)
+        keep_open(args, chosen, control, record, port, live)
+    except Failure as failure:
+        say(f"stopped: {failure}")
+        return 1
+    except KeyboardInterrupt:
+        print()
+        say("tunnel closed. The server job keeps running: the same command opens it again.")
+        return 0
+    finally:
+        if "tunnel" in live:
+            live["tunnel"].close()
+        if control and chosen and shutil.which("ssh"):
+            subprocess.run(["ssh", *shared(control), "-O", "exit", chosen["ssh"]],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    return 0
+
+
+def _interrupt(signum: int, frame: object) -> None:
+    raise KeyboardInterrupt
+
+
+if __name__ == "__main__":
+    # A shell without job control starts a background command with SIGINT ignored, and
+    # Python then takes no Ctrl-C; and Slurm or a window closing sends SIGTERM. Both
+    # close the tunnel as Ctrl-C does (15 December 2026: kill -INT did nothing).
+    signal.signal(signal.SIGINT, _interrupt)
+    signal.signal(signal.SIGTERM, _interrupt)
+    sys.exit(main())

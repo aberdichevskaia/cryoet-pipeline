@@ -1,0 +1,600 @@
+# Results in a browser: from PDF reports to pages
+
+Drafted 2026-11-26 from a discussion with Anna on 2026-11-25 and 2026-11-26. A
+prototype of step 1, with Mol\* for the template, the classification runs and
+their FSC, was built the same day (Status, at the end).
+What was agreed and what is only proposed are listed apart, at
+the end, with the open questions.
+
+## From a Mac: one command
+
+    ./scripts/open_dashboard --ssh <host> --repo <clone on the cluster> --lane configs/lanes/<lane>.toml
+
+`<host>` is what `ssh <host>` reaches on this Mac (a Host of `~/.ssh/config` or a
+name), `<clone>` the repository on the cluster, the lane a path inside it. The
+command signs in once (one ssh connection shared by every step), asks the clone's
+`scripts/dashboard_server.py` for this lane's server, which submits
+`scripts/serve_results.sbatch` (2 CPUs, 16 GB, 12 h, no GPU) when none runs, opens
+a tunnel from 127.0.0.1 on the Mac to the node through the login node, checks that
+the page answers through it, prints the link and opens the browser. Anything a
+site needs is passed on: `--sbatch-arg=--partition=cpu_p --sbatch-arg=--qos=cpu_normal`
+in Munich.
+
+- The settings are remembered per host in `~/.config/tomobear/open_dashboard.json`,
+  so the next time `./scripts/open_dashboard --ssh <host>` is enough, and with one
+  host, `./scripts/open_dashboard`.
+- `--no-open` prints the link only. `--port N` asks for a port on the Mac; a taken
+  one is replaced by a free one, said so.
+- Ctrl-C closes the tunnel; the server job keeps running, and the same command
+  opens it again, with a new tunnel and the same token. A dropped tunnel is
+  reopened on the same port while the command runs; the open page says it lost the
+  server and carries on when it is back.
+- `--stop` cancels this lane's server job and nothing else; `--list` shows the
+  servers recorded in the clone. Pipeline jobs are never touched.
+- When it stops, it says why: the sign-in (exit 255 and ssh's own words), the
+  server job (its Slurm state and the last lines of its log), the tunnel, or the
+  page (another program on the port, a server restarted with another token).
+
+What it leaves where: a record per server in `<clone>/outputs/.dashboard/` (0600,
+the token in it; the folder 0700), the job's log as
+`<clone>/slurm-tomobear-dashboard-<job>.log`, the images the server cuts in its
+cache; on the Mac, the node's host keys in `~/.cache/tomobear/known_hosts` and the
+shared connection's socket in `~/.cache/tomobear/ssh` or, where that path is too
+long for a socket, `/tmp/tomobear-<uid>`. Nothing in the home on the cluster and
+nothing in the project: a lane that has not run yet gets no project folder.
+
+## Purpose
+
+The reports are PDFs: `tomobear report` for a series, the classification report for
+an MRA, `scripts/show_tilts.py` for raw tilts. They show fixed pictures chosen in
+advance: a tomogram at three depths, picks in score bands, an MRA's classes as
+runs of z sections. What a PDF cannot do is let the reader page through a
+tomogram, move a score threshold and watch which picks stay, or turn a map.
+
+The aim is pages that show what the reports show, interactively. In the long run
+they grow into the GUI for lanes, which is an existing goal; the way there is a
+series of steps, each useful on its own.
+
+Work happens on the cluster, the only place with NVIDIA GPUs, and the results
+live there. So the pages are read from the cluster, not from copies downloaded
+after each run.
+
+## What exists
+
+**What the PDF draws, and with what.** `reports/collect.py` reads the registry
+into one `SeriesReport` per series (artifacts, QC records, picks, CTF, alignment,
+template). `reports/imaging.py` makes the pictures: `slab_mean` over slabs
+`SLAB_ANGSTROM` (100 Å) thick, `display_range`, `block_mean` down to
+`MAX_DRAWN_PX` (512), `sphere_sections`, `central_views`, `crop_centered`. The
+sections use them: `sections/tomogram.py` shows the tomogram at three depths and
+from two sides, `sections/picking.py` the picks by score band,
+`sections/gallery.py` picks turned into the template's frame by their angles,
+each the mean of a slab about 10 nm thick. `reports/classification.py` draws an
+MRA from `ClassificationRun`, which `reports/classification_reader.py` fills from
+a Dynamo project or from run records.
+
+**Slab stacks already exist for one volume.** `score_preview.py` keeps pytom's
+score map as maxima over slabs one particle diameter thick: megabytes in place of
+a gigabyte per series at bin8, read one slab at a time through a memory map. The
+tomogram pages here would do the same with means.
+
+**Viewers outside the pipeline.** `picks_visualization.py` writes one folder for
+ChimeraX with ArtiaX (the whole set, each pick drawn as the template at its
+orientation) and for 3dmod (one slice, to see whether a pick sits on density). Its
+docstring records two silent coordinate disagreements: ArtiaX's two `.star`
+readers, and IMOD models adding half a voxel in X and Y but not in Z.
+
+**The state of a lane, as data.** `scripts/show_project.py --json` gives, for
+every series of a lane, each step's last run and QC verdict, the warnings and the
+lane's Slurm jobs, from `step_timings.jsonl`, the registry and the Slurm logs, with
+sacct and squeue where they can run. `scripts/show_failure.py --json` gives the
+lines that matter from the logs of failed steps. Both are read-only, and both are
+what the terminal assistant reads. `show_project.py` calls itself a stand-in until
+the run entity of [roadmap.md](roadmap.md) section 7 records all of this.
+
+**How a project is changed.** `submit_lanes.py` and `submit_recipe.py` show a dry
+run, submit on a yes, take a `--reason`, and append to the project's
+`journal.jsonl` ([agent_architecture.md](agent_architecture.md), "The journal").
+The registry is written under `fcntl.lockf` (`artifacts.py`).
+
+## The ladder
+
+1. **Results of one series.** Tomogram slabs, picks over them with a score
+   threshold, the template and the averages in 3D. Read-only.
+2. **Pages that follow a running lane.** The result pages update as artifacts
+   appear, and a lane page shows `show_project` and `show_failure`. Read-only.
+3. **Actions.** Rerun a step, change a threshold, submit a lane. This is where the
+   GUI begins.
+
+Steps 1 and 2 only read, so the large jump is step 3, not monitoring. Nothing in a
+later step requires redoing an earlier one, provided one decision is taken now:
+**the page draws itself from data** (JSON and images) produced by Python, and is
+never HTML with values written into it. Then step 2 is the same data, fetched
+again, plus one more page over JSON that already exists.
+
+## Where the pages live
+
+**A server on the cluster is the main way.** It runs in the pipeline's
+environment, in a slogin job or a small sbatch job of its own when it should
+outlive a session (a running lane takes hours), and prints the line to open it
+from a laptop (`ssh -L` with the node and the port). With a server, the page
+fetches its data, nothing is copied, and following a lane costs nothing extra.
+
+- **Access.** A port open on a compute node can be reached by every user of the
+  cluster, and the data are unpublished. Either a token in the URL, as Jupyter
+  does, or listening on 127.0.0.1 only and tunnelling to the node itself through
+  the login node (`ssh -J`), where the site lets a user ssh to a node running
+  their job.
+- **Perhaps no tunnel.** Where a site runs JupyterHub or Open OnDemand, the server
+  could be reached through their proxy, behind their sign-in. Whether max or
+  cryoem.se has either is not known (open question 1). VS Code Remote-SSH forwards
+  ports by itself, for whoever uses it.
+- **In steps 1 and 2 the server writes nothing in the project** but its own cache
+  of images, and never takes the registry lock.
+
+**A static export is the copy.** The same pages and data in one folder that opens
+from disk: for the PI, for the archive, for a site where no tunnel can be had. A
+page opened from disk (`file://`) may load `<img>` and `<script src>`, but the
+browser refuses `fetch()`; so the export writes its data as `.js` files that set a
+variable, and the images as files. The PDF stays as it is for now (open question
+7).
+
+## Libraries, and a node without internet
+
+Every node used so far has had internet, but a fallback is needed. The proposal
+is to have no CDN path at all: the installation fetches each library once, at a
+pinned version with its sha256 (as the reference library checks its sources
+against `configs/library.toml`, [library.md](library.md)), and
+the server serves its own copies. The laptop then needs no internet, there is one
+code path rather than a primary and a fallback, and the version in use is the one
+tested. Where the node has no internet at installation, the install checklist
+gets one item: copy the folder of libraries. The static export copies them into
+itself.
+
+Candidates; Mol\* was chosen and is in the prototype (Status):
+
+- **Mol\*** for maps. It reads MRC/CCP4/MAP directly and shows isosurfaces, slices
+  and volume rendering; EMDB's entry pages use it. One JS bundle of a few MB, no
+  build step. Fit for templates, masks, averages and classes (a 60³ box in
+  float32 is under 1 MB); not for whole tomograms, which at bin8 in float32 are
+  hundreds of MB. Its API loads from a URL; loading from bytes, which the static
+  export needs, is to be checked in the prototype.
+- **NGL**, lighter, also reads MRC.
+- **A chart library** for residuals, defocus, class sizes, FSC, score histograms
+  (open question 2).
+- **Neuroglancer**, later and only if bin8 slabs fall short: full-resolution
+  browsing of bin4 with picks as annotations; the CZII data portal is built on it.
+  It reads OME-Zarr over HTTP, and zarr is already a dependency here.
+
+## Step 1: what the pages show
+
+**One component does most of it: a stack of images, a slider, points on top.** It
+serves the tomogram slabs, the score map's slabs, the raw tilts (as
+`show_tilts.py` reads them), the CTF power spectra per tilt, and an MRA's classes
+over the iterations.
+
+- **Tomogram.** A stack of slab means through the whole depth, drawn by
+  `reports/imaging.py` as the PDF draws its three, so a slab on the page and the
+  same slab in the PDF are one picture. Slab thickness about a particle radius
+  when the lane has a particle, `SLAB_ANGSTROM` otherwise, with the step equal to
+  the thickness so that every particle lies whole in at least one slab (open
+  question 4). Side views (XZ, YZ) as well: they show the lamella and the depth of
+  the picks, an interactive form of the z-spread check. Brightness and contrast
+  can be moved in the browser on top of the stored range; a caption says what was
+  done (filter, slab, range) so that a slab is not taken for a raw slice.
+- **Picks.** Circles where the particle's sphere cuts the slab
+  (`sphere_sections`), coloured by score. A histogram of scores with a threshold
+  slider, tied to the circles and to a count of picks above it. A click on a pick
+  shows its central views turned into the template's frame, as the gallery does,
+  with score and coordinates. The page writes nothing: a chosen threshold is
+  shown as the line for the lane's TOML, which a person pastes, or hands to the
+  assistant with its dry run, so that the journal stays the one record of changes.
+- **Score map.** The slabs `score_preview.py` already keeps, on the same slider.
+- **Template and mask.** Central sections and Mol\*, the mask translucent.
+- **Alignment and CTF.** Residuals per view, defocus per tilt as charts; spectra
+  per tilt on the slider.
+- **MRA.** Classes per iteration on the slider, class sizes over iterations, Mol\*
+  per class, FSC with its 0.143 crossing.
+- **Run times.** From `step_timings.jsonl`, read by `reports/timing.py` as for
+  the PDF.
+
+**Where the images come from.** Step 1 needs no change to the pipeline: the
+server cuts a series' images on first request from the artifacts the registry
+names, keeps them in a cache, and cuts again when an artifact is newer than its
+images. Reading a bin8 tomogram slab by slab through a memory map takes seconds.
+Where the cache lives, and under which storage class, is open question 3.
+
+**Sizes.** Estimated first: a 5760×4092 tilt at bin8 gives about 720×512 in the
+plane; for a tomogram 300 sections deep, slabs of 10 sections are 30 images,
+about 1.5 MB at ~50 KB each; every section is about 15 MB; the volume itself in
+uint8 about 110 MB, which no page should carry. Measured on 2026-11-26 on the
+Mac, with the prototype's PNGs on dev-ts01 (TS_01 fine, 296×928×960 at 5.4 Å,
+about 1 GB in float32): 16 XY slabs of 19 voxels and 49 XZ slabs, 65 pictures,
+23 MB, about 350 KB each, cut in 3.9 s and read from the cache in 0.01 s. PNG is
+seven times the JPEG guess; JPEG or WebP is the obvious change if a tunnel finds
+23 MB slow.
+
+## Checks before believing a page
+
+- **The coordinate frame of the circles.** The project has had mirrored
+  tomograms (transpose equal to `tilt -PARALLEL`) and a half-voxel offset, and a
+  wrong overlay fails silently. The circles use the same transform as the PDF's
+  picking pages, and are checked against a truth that does not come from them: a
+  phantom with a bead at a known voxel, and CZII ground truth with its known
+  offset of about one voxel in z. Circles agreeing with the PDF's circles is not
+  that check.
+- **Mol\* and our headers.** That it honours the axis order (`mapc/mapr/maps`;
+  EMD-4805 has 3,2,1), the origin, the modes we write, and the hand: an
+  asymmetric phantom map, opened in Mol\* and in ChimeraX, must look the same.
+- **Contrast.** The caption on every stack says what was done to it.
+
+## Step 2: following a lane
+
+The server notices new or newer artifacts and the open pages fetch a small status
+document and refresh what changed. A lane page draws `show_project.py --json`; a
+failed step opens `show_failure.py --json`. Both call sacct and squeue, so the
+server caches their answer and asks at most once a minute, whatever the number of
+open pages. When the run entity replaces `show_project.py`, only the source behind
+the lane page changes.
+
+## Step 3: actions, direction only
+
+Every action is an existing command: the page shows its dry run, submits on a
+confirmation with a reason, and the journal gets the entry the terminal would
+have written. The page never edits a TOML or the registry itself, so the project
+keeps one way of being changed, whoever changes it: a person in a terminal, the
+assistant, a button. The server then writes, so access matters more than in steps
+1 and 2: one user per server. Not designed further here.
+
+## Agreed
+
+On 2026-11-25 and 2026-11-26:
+
+1. **Iterative.** Results first, then following a lane, then actions; each step
+   useful on its own.
+2. **Read from the cluster.** Results are not downloaded to be looked at.
+3. **Internet is usually there**, on every node so far, **but a fallback is
+   needed** for where it is not.
+
+## Proposed, not yet agreed
+
+1. A server on the cluster as the main way; a static export as the copy.
+2. Pages drawn from data, never HTML with values written in.
+3. No CDN: libraries pinned with sha256, fetched at installation, served by the
+   server.
+4. In steps 1 and 2 the server writes nothing in the project but its image cache.
+5. Images made by `reports/imaging.py`, the PDF's functions, not by new ones.
+6. A threshold or any other choice made on a page leaves it as a line to paste,
+   until step 3; in step 3 every action goes through the existing commands, dry
+   run first.
+
+## Open questions
+
+1. Does max, or cryoem.se, run JupyterHub or Open OnDemand? At MDC, where from
+   outside neither VS Code nor X11 gets through, it may be the only way besides
+   the static export.
+2. Which chart library: Plotly (large, complete), uPlot (small, line charts),
+   Vega-Lite (declarative, moderate)?
+3. Where the image cache lives and its storage class
+   ([storage_policy.md](storage_policy.md)).
+4. Slab thickness: about a particle radius, or `SLAB_ANGSTROM` everywhere?
+5. One server per user for all their projects, or one per project?
+6. A placed-back view in the browser (the average at every pick's pose, as ArtiaX
+   shows it), for lattices such as Gag's: after step 1, with its own check of the
+   angle convention, a turned average compared with the particle's crop.
+7. The PDF: kept for now; once pages exist, see whether anyone still opens it.
+
+## Status
+
+**2026-11-26: a prototype of step 1, without Mol\*.** `scripts/serve_results.py`
+starts the server, from a lane config (`--lane`, its [run] project and [lane]
+variant, as `show_project.py` takes one) or from `--project` and `--variant`; a
+--project that holds no registry is answered with the project of a lane of that
+name and the folders beside it that hold one, after the first try on max gave
+the lane's name, outputs/ryr1-bin8, as the project (`src/tomobear/dashboard/`: `data.py` cuts and places,
+`server.py` serves with the token, `static/` is the page). For each series: XY
+slabs through z and XZ slabs through y on sliders, each view marking where the
+other's slab cuts it; the picks as sphere sections coloured by score; a score
+histogram (in σ where the search recorded its noise) with the one-false-peak
+height, a threshold slider, and the `[pick] cut_off` line with its count; picks
+stepped through by score or clicked, each shown as the PDF gallery's tile, beside
+the template's. No library: plain JS and canvas.
+
+The tomogram, picks and template are resolved by the report command's own
+`_report_artifacts`, a private function of `cli.py` imported as it is; an
+unlabelled registry with two tomograms (dev-ts01: coarse and fine) is refused as
+the PDF refuses it.
+
+Checked: on test_report's synthetic project, whose first 24 picks are dark blobs
+written into the volume, every circle cut through its centre sits within a
+pixel of its blob's darkness centroid in the PNG, with no common shift (mean
+under 0.02 px), at full size and reduced three times, in XY and XZ
+(tests/test_dashboard.py, 13 tests; 7 of 7 mutants caught: either half voxel,
+either flip, rows counted from the volume after reduction, a slab band's edge,
+any token accepted). In the browser, the canvas under those circles' centres
+read 0 of 255 at all 18 on view, the decoys' about 200 against a picture mean of
+about 180. Not
+checked on real picks: there are none on the Mac; the first run on the cluster
+is the test.
+
+**Mol\*, the same day.** Mol\* 5.13.1 (MIT, on npm since 2026-10-08), its viewer
+build only: `molstar.js` (5.3 MB) and `molstar.css`, pinned in
+`configs/viewer_assets.toml` by the sha256 jsdelivr's package listing gave, and
+fetched by `scripts/fetch_viewer_assets.py` into `vendor/` (git-ignored), whose
+downloads matched those hashes. `--from <folder>` copies them on a node without
+internet, under the same check. The server serves them and the page loads them
+only when asked (a button), so slicing never waits for 5 MB. It shows the
+template's own file at 1σ on the protein's side and the mask at 0.5,
+translucent; Mol\*'s own panel changes the levels. The protein's side was
+measured, the template's mean inside its mask against outside it, and fell back
+to prepare-template's record of inverting it only without a mask of the same
+shape (since 2026-11-27 the record comes first: see Munich below). The server hands out only the template and mask files the series
+resolves to, by those two names.
+
+Checked against the MRC format's own definition rather than another viewer: a
+tripod phantom, box X 16, Y 14, Z 12 at 10 Å, arms along +x (long), +y and +z
+(short) ending in voxels of 10, 20 and 30, written once in the standard axis
+order and once with X slowest (mapc, mapr, maps = 3, 2, 1, as EMD-4805). Read
+back from Mol\*'s parsed volume in the browser, both files gave a grid of
+16 × 14 × 12 along X, Y, Z, a cell of 160 × 140 × 120 Å from origin 0, and the
+three markers at (13, 4, 3), (4, 10, 3) and (4, 4, 7), where they were written.
+Drawn, the long arm points right, the medium one up and the short one at the
+viewer, as Mol\*'s axis indicator has x, y and z: a right-handed reading. Not
+checked: a map with a non-zero origin or start, and the same file in ChimeraX.
+Tests: 17 in test_dashboard; 10 of 11 mutants caught, the eleventh equivalent
+(a map name outside the two is refused a second time further on).
+
+**Classification and FSC, 2026-11-26.** The page's choice of what to show lists
+the tilt-series, then the classification runs in `<project>/mra` (folders with a
+plan.json, the run-record layout; `--mra` names another folder), then the FSC
+curves beside them (`<out>_fsc.json` from `scripts/consensus_halves.py maps`).
+`dashboard/mra.py` reads a run with the classification report's own reader
+(`read_classification`, without the initial average) and gives, per run: the
+class sizes over the iterations as a chart whose click picks an iteration, the
+particles that changed class (`class_changes`), and for each class of the chosen
+iteration, the starting references as iteration 0, its members, decoys and
+median CC, every z section on a shared slider and its central XY, XZ and YZ
+sections, one grey scale per map, values as they are, y and z upwards, in the
+report's channel colours. A class goes to Mol\* in its colour at 1σ on the
+protein's side, with the alignment mask translucent if asked; the side is
+measured once per run, on the last iteration's largest class inside the mask
+against outside it. The map handed to Mol\* is the reader's array written back
+as a standard MRC at the run's pixel size, so Mol\* draws what the pictures show
+in either layout. The FSC view draws the curve against spatial frequency, with
+0.5 and 0.143 and where it falls through them as consensus_halves reads it (a/b
+for more than one fall); the curve without the mask only behind a check box, as
+the slides show the masked one alone; facts on the halves, their start, the
+pixel size and any rise toward Nyquist; and the mean of the halves in Mol\* with
+their mask. Old Dynamo-layout projects are not listed: the folder of runs lists
+only plan.json runs.
+
+Checked: the pictures against marker voxels placed by hand in a 9-voxel box,
+read back from the PNGs (every section, and XY, XZ, YZ each in its place); the
+maps for Mol\* against the reader's arrays (class, reference and mask, header
+1, 2, 3, the pixel size); the run against `read_classification` on a real short
+MRA computed by `run_plan` (test_mra_setup's twelve particles, three
+iterations), sizes and changes included. In the browser, the drawn z section 5
+of that run's last class correlates 1.000 with the run's own
+`ite_0003/average_1.mrc` read with y upwards, 0.686 with y downwards, 0.489
+transposed. The FSC view's 0.5 at 29.2 Å and "never crossed" at 0.143 match the
+file (its last point 0.1487 at Nyquist). Tests: 11 in test_dashboard_mra; 14 of
+14 mutants caught on the new and changed code (flips, order of sections,
+transposed views, a transposed or unscaled map, file names, the reference of
+iteration 0, frequency, the protein's side).
+
+**2026-11-27: the first try from a laptop, at MDC.** The link was refused on a
+laptop outside MDC: no tunnel was open there, and the line the server printed
+could not have opened one. It named the login node by Slurm's name, max-login2,
+which that laptop reaches only through MDC's ssh gateway under a Host of its
+`~/.ssh/config`, and it named no user, while the laptop's user name is not the
+cluster's. `ssh -G` on that laptop's config, which connects nowhere, resolves the
+old line to max-login2 directly under the laptop's name, and the new one, with
+`--login`, to the cluster's name through the gateway. The line now names the
+cluster's user for the node and, by default, for the login node; it takes the
+laptop's name for the login node from `--login` or `TOMOBEAR_SSH_LOGIN`, says so
+when it falls back to Slurm's name, and, when the server listens on 127.0.0.1,
+says that `--host 0.0.0.0` gives a tunnel that ends on the login node. Whether MDC
+lets any tunnel through from outside is not measured: neither VS Code Remote-SSH
+nor X11 gets through there from outside (Anna), so MDC is parked and the next
+test is on the Munich cluster, which the same laptop reaches directly. Tests:
+2 new in test_dashboard and one changed; 9 of 9 mutants caught.
+
+**2026-11-27, Munich.** The server ran under srun on cpusrv83.scidom.de, with
+`--lane configs/lanes/gag-bin8.toml --host 0.0.0.0 --login hpc-submit02.scidom.de`;
+Mol\* was fetched on hpc-submit02, which has internet, and both hashes matched.
+The printed tunnel ran on the laptop as it was and reached hpc-submit02, which
+answered `connect failed: No route to host` for the node's port: there the login
+node did not reach a port on a node, by a firewall or by routing, not told apart.
+The tunnel through to the node, `ssh -N -L 37425:localhost:37425 -J
+hpc-submit02.scidom.de <user>@cpusrv83.scidom.de`, worked with the same server,
+whose 0.0.0.0 takes in the node's own localhost: the page, its scripts and its
+style arrived, from 127.0.0.1 in the server's log. A server on 0.0.0.0 now
+offers that line as well. VS Code, connected to hpc-submit02, had forwarded port
+37425 from hpc-submit02, where the server was not, and held 127.0.0.1:37425 on the
+laptop (`lsof`): the laptop's own tunnel bound only [::1], and VS Code's browser
+answered ERR_CONNECTION_RESET. The printed lines now say what to do about it.
+
+The page then stayed empty: its first request, `/api/project`, had no answer in
+the log while the page's scripts had been served. That request is the first to
+import the pipeline's commands (`tomobear.cli`: 1416 modules, torch, scipy
+and matplotlib among them; 6.9 s on the Mac in a fresh process); whether it was
+slow there or stuck is not known. The server now reads the project once before it
+prints the link and says what it found and how long the modules, the series and
+the classification runs took; the page says it is reading the project while it
+waits; and each line of the log gives the clock and the time its answer took.
+Tests: 5 new in test_dashboard and one changed; 15 of 15 mutants caught.
+
+With that change the page opened in Munich, through the tunnel to the node: TS_01
+of gag-bin8 with its slabs, and the template in Mol\*, which Anna saw reversed.
+The page had drawn EMD-2638 at +1σ, the side its mean inside the mask against
+outside it gave; but prepare-template inverts a map by default and the lane does
+not change that, and the Gag picks had matched, so the template's protein was the
+dark side. That map is a box filled with lattice (the lane's own comment), so the
+mask's inside and outside both hold protein and solvent, and the comparison has no
+particle to find; why it came out on the bright side is not measured. The
+template's side is now prepare-template's record of inverting it, an EMDB map's
+protein being positive; the mask's means decide only without a record, and where
+the two disagree the note under the view says so. The series cache's format is
+raised, so a cached page is cut again with the new side. The classification views
+and the FSC still take a map's side from its mean inside the alignment mask
+against outside it, with the tomograms' dark protein only as the fallback; a
+lattice's averages fill their box as well, so a Gag run may be drawn reversed
+there too: no Gag run has been shown yet. Tests: test_dashboard's sign test
+rewritten for the new order; 6 of 6 mutants caught.
+
+Unverified so far: a tunnel at MDC; how long the first import and the first look
+at a series take on a node in Munich; the template drawn on the record's side
+there; the page with 600 picks, and every classification view on a real run.
+
+**2026-12-15: a branch of its own.** `main` had been cut without the dashboard
+(2026-12-11). The dashboard was taken from `working_branch` onto `dashboard`, made
+from `main` at 6987ec1 (after the rename to `tomobear`), with its tests, the Mol\*
+pins and `fetch_viewer_assets.py`; its 37 tests passed there unchanged. The test
+material, chosen for being on the Munich cluster already: `outputs/hiv` through
+`configs/lanes/gag-bin8.toml` (TS_01 and TS_43 at bin8, both with picks), and
+`outputs/ribo2` through `ribo-bin8.toml`. Munich holds no run-record MRA or FSC
+curve; `outputs/hiv/dynamo` holds Dynamo-layout folders, which the PDF's reader
+can read and the page does not list (below).
+
+What the PDF has and the page shows, by `reports/pdf.py` (`series_pages` and the
+project pages before and after them):
+
+| PDF page | on the page |
+|---|---|
+| title, contents | the choice of series and runs at the top |
+| summary table, picks per tomogram, scores by tomogram | no |
+| warnings | in part: the lane panel's QC per step and its warnings |
+| tilt alignment (residuals; AreTomo's own page) | no |
+| aligned tilts | no |
+| CTF | yes (2026-12-15): both charts, every tilt's diagnostic on a slider, the corner's numbers, QC |
+| tomogram (three depths, two sides) | yes: every XY slab and every XZ slab |
+| membranes | no |
+| picks | yes: circles over the slabs, coloured by score |
+| pick scores (score bands) | yes, otherwise: histogram, threshold, count, `cut_off` line |
+| correlation map | no |
+| gallery: high and middle, low and random | one pick at a time, chosen or stepped through by score; no bands |
+| empty series | the series listed as "no tomogram" |
+| appendix (artifacts), configuration | no |
+| classification report (separate PDF) | runs in the run-record layout; Dynamo's layout not listed |
+| FSC (slides, `consensus_halves.py maps`) | yes |
+
+**2026-12-15: one command from the Mac** (quick start above). Pieces:
+`scripts/open_dashboard` (the Mac's side, standard library only, Python 3.9 on),
+`scripts/dashboard_server.py` (the cluster's side: ensure, stop, list; it answers
+with one `TOMOBEAR-DASHBOARD <json>` line and prints its progress prefixed, so the
+Mac shows that and not the site's banner), `scripts/serve_results.sbatch`, and
+`dashboard/records.py` (where a server is recorded). `serve_results.py` now
+listens before it reads the project: it writes its record and prints the link at
+once, reads in a thread, and `/api/project` waits for the reading while
+`/healthz` (no token) says `reading` or `ready`. A lane whose project has no
+registry yet is served as waiting, and the page fills in when the first step
+writes one. On SIGTERM (Slurm's end, `--stop`) the record says `stopped`.
+
+The tunnel: `ssh -L 127.0.0.1:<port>:127.0.0.1:<server port> <user>@<node>` with
+a ProxyCommand through the login node over the shared connection, the server
+listening on the node's 127.0.0.1 only (`--host 127.0.0.1`), the node's host key
+taken from the job's record (read by the job from `/etc/ssh`) into a known_hosts
+of the launcher's own with `StrictHostKeyChecking=yes`. Two faults met on the way
+and fixed: the socket path under `~/.cache` was too long for a Unix socket once
+ssh adds its 17-character suffix (now counted, `/tmp/tomobear-<uid>` the
+fallback), and `%C` in the hop's options must be written `%%C` inside a
+ProxyCommand. Tests: `tests/test_dashboard_launch.py`, 23, with fake ssh, sbatch,
+squeue, sacct and scancel.
+
+Munich, from this Mac, in a copy of the clone in the agreed scratch
+(`/lustre/groups/shared/users/peng_marr/a.berdichevskaia/tmp/tomobear-dashboard-test`,
+`outputs/hiv` and `outputs/ribo2` linked in), partition `cpu_p`:
+
+- A new server for a lane that had not run (its project absent): submitted at
+  10.6 s, running at 12.6 s, listening at 57.6 s, the link answering through the
+  tunnel at 61.9 s; no project folder was made. The 45 s between running and
+  listening are `serve_results.py`'s imports on a cold node.
+- A new server for gag-bin8: submitted at 40.4 s (that sign-in was slow), running
+  at 46.9 s, listening at 89.6 s. The same lane again, the server found: link at
+  29.7 s, and at 22.0 s once more with the remembered port taken (a free one
+  taken, said so). Signing in to hpc-submit02 took 2.2 to 6.7 s each time.
+- **The first reading of a project took 165.3 s** on cpusrv14, 165.0 s of them
+  importing the pipeline's modules (`tomobear.cli`, which imports torch from
+  `/ictstr01`), 0.3 s reading two series. On the Mac it is 2 s. This is the
+  likely cause of 27 November's empty page; the page now says it is reading. torch
+  is imported at the top of 13 modules the reading reaches (`reports/sections/
+  gallery.py` among them), so no small change removes it.
+- The page opened in the app's browser: TS_01's slabs with the Gag VLPs and the
+  picks. The tunnel's ssh killed: reopened on the same port 2 s later, the page
+  carried on. Stopped with SIGTERM: no tunnel or ssh left on the Mac, the server
+  job still running; `--stop` cancelled both test servers and nothing else
+  (Anna's interactive job untouched), and `--list` showed them stopped.
+
+MAX, not run end to end. From this Mac `ssh mdcjail` signs in without a password,
+max-login2 is reached through it, and a node running a job of Anna's (max021)
+through both, with the node's key from max's published
+`/etc/ssh/ssh_known_hosts`; a one-request HTTP server on max021's 127.0.0.1
+answered through `-L` in 4 s. So the route the launcher uses exists at MDC
+(three hops: `--ssh` names a Host whose ProxyJump is mdcjail). The launcher itself
+needs this branch in a clone on max, and its test copy a scratch folder at MDC,
+which is not agreed yet.
+
+**2026-12-15: following a lane (step 2).** The page polls `/api/status` every 5 s
+(30 s in a hidden tab): the registry's revision (artifacts.json and the
+manifests, modification times and sizes; every commit replaces artifacts.json, so
+each commit moves it), the classification folder's revision, and the lane's last
+`show_project.py --json`, which `dashboard/status.py` runs in a thread at most
+once a minute whatever the number of pages, keeping the last good answer when a
+run fails and saying when it failed. A changed revision makes the page read the
+project again and the view on screen in place: same series, slab, threshold (by
+its score) and pick (by its place), a note when the pick is gone or the series
+left the project, nothing redrawn when the series' sources did not change. Images
+are only of committed artifacts, since the page reads only what the registry
+names. A lane panel shows, for the series on view, each step's state from
+`step_timings.jsonl` and the QC records, the step run last and the furthest step
+(they differ after a rerun or a crash), the next in the lane's order, the jobs
+queued and logged; a crashed step, or a failed step in a job, opens
+`show_failure.py --json` for that step, with "failed, passed since" when it
+passed again. A classification run on view shows `show_mra.py --json`: the
+iteration and round a job is on, the job, and the time left of the iteration and
+of the whole MRA from the run's own search rate, its basis on hover, and the
+warnings; no percentages. When the server does not answer, the page keeps what
+it shows and says since when; a server restarted with another token is told
+apart and points to `open_dashboard`.
+
+Checked on this Mac, in the app's browser, on synthetic projects in the
+scratchpad: a lane that had not run (the page waiting, the lane panel checked),
+the first registry arriving (the first series opened by itself), steps
+appearing as their rows were written, a step that exited 1 (crashed, the summary
+naming it, its failure view saying that no log of it was found, which is true
+there), a registry commit with replaced picks (slab, threshold and pick kept; the
+pick, when removed, named as gone), the tunnel stand-in stopped and started
+(note, then "connected again", the view unchanged), the server restarted with a
+new token (view kept, and the note says the server was replaced and to run
+`open_dashboard` again), and two classification runs, one finished and
+one cut after 3 of 5 iterations (next iteration 4 of 5, round 4, with an
+estimate). Not tried: the failed steps in the job list, which need Slurm logs.
+Two faults found that way and fixed: the threshold crept up by one
+pick on each refresh (the slider's rounding), and failed steps in the job list
+were printed as `[object Object]`. Tests: `tests/test_dashboard_status.py`, 6.
+
+Not yet checked in Munich: the lane panel on gag-bin8 through the tunnel, and a
+step failing in a real job with its Slurm log (Munich's gag-bin8 has three such
+jobs, from 7 October, whose step passed since; `show_failure.py` lists them as
+"rerun since", 8.4 s on the login node). The Munich login node stopped resolving
+from this Mac during the check.
+
+**2026-12-15: the CTF of a series (step 3 of the plan, its first item).** A tab
+beside "Tomogram and picks" shows the PDF's CTF page per tilt
+(`dashboard/ctf.py`, `static/ctf.js`): the table is `reports.collect.load_ctf`'s,
+the PDF's own; defocus per tilt with the bar between the two values of an
+astigmatic fit and the estimate at 0°, how far the fit reached on the fitted
+tilts' scale with the Nyquist line and the tilts without rings as triangles at the
+top, colours by dose (amber and red for tilts without rings, kept or left out);
+a slider over the tilts in angle order (a click on either chart picks one), the
+tilt's values, and CTFFIND's diagnostic image of that tilt, every one of them
+where the PDF shows three; the corner's numbers and the QC verdict with its
+warnings. The CTF has a key of its own (the model, its summary, its diagnostic
+file and its parents), so a new fit is read again without cutting the slabs, and
+a page on view picks it up keeping its tilt. Tests: `tests/test_dashboard_ctf.py`,
+5 (the table row for row against the PDF's, the corner's lines in the PDF's
+corner, a diagnostic pixel for pixel with the first row at the bottom, the key,
+the routes); 5 of 5 mutants caught. Seen in the app's browser on the synthetic
+project only: no CTF fit on this Mac points at files that are here. On Munich's
+gag-bin8, next to its PDF, is the check still to do.
+
