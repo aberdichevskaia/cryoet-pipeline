@@ -126,9 +126,15 @@ def registry_hint(project: Path) -> str:
 
 
 def access_lines(host: str, port: int, token: str, *, node: str, user: str,
-                 login: str | None, environ: Mapping[str, str]) -> list[str]:
+                 login: str | None, environ: Mapping[str, str],
+                 kept: Path | None = None) -> list[str]:
     """What to do on a laptop to open the pages: in a Slurm job, or with the login
     node named, the tunnel first; then the link.
+
+    With `kept`, the record scripts/open_dashboard reads the token from, the link is
+    printed without its token: what is printed here goes to the job's log, a file in
+    the clone that others may read, and the launcher prints the whole link on the
+    laptop.
 
     Without --login the login node is the host Slurm took the job from, under the
     cluster's user name. A laptop may not reach it by that name: from outside MDC
@@ -138,7 +144,9 @@ def access_lines(host: str, port: int, token: str, *, node: str, user: str,
 
     submit = environ.get("SLURM_SUBMIT_HOST")
     named = login or (f"{user}@{submit}" if submit else None)
-    link = f"  http://localhost:{port}/?token={token}"
+    link = (f"  http://localhost:{port}/?token={token}" if kept is None else
+            f"  http://localhost:{port}/ with the token from {kept} (readable by you only): "
+            "scripts/open_dashboard prints the whole link")
     if named is None and not environ.get("SLURM_JOB_ID"):
         return ["open:", link]
     lines = ["on your laptop, open a tunnel first:"]
@@ -331,7 +339,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"no Mol* in {args.assets}: the 3D view is off until "
               "scripts/fetch_viewer_assets.py has run")
     for line in access_lines(args.host, server.port, token, node=node, user=user,
-                             login=args.login, environ=os.environ):
+                             login=args.login, environ=os.environ, kept=args.handshake):
         print(line)
     print("Ctrl-C stops it.", flush=True)
     print(f"reading {folder.absolute()} once; the page fills in when this is done...",

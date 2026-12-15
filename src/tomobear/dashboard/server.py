@@ -23,6 +23,7 @@ from __future__ import annotations
 import hmac
 import json
 import math
+import re
 import sys
 import threading
 import time
@@ -54,6 +55,11 @@ VIEWER_FILES = {
 
 QUIET_PATHS = frozenset({"/healthz", "/api/status"})
 """Asked every few seconds by every open page: logged only when not answered 200."""
+
+TOKEN_IN_QUERY = re.compile(r"token=[^&\s\"]*")
+"""The sign-in link's token in a request line, masked before the line is logged:
+the log is a file on the cluster (Munich, 15 December 2026: a Slurm job's log in
+the clone's root), which others may read."""
 
 READ_WAIT_SECONDS = 600.0
 """How long a request for the project waits for the server's first reading of it."""
@@ -108,9 +114,8 @@ class ResultsHandler(BaseHTTPRequestHandler):
             return
         began = getattr(self, "_began", None)
         took = f" {time.monotonic() - began:.1f} s" if began is not None else ""
-        sys.stderr.write(
-            f"{time.strftime('%H:%M:%S')} {self.address_string()} {format % args}{took}\n"
-        )
+        said = TOKEN_IN_QUERY.sub("token=<hidden>", format % args)
+        sys.stderr.write(f"{time.strftime('%H:%M:%S')} {self.address_string()} {said}{took}\n")
 
     def _cookie_token(self) -> str | None:
         header = self.headers.get("Cookie")

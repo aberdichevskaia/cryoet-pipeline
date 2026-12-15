@@ -144,6 +144,9 @@ def test_a_lane_without_a_registry_is_served_waiting_and_makes_no_project_folder
     assert overview["series"] == [] and "no results yet" in overview["waiting"]
     assert read_record(handshake)["state"] == "stopped"  # type: ignore[index]
     assert not project.exists()
+    # What the job prints goes to its log, a file in the clone: no token in it.
+    assert record["token"] not in printed and "?token=" not in printed
+    assert str(handshake) in printed
 
 
 def test_a_server_ending_leaves_a_newer_servers_record_alone(

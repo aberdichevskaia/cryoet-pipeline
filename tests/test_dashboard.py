@@ -303,7 +303,8 @@ def _get(url: str, cookie: str | None = None) -> tuple[int, dict[str, str], byte
         return error.code, dict(error.headers), error.read()
 
 
-def test_the_server_answers_only_with_the_token(served: tuple[str, str]) -> None:
+def test_the_server_answers_only_with_the_token(
+        served: tuple[str, str], capsys: pytest.CaptureFixture[str]) -> None:
     base, cookie_name = served
     assert _get(f"{base}/")[0] == 403
     assert _get(f"{base}/api/project")[0] == 403
@@ -328,6 +329,10 @@ def test_the_server_answers_only_with_the_token(served: tuple[str, str]) -> None
     assert _get(f"{base}/api/series/TS_X", cookie)[0] == 404
     assert _get(f"{base}/static/data.py", cookie)[0] == 404
     assert _get(f"{base}/static/%2e%2e/data.py", cookie)[0] == 404
+    # The request log is a file on the cluster: the sign-in link's token stays out.
+    logged = capsys.readouterr().err
+    assert '"GET /?token=<hidden> HTTP/1.1" 303' in logged
+    assert "secret-token" not in logged and "token=wrong" not in logged
 
     status, _, body = _get(f"{base}/api/project", cookie)
     assert json.loads(body)["viewer3d"] is True
@@ -412,6 +417,16 @@ def test_the_printed_tunnel_names_the_cluster_user_and_the_laptops_way_to_the_lo
     assert serve_results.access_lines("127.0.0.1", 8765, "t0k", node="mac", user="someone",
                                       login=None, environ={}) == [
         "open:", "  http://localhost:8765/?token=t0k"]
+
+    # Started by the launcher, which reads the token from its record: the job's log
+    # gets the link without it.
+    kept = serve_results.access_lines("127.0.0.1", 41451, "t0k", node="max027",
+                                      user="someone", login=None, environ=job,
+                                      kept=Path("/clone/outputs/.dashboard/x.json"))
+    assert "t0k" not in "\n".join(kept)
+    assert kept[-1] == ("  http://localhost:41451/ with the token from "
+                        "/clone/outputs/.dashboard/x.json (readable by you only): "
+                        "scripts/open_dashboard prints the whole link")
 
 
 def test_a_wide_server_also_offers_the_tunnel_to_the_node_and_warns_of_vs_code() -> None:

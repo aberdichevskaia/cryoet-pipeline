@@ -644,3 +644,14 @@ launcher from this Mac, three servers in turn (cpusrv37, cpusrv26, cpusrv36):
 Not checked in Munich: a classification run's progress (no run-record MRA there),
 a lane running while the page follows it, and a step crashing now rather than
 in October.
+
+**2026-12-15: the token out of the job's log.** A server the launcher starts
+printed its link with the token, and its request log wrote `GET /?token=…` when a
+page opened: both go to `slurm-tomobear-dashboard-<job>.log` in the clone's root,
+which others in the group may read (its mode on Munich's /lustre not yet looked
+at). The link is now printed without the token when the server has a launcher's
+record (`--handshake`), and the request log masks `token=` in every request line.
+Started by hand, the server prints the whole link to its terminal as before. The
+logs of the servers stopped earlier today in the Munich test copy still hold their
+tokens, which no server accepts any more. Tests: 3 assertions in test_dashboard and
+test_dashboard_launch; 3 of 3 mutants caught.
