@@ -43,6 +43,8 @@ class ArtifactKind(StrEnum):
     CTF_MODEL = "ctf_model"
     TOMOGRAM = "tomogram"
     DENOISED_TOMOGRAM = "denoised_tomogram"
+    RESTORATION_MODEL = "restoration_model"
+    """A network trained on a set of tomograms (IsoNet2), scoped to every series it saw."""
     SEGMENTATION = "segmentation"
     TEMPLATE = "template"
     TEMPLATE_MASK = "template_mask"

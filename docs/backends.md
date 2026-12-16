@@ -31,7 +31,8 @@ implemented in this repository and need nothing beyond its Python dependencies.
 | | `imod-ctfplotter` | | IMOD | Tilt-aware fitting in IMOD's own framework. |
 | `correct-ctf` | `imod-ctfphaseflip` | ✓ | IMOD | Consumes any `CTF_MODEL`, whichever backend fitted it. |
 | `reconstruct-tomogram` | `imod-tilt` | ✓ | IMOD | Weighted back-projection. |
-| `restore-tomogram` | `isonet2` | ✓ | IsoNet2 | Needs a trained model; optional stage. |
+| `train-restoration` | `isonet2` | ✓ | IsoNet2, GPU | Trains one network on several series' full tomograms; registers a `restoration_model`. See [isonet2_backend.md](isonet2_backend.md). |
+| `restore-tomogram` | `isonet2` | ✓ | IsoNet2, GPU | Applies a `restoration_model`; registers a `denoised_tomogram` beside the tomogram. Optional stage. |
 | `segment-tomogram` | `membrain-seg` | ✓ | MemBrain-seg, GPU | Membrane segmentation. |
 | `prepare-template` | `pytom` | ✓ | pytom-match-pick | `pytom_create_template.py` + `pytom_create_mask.py`. pytom reads every map as columns X, rows Y, sections Z, so a map whose header declares another order (EMD-4805: 3, 2, 1) is rewritten in that order first, or its template would be the mirror image; the QC records `source_axis_order` and `source_reordered`. |
 | `pick-particles` | `pytom-match-pick` | ✓ | pytom-match-pick, **CUDA** | Template matching. No CPU path. |

@@ -57,6 +57,7 @@ from tomobear.backends.fine_alignment import (
     ImodTiltalignBackend,
     fine_align_and_register,
 )
+from tomobear.backends.isonet2 import RefineSettings, read_tilt_angles, zero_tilt_defocus
 from tomobear.backends.motion import (
     AverageMotionCorrectionBackend,
     MotionCor3MotionCorrectionBackend,
@@ -95,7 +96,10 @@ from tomobear.backends.reconstruction import (
 )
 from tomobear.backends.restoration import (
     IsoNet2RestorationBackend,
+    IsoNet2Trainer,
+    RestorationInput,
     restore_and_register,
+    train_and_register,
 )
 from tomobear.backends.segmentation import (
     MemBrainSegSegmentationBackend,
@@ -2623,6 +2627,134 @@ def reconstruct_tomogram(
     typer.echo(f"updated {registry}")
 
 
+@app.command("train-restoration")
+def train_restoration(
+    manifest: Annotated[
+        list[Path],
+        typer.Option(help="Manifest JSON of a series to train on; repeat for each series."),
+    ],
+    registry: Annotated[
+        Path,
+        typer.Option(help="Artifact registry JSON to update."),
+    ],
+    out: Annotated[
+        Path,
+        typer.Option(help="Project folder; the model goes to restoration_models/."),
+    ],
+    name: Annotated[
+        str,
+        typer.Option(help="Name of the trained model, as in isonet2_model:<name>."),
+    ],
+    isonet2_executable: Annotated[
+        Path | None,
+        typer.Option(help="IsoNet2's isonet.py when it is not on PATH."),
+    ] = None,
+    epochs: Annotated[int, typer.Option(min=1, help="Training epochs.")] = 50,
+    save_interval: Annotated[
+        int,
+        typer.Option(
+            min=1,
+            help="Epochs per training round; epochs must be a multiple of it, since "
+            "IsoNet2 trains whole rounds only.",
+        ),
+    ] = 10,
+    cube_size: Annotated[int, typer.Option(min=16, help="Subtomogram edge, in voxels.")] = 96,
+    arch: Annotated[str, typer.Option(help="IsoNet2 network architecture.")] = "unet-medium",
+    ctf_mode: Annotated[
+        str,
+        typer.Option(help="IsoNet2 CTF_mode: None, phase_only, network or wiener."),
+    ] = "network",
+    bfactor: Annotated[float, typer.Option(help="IsoNet2 B-factor; 0 for cells.")] = 0.0,
+    subtomos_per_tomogram: Annotated[
+        int | None,
+        typer.Option(
+            min=1,
+            help="Subtomograms drawn from each tomogram per epoch; default 3000 over "
+            "the number of tomograms, as IsoNet2's prepare_star.",
+        ),
+    ] = None,
+    isonet2_gpu_id: Annotated[
+        str | None,
+        typer.Option(help="GPU ids for IsoNet2 --gpuID, for example 0 or 0,1."),
+    ] = None,
+    ncpus: Annotated[
+        int | None,
+        typer.Option(min=1, help="CPU workers for IsoNet2 (--ncpus)."),
+    ] = None,
+    device: Annotated[
+        str,
+        typer.Option(help="Runtime device: auto, cuda, mps, or cpu."),
+    ] = "auto",
+    overwrite: Annotated[
+        bool,
+        typer.Option(help="Replace a model of this name and its registry entry."),
+    ] = False,
+    variant: Annotated[
+        str | None,
+        typer.Option(help="Take the tomograms carrying this label."),
+    ] = None,
+) -> None:
+    """Train an IsoNet2 network on the full tomograms of the given series.
+
+    Whether the tomograms were phase flipped is read from their lineage and given
+    to IsoNet2 as isCTFflipped; every tomogram must agree. Only full tomograms
+    (method isonet2) are wired so far.
+    """
+
+    artifact_registry = ArtifactRegistry.load(registry)
+    manifests = [TiltSeriesManifest.model_validate_json(path.read_text()) for path in manifest]
+    inputs = [
+        _restoration_input(
+            artifact_registry,
+            item,
+            _tomogram_artifact(artifact_registry, item, variant=variant),
+            variant=variant,
+        )
+        for item in manifests
+    ]
+    flipped = {item.ctf_corrected for item in inputs}
+    if len(flipped) != 1:
+        raise typer.BadParameter(
+            "some of these tomograms are phase flipped and some are not: "
+            + ", ".join(f"{item.tilt_series_id} {item.ctf_corrected}" for item in inputs),
+            param_hint="manifest",
+        )
+    try:
+        settings = RefineSettings(
+            method="isonet2",
+            epochs=epochs,
+            save_interval=save_interval,
+            cube_size=cube_size,
+            arch=arch,
+            ctf_mode=ctf_mode,
+            is_ctf_flipped=flipped.pop(),
+            bfactor=bfactor,
+            gpu_ids=isonet2_gpu_id,
+            ncpus=ncpus,
+        )
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    parameters: dict[str, object] = {"overwrite": overwrite}
+    if isonet2_executable is not None:
+        parameters["isonet2_executable"] = isonet2_executable
+    context = BackendContext(output_dir=out, device=resolve_device(device), parameters=parameters)
+    model = train_and_register(
+        IsoNet2Trainer(),
+        inputs,
+        context,
+        artifact_registry,
+        model_name=name,
+        settings=settings,
+        subtomos_per_tomogram=subtomos_per_tomogram or max(1, 3000 // len(inputs)),
+        replace_existing=overwrite,
+    )
+    artifact_registry.commit(registry)
+    typer.echo(f"trained {model.id} on {', '.join(model.tilt_series_ids)}")
+    typer.echo(f"network: {model.path}")
+    typer.echo(f"isCTFflipped: {settings.is_ctf_flipped}; CTF_mode: {settings.ctf_mode}")
+    typer.echo(f"updated {registry}")
+
+
 @app.command("restore-tomogram")
 def restore_tomogram(
     manifest: Annotated[
@@ -2634,45 +2766,25 @@ def restore_tomogram(
         typer.Option(help="Artifact registry JSON to update."),
     ],
     out: Annotated[Path, typer.Option(help="Output directory for restored tomograms.")],
+    model: Annotated[
+        str | None,
+        typer.Option(
+            help="Registry id of the trained model (isonet2_model:<name>); may be left "
+            "out when exactly one model covers this series."
+        ),
+    ] = None,
     backend: Annotated[
         str,
         typer.Option(help="Tomogram restoration backend to use."),
     ] = "isonet2",
     isonet2_executable: Annotated[
         Path | None,
-        typer.Option(help="IsoNet2 executable path when it is not on PATH."),
-    ] = None,
-    isonet2_model: Annotated[
-        Path | None,
-        typer.Option(help="Trained IsoNet .h5 model path."),
+        typer.Option(help="IsoNet2's isonet.py when it is not on PATH."),
     ] = None,
     isonet2_gpu_id: Annotated[
         str | None,
         typer.Option(help="GPU id string passed to IsoNet --gpuID, for example 0 or 0,1."),
     ] = None,
-    isonet2_cube_size: Annotated[
-        int,
-        typer.Option(min=1, help="IsoNet prediction cube size."),
-    ] = 64,
-    isonet2_crop_size: Annotated[
-        int,
-        typer.Option(min=1, help="IsoNet prediction crop size."),
-    ] = 96,
-    isonet2_batch_size: Annotated[
-        int | None,
-        typer.Option(
-            min=1,
-            help="Optional IsoNet prediction batch size.",
-        ),
-    ] = None,
-    isonet2_number_subtomos: Annotated[
-        int,
-        typer.Option(min=1, help="Number of subtomograms recorded in the IsoNet star file."),
-    ] = 100,
-    isonet2_normalize_percentile: Annotated[
-        bool,
-        typer.Option(help="Pass IsoNet --normalize_percentile for prediction."),
-    ] = True,
     device: Annotated[
         str,
         typer.Option(help="Runtime device: auto, cuda, mps, or cpu."),
@@ -2690,28 +2802,29 @@ def restore_tomogram(
         ),
     ] = None,
 ) -> None:
-    """Restore a reconstructed tomogram and register a canonical Zarr result."""
+    """Apply a trained restoration model to a tomogram and register the result.
+
+    The result is a denoised_tomogram beside its input; later steps keep taking
+    the tomogram itself unless told otherwise.
+    """
 
     tilt_series_manifest = TiltSeriesManifest.model_validate_json(manifest.read_text())
     artifact_registry = ArtifactRegistry.load(registry)
     tomogram = _tomogram_artifact(artifact_registry, tilt_series_manifest, variant=variant)
     selected_backend = _restoration_backend(backend)
+    model_artifact = _restoration_model(artifact_registry, tilt_series_manifest, model)
     parameters: dict[str, object] = {
         "variant": variant,
         "overwrite": overwrite,
+        "isonet2_model_artifact": model_artifact,
+        "restoration_input": _restoration_input(
+            artifact_registry, tilt_series_manifest, tomogram, variant=variant
+        ),
     }
     if isonet2_executable is not None:
         parameters["isonet2_executable"] = isonet2_executable
-    if isonet2_model is not None:
-        parameters["isonet2_model"] = isonet2_model
     if isonet2_gpu_id is not None:
         parameters["isonet2_gpu_id"] = isonet2_gpu_id
-    parameters["isonet2_cube_size"] = isonet2_cube_size
-    parameters["isonet2_crop_size"] = isonet2_crop_size
-    if isonet2_batch_size is not None:
-        parameters["isonet2_batch_size"] = isonet2_batch_size
-    parameters["isonet2_number_subtomos"] = isonet2_number_subtomos
-    parameters["isonet2_normalize_percentile"] = isonet2_normalize_percentile
     context = BackendContext(
         output_dir=out,
         device=resolve_device(device),
@@ -5999,6 +6112,110 @@ def _reconstruction_backend(name: str) -> ReconstructionBackend:
         f"unsupported reconstruction backend {name!r}; expected: imod-tilt",
         param_hint="backend",
     )
+
+
+def _restoration_input(
+    registry: ArtifactRegistry,
+    manifest: TiltSeriesManifest,
+    tomogram: Artifact,
+    *,
+    variant: str | None = None,
+) -> RestorationInput:
+    """What IsoNet2 needs of this tomogram, from its own lineage.
+
+    The angles are the ones reconstruction used. Whether the volume was phase
+    flipped is what reconstruction recorded on it; when it was, the defocus and
+    optics are those of the CTF model that corrected it, otherwise those of the
+    series' CTF model.
+    """
+
+    angles_path = tilt_angles_of(registry, tomogram, manifest.tilt_series_id)
+    if angles_path is None:
+        raise typer.BadParameter(
+            f"{tomogram.id} records no tilt angles: IsoNet2 needs its missing wedge",
+            param_hint="manifest",
+        )
+    flipped = tomogram.parameters.get("ctf_corrected")
+    if not isinstance(flipped, bool):
+        raise typer.BadParameter(
+            f"{tomogram.id} does not record whether it was CTF corrected",
+            param_hint="manifest",
+        )
+    if flipped:
+        weighting = _ctf_weighting_for_tomogram(registry, manifest, tomogram)
+        if weighting is None:
+            raise typer.BadParameter(
+                f"{tomogram.id} was CTF corrected, but the CTF model that corrected it "
+                "cannot be read from the registry",
+                param_hint="manifest",
+            )
+        defocus_path = weighting.defocus_path
+        optics = (
+            weighting.voltage_kv,
+            weighting.spherical_aberration_mm,
+            weighting.amplitude_contrast,
+        )
+        model_z: list[int] | None = weighting.z_values
+        corrected = True
+    else:
+        ctf_model = _ctf_model_artifact(registry, manifest, variant=variant)
+        values = [
+            ctf_model.parameters.get(key)
+            for key in ("voltage_kv", "spherical_aberration_mm", "amplitude_contrast")
+        ]
+        if not all(isinstance(value, (int, float)) for value in values):
+            raise typer.BadParameter(f"{ctf_model.id} records no optics")
+        defocus_path = ctf_model.path
+        optics = (float(values[0]), float(values[1]), float(values[2]))  # type: ignore[arg-type]
+        z = ctf_model.parameters.get("z_values")
+        model_z = list(z) if isinstance(z, list) else None
+        corrected = False
+    included = tomogram.parameters.get("included_z_values")
+    defocus = zero_tilt_defocus(
+        defocus_path,
+        model_z_values=model_z,
+        included_z_values=list(included) if isinstance(included, list) else None,
+    )
+    return RestorationInput(
+        tomogram=tomogram,
+        tilt_series_id=manifest.tilt_series_id,
+        tilt_angles=tuple(read_tilt_angles(angles_path)),
+        defocus=defocus,
+        voltage_kv=optics[0],
+        spherical_aberration_mm=optics[1],
+        amplitude_contrast=optics[2],
+        ctf_corrected=corrected,
+    )
+
+
+def _restoration_model(
+    registry: ArtifactRegistry,
+    manifest: TiltSeriesManifest,
+    model_id: str | None,
+) -> Artifact:
+    """The model named, or the only one that saw this series."""
+
+    if model_id is not None:
+        try:
+            chosen = registry.get(model_id)
+        except KeyError as exc:
+            raise typer.BadParameter(f"no artifact {model_id!r}", param_hint="model") from exc
+        if chosen.kind is not ArtifactKind.RESTORATION_MODEL:
+            raise typer.BadParameter(f"{model_id} is a {chosen.kind}", param_hint="model")
+        return chosen
+    covering = [
+        artifact
+        for artifact in registry.by_kind(ArtifactKind.RESTORATION_MODEL)
+        if artifact.covers(manifest.tilt_series_id)
+    ]
+    if len(covering) != 1:
+        found = ", ".join(sorted(artifact.id for artifact in covering)) or "none"
+        raise typer.BadParameter(
+            f"name the model: {len(covering)} restoration models cover "
+            f"{manifest.tilt_series_id} ({found})",
+            param_hint="model",
+        )
+    return covering[0]
 
 
 def _restoration_backend(name: str) -> DenoisingBackend:

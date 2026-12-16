@@ -1,7 +1,26 @@
+"""IsoNet2 restoration: train one network on a set of tomograms, apply it to each.
+
+Training is dataset-scoped: `IsoNet2Trainer.train` takes the tomograms of
+several series, writes them as IsoNet2 reads them (backends/isonet2.py: the
+standard orientation, the tilt range reconstruction used, the defocus of the
+view nearest 0 deg) and runs `isonet.py refine`. The network is registered as a
+`restoration_model` artifact scoped to every series it saw.
+
+Prediction is per series: `IsoNet2RestorationBackend.denoise` applies such a
+model to one tomogram and registers the result as a `denoised_tomogram`, beside
+the tomogram it came from, which stays the one the pipeline's later steps take
+by default.
+
+Whether the input was phase flipped is not a setting: it is what reconstruction
+recorded on the tomogram (`ctf_corrected`), handed to IsoNet2 as isCTFflipped at
+training and again at prediction, which must agree.
+"""
+
 from __future__ import annotations
 
 import json
 import math
+import os
 import shutil
 import tempfile
 from collections.abc import Sequence
@@ -16,6 +35,18 @@ import zarr
 from tomobear.artifacts import ArtifactRegistry
 from tomobear.backends.alignment import CommandRunner, run_command
 from tomobear.backends.command_log import write_command_log
+from tomobear.backends.isonet2 import (
+    RefineSettings,
+    StarTomogram,
+    ZeroTiltDefocus,
+    from_isonet2_orientation,
+    model_file,
+    predict_command,
+    refine_command,
+    tilt_range,
+    to_isonet2_orientation,
+    write_tomograms_star,
+)
 from tomobear.backends.protocols import (
     BackendContext,
     DenoisingBackend,
@@ -34,9 +65,231 @@ from tomobear.models import (
     TomogramRestorationQc,
 )
 
+ORIENTATION_NOTE = "IMOD standard orientation: the canonical volume reversed in z"
+PIXEL_TOLERANCE = 1e-3
+"""Relative: a network is applied only at the pixel size it was trained at."""
+
+
+@dataclass(frozen=True)
+class RestorationInput:
+    """One series' tomogram and what IsoNet2 needs besides its voxels.
+
+    Resolved from the registry by the command line: the angles the tomogram was
+    reconstructed from, the CTF model behind it, and whether it was phase flipped.
+    """
+
+    tomogram: Artifact
+    tilt_series_id: str
+    tilt_angles: tuple[float, ...]
+    defocus: ZeroTiltDefocus
+    voltage_kv: float
+    spherical_aberration_mm: float
+    amplitude_contrast: float
+    ctf_corrected: bool
+
+
+class IsoNet2Trainer:
+    """Train an IsoNet2 network on the tomograms of several series."""
+
+    name = "isonet2"
+
+    def __init__(self, command_runner: CommandRunner | None = None) -> None:
+        self._command_runner = command_runner or run_command
+
+    def train(
+        self,
+        inputs: Sequence[RestorationInput],
+        context: BackendContext,
+        *,
+        model_name: str,
+        settings: RefineSettings,
+        subtomos_per_tomogram: int,
+    ) -> Artifact:
+        if not inputs:
+            raise ValueError("training needs at least one tomogram")
+        if subtomos_per_tomogram < 1:
+            raise ValueError("subtomos_per_tomogram must be at least 1")
+        if settings.method != "isonet2":
+            raise ValueError(
+                "only method isonet2 (full tomograms) is wired so far; isonet2-n2n "
+                "needs the half tomograms of a tilt split"
+            )
+        _check_model_name(model_name)
+        series = [item.tilt_series_id for item in inputs]
+        if len(set(series)) != len(series):
+            raise ValueError(f"a series is listed twice: {series}")
+        flipped = {item.ctf_corrected for item in inputs}
+        if len(flipped) != 1:
+            raise ValueError(
+                "some tomograms are phase flipped and some are not; IsoNet2 takes one "
+                "isCTFflipped for all of them"
+            )
+        is_flipped = flipped.pop()
+        if settings.is_ctf_flipped != is_flipped:
+            raise ValueError(
+                f"isCTFflipped {settings.is_ctf_flipped} contradicts the tomograms, "
+                f"which are {'' if is_flipped else 'not '}phase flipped"
+            )
+        pixel = _common_pixel_size([item.tomogram for item in inputs])
+        shapes = {
+            item.tilt_series_id: _validate_input_tomogram(item.tomogram, item.tilt_series_id)
+            for item in inputs
+        }
+
+        overwrite = _bool_parameter(context, "overwrite", default=False)
+        executable = _resolve_isonet2_executable(context)
+        models_dir = context.output_dir / "restoration_models"
+        run_dir = models_dir / model_name
+        if run_dir.exists() and not overwrite:
+            raise FileExistsError(f"a restoration model is already there: {run_dir}")
+        models_dir.mkdir(parents=True, exist_ok=True)
+
+        with tempfile.TemporaryDirectory(prefix=f".{model_name}-", dir=models_dir.resolve()) as tmp:
+            work = Path(tmp)
+            tomogram_dir = work / "tomograms"
+            refine_dir = work / "refine"
+            tomogram_dir.mkdir()
+            rows: list[StarTomogram] = []
+            summary_rows: list[dict[str, Any]] = []
+            for item in inputs:
+                path = tomogram_dir / f"{item.tilt_series_id}.mrc"
+                _write_isonet2_input(item.tomogram.path, path, voxel_spacing_angstrom=pixel)
+                low, high = tilt_range(item.tilt_angles)
+                rows.append(
+                    StarTomogram(
+                        full=path,
+                        pixel_size_angstrom=pixel,
+                        defocus_angstrom=item.defocus.defocus_angstrom,
+                        voltage_kv=item.voltage_kv,
+                        spherical_aberration_mm=item.spherical_aberration_mm,
+                        amplitude_contrast=item.amplitude_contrast,
+                        tilt_min_deg=low,
+                        tilt_max_deg=high,
+                        number_subtomos=subtomos_per_tomogram,
+                    )
+                )
+                summary_rows.append(
+                    {
+                        "tilt_series_id": item.tilt_series_id,
+                        "tomogram_id": item.tomogram.id,
+                        "shape": list(shapes[item.tilt_series_id]),
+                        "tilt_min_deg": low,
+                        "tilt_max_deg": high,
+                        "defocus_angstrom": item.defocus.defocus_angstrom,
+                        "defocus_view_angle_deg": item.defocus.angle_deg,
+                    }
+                )
+            # The STAR names the tomograms by absolute path, so it is written
+            # for where they will be, after the move below.
+            final_rows = [_relocated(row, work, run_dir) for row in rows]
+            star = work / "tomograms.star"
+            write_tomograms_star(final_rows, star)
+            # refine reads the STAR now, from the temporary folder: point it there.
+            temporary_star = work / "tomograms_for_refine.star"
+            write_tomograms_star(rows, temporary_star)
+
+            command = refine_command(executable, temporary_star, refine_dir, settings)
+            log = work / "refine.log"
+            result = self._command_runner(command, cwd=work, env=dict(os.environ))
+            write_command_log(log, (command, result))
+            if result.returncode != 0:
+                kept = models_dir / f"{model_name}.failed"
+                if kept.exists():
+                    _remove_path(kept)
+                shutil.copytree(work, kept, ignore=shutil.ignore_patterns("tomograms"))
+                raise RuntimeError(
+                    f"IsoNet2 refine failed with exit code {result.returncode}; see "
+                    f"{kept / 'refine.log'}"
+                )
+            network = model_file(refine_dir, settings)
+            if not network.is_file():
+                raise RuntimeError(f"IsoNet2 refine wrote no network at {network}")
+            temporary_star.unlink()
+            summary = work / "training.json"
+            summary.write_text(
+                json.dumps(
+                    {
+                        "model_name": model_name,
+                        "orientation": ORIENTATION_NOTE,
+                        "settings": settings.__dict__,
+                        "subtomos_per_tomogram": subtomos_per_tomogram,
+                        "pixel_size_angstrom": pixel,
+                        "tomograms": summary_rows,
+                    },
+                    indent=2,
+                    sort_keys=True,
+                )
+                + "\n"
+            )
+            if run_dir.exists():
+                _remove_path(run_dir)
+            work.replace(run_dir)
+            # TemporaryDirectory's cleanup finds nothing left to remove.
+            work.mkdir()
+
+        network_path = run_dir / network.relative_to(work)
+        return Artifact(
+            id=f"isonet2_model:{model_name}",
+            kind=ArtifactKind.RESTORATION_MODEL,
+            path=network_path,
+            parent_ids=[item.tomogram.id for item in inputs],
+            pixel_spacing_angstrom=pixel,
+            parameters={
+                "backend": self.name,
+                "tilt_series_ids": sorted(series),
+                "model_name": model_name,
+                "method": settings.method,
+                "arch": settings.arch,
+                "cube_size": settings.cube_size,
+                "epochs": settings.epochs,
+                "save_interval": settings.save_interval,
+                "ctf_mode": settings.ctf_mode,
+                "is_ctf_flipped": settings.is_ctf_flipped,
+                "bfactor": settings.bfactor,
+                "mw_weight": settings.mw_weight,
+                "subtomos_per_tomogram": subtomos_per_tomogram,
+                "input_tomogram_ids": [item.tomogram.id for item in inputs],
+                "orientation": ORIENTATION_NOTE,
+                "star_path": str(run_dir / "tomograms.star"),
+                "summary_path": str(run_dir / "training.json"),
+                "command_log_path": str(run_dir / "refine.log"),
+            },
+            software_versions={"isonet2": "external"},
+            storage_role=StorageRole.CANONICAL,
+            retention_policy=RetentionPolicy.KEEP,
+            can_recompute=True,
+            size_bytes=_path_size_bytes(run_dir),
+        )
+
+
+def train_and_register(
+    trainer: IsoNet2Trainer,
+    inputs: Sequence[RestorationInput],
+    context: BackendContext,
+    registry: ArtifactRegistry,
+    *,
+    model_name: str,
+    settings: RefineSettings,
+    subtomos_per_tomogram: int,
+    replace_existing: bool = False,
+) -> Artifact:
+    model = trainer.train(
+        inputs,
+        context,
+        model_name=model_name,
+        settings=settings,
+        subtomos_per_tomogram=subtomos_per_tomogram,
+    )
+    registry.add(model, replace=replace_existing)
+    return model
+
 
 class IsoNet2RestorationBackend:
-    """Restore reconstructed tomograms with an external IsoNet2 installation."""
+    """Apply a trained IsoNet2 network to one tomogram.
+
+    The context carries the model (`isonet2_model_artifact`) and the series'
+    `restoration_input`, both resolved by the command line.
+    """
 
     name = "isonet2"
 
@@ -51,8 +304,14 @@ class IsoNet2RestorationBackend:
     ) -> Artifact:
         """Return a canonical restored Zarr tomogram artifact."""
 
-        shape = _validate_input_tomogram(tomogram, manifest)
         voxel_spacing = _voxel_spacing(tomogram)
+        shape = _validate_input_tomogram(tomogram, manifest.tilt_series_id)
+        model = _model_parameter(context)
+        item = _input_parameter(context)
+        if item.tomogram.id != tomogram.id:
+            raise ValueError("restoration_input describes another tomogram")
+        _check_model_fits(model, item, voxel_spacing)
+        model_name = str(model.parameters["model_name"])
         branch = _tomogram_branch(tomogram)
         overwrite = _bool_parameter(context, "overwrite", default=False)
         paths = _restoration_paths(
@@ -60,16 +319,13 @@ class IsoNet2RestorationBackend:
             manifest,
             backend_name=self.name,
             branch=branch,
+            model_name=model_name,
             label=variant_label(context),
         )
         _require_available_paths(paths.outputs, overwrite=overwrite)
         executable = _resolve_isonet2_executable(context)
-        model = _resolve_isonet2_model(context)
-        number_subtomos = _positive_int_parameter(
-            context,
-            "isonet2_number_subtomos",
-            default=100,
-        )
+        gpu_ids = _optional_string_parameter(context, "isonet2_gpu_id")
+        is_flipped = bool(model.parameters["is_ctf_flipped"])
 
         paths.restoration_dir.mkdir(parents=True, exist_ok=True)
         paths.qc_dir.mkdir(parents=True, exist_ok=True)
@@ -84,60 +340,53 @@ class IsoNet2RestorationBackend:
             temporary_star = temporary_root / "tomograms.star"
             temporary_zarr = temporary_root / f"{manifest.tilt_series_id}_restored.zarr"
             temporary_report = temporary_root / "isonet2_qc.json"
-
             isonet_input_dir.mkdir()
             isonet_output_dir.mkdir()
-            _write_zarr_to_mrc(
-                tomogram.path,
-                temporary_input,
-                voxel_spacing_angstrom=voxel_spacing,
-            )
-            prepare_command = _isonet2_prepare_star_command(
-                executable,
-                input_dir=isonet_input_dir,
-                star_path=temporary_star,
-                voxel_spacing_angstrom=voxel_spacing,
-                number_subtomos=number_subtomos,
-            )
-            prepare_result = self._command_runner(prepare_command, cwd=temporary_root, env={})
-            write_command_log(
-                paths.log,
-                *[(prepare_command, prepare_result)],
-            )
-            if prepare_result.returncode != 0:
-                raise RuntimeError(
-                    f"IsoNet2 prepare_star failed with exit code "
-                    f"{prepare_result.returncode}; see {paths.log}"
-                )
 
-            predict_command = _isonet2_predict_command(
+            _write_isonet2_input(
+                tomogram.path, temporary_input, voxel_spacing_angstrom=voxel_spacing
+            )
+            low, high = tilt_range(item.tilt_angles)
+            write_tomograms_star(
+                [
+                    StarTomogram(
+                        full=temporary_input,
+                        pixel_size_angstrom=voxel_spacing,
+                        defocus_angstrom=item.defocus.defocus_angstrom,
+                        voltage_kv=item.voltage_kv,
+                        spherical_aberration_mm=item.spherical_aberration_mm,
+                        amplitude_contrast=item.amplitude_contrast,
+                        tilt_min_deg=low,
+                        tilt_max_deg=high,
+                        number_subtomos=1,
+                    )
+                ],
+                temporary_star,
+            )
+            command = predict_command(
                 executable,
-                context,
-                star_path=temporary_star,
-                model_path=model,
-                output_dir=isonet_output_dir,
+                temporary_star,
+                model.path,
+                isonet_output_dir,
+                is_ctf_flipped=is_flipped,
+                gpu_ids=gpu_ids,
             )
-            predict_result = self._command_runner(predict_command, cwd=temporary_root, env={})
-            write_command_log(
-                paths.log,
-                *[(prepare_command, prepare_result), (predict_command, predict_result)],
-            )
-            if predict_result.returncode != 0:
+            result = self._command_runner(command, cwd=temporary_root, env=dict(os.environ))
+            write_command_log(paths.log, (command, result))
+            if result.returncode != 0:
                 raise RuntimeError(
-                    f"IsoNet2 predict failed with exit code {predict_result.returncode}; "
-                    f"see {paths.log}"
+                    f"IsoNet2 predict failed with exit code {result.returncode}; see {paths.log}"
                 )
 
             restored_mrc = _find_isonet2_restored_mrc(isonet_output_dir)
-
-            statistics = _write_mrc_to_canonical_zarr(
+            statistics = _write_isonet2_output_to_canonical_zarr(
                 restored_mrc,
                 temporary_zarr,
                 expected_shape=shape,
                 voxel_spacing_angstrom=voxel_spacing,
             )
             restored_id = (
-                f"{manifest.tilt_series_id}:tomogram:{branch.value}:isonet2"
+                f"{manifest.tilt_series_id}:tomogram:{branch.value}:isonet2:{model_name}"
                 f"{variant_suffix(context)}"
             )
             report = TomogramRestorationQc(
@@ -159,19 +408,15 @@ class IsoNet2RestorationBackend:
             temporary_report.write_text(
                 json.dumps(report.model_dump(mode="json"), indent=2, sort_keys=True) + "\n"
             )
-
             _replace_output(temporary_zarr, paths.restored_zarr)
             _replace_output(temporary_report, paths.report)
 
         return Artifact(
-            id=(
-                f"{manifest.tilt_series_id}:tomogram:{branch.value}:isonet2"
-                f"{variant_suffix(context)}"
-            ),
+            id=restored_id,
             variant=variant_label(context),
             kind=ArtifactKind.DENOISED_TOMOGRAM,
             path=paths.restored_zarr,
-            parent_ids=[tomogram.id],
+            parent_ids=[tomogram.id, model.id],
             shape=shape,
             dtype="float32",
             axis_order=AxisOrder.ZYX,
@@ -183,8 +428,13 @@ class IsoNet2RestorationBackend:
                 "tomogram_branch": branch.value,
                 "input_tomogram_id": tomogram.id,
                 "restoration_method": "isonet2",
-                "isonet2_model_path": str(model),
-                "isonet2_number_subtomos": number_subtomos,
+                "restoration_model_id": model.id,
+                "isonet2_model_path": str(model.path),
+                "is_ctf_flipped": is_flipped,
+                "tilt_min_deg": low,
+                "tilt_max_deg": high,
+                "defocus_angstrom": item.defocus.defocus_angstrom,
+                "orientation": ORIENTATION_NOTE,
                 "isonet2_output_mrc_name": restored_mrc.name,
                 "command_log_path": str(paths.log),
                 "qc_path": str(paths.report),
@@ -215,10 +465,12 @@ def restore_and_register(
     qc_path = restored.parameters.get("qc_path")
     if not isinstance(qc_path, str):
         raise ValueError("restoration backend must record qc_path")
+    model_name = restored.parameters.get("restoration_model_id")
     qc = Artifact(
         id=(
             f"{manifest.tilt_series_id}:qc:restoration:{restored.parameters['backend']}"
-            f"{variant_suffix(context)}"
+            + (f":{str(model_name).split(':', 1)[-1]}" if model_name else "")
+            + variant_suffix(context)
         ),
         variant=variant_label(context),
         kind=ArtifactKind.QC,
@@ -276,11 +528,12 @@ def _restoration_paths(
     *,
     backend_name: str,
     branch: TomogramBranch,
+    model_name: str,
     label: str | None = None,
 ) -> _RestorationPaths:
     restoration_dir = output_root / "tomograms" / manifest.tilt_series_id
     qc_dir = output_root / "qc" / manifest.tilt_series_id / "restoration"
-    prefix = f"{manifest.tilt_series_id}_{branch.value}_{backend_name}" + (
+    prefix = f"{manifest.tilt_series_id}_{branch.value}_{backend_name}_{model_name}" + (
         f"_{label}" if label else ""
     )
     return _RestorationPaths(
@@ -292,16 +545,73 @@ def _restoration_paths(
     )
 
 
-def _validate_input_tomogram(
-    tomogram: Artifact,
-    manifest: TiltSeriesManifest,
-) -> tuple[int, int, int]:
+def _check_model_name(name: str) -> None:
+    allowed = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")
+    if not name or not set(name) <= allowed or name[0] in "._-":
+        raise ValueError(
+            f"model name {name!r}: use letters, digits, '.', '_' and '-', starting "
+            "with a letter or digit"
+        )
+
+
+def _relocated(row: StarTomogram, old_root: Path, new_root: Path) -> StarTomogram:
+    if row.full is None:
+        return row
+    return StarTomogram(**{**row.__dict__, "full": new_root / row.full.relative_to(old_root)})
+
+
+def _common_pixel_size(tomograms: Sequence[Artifact]) -> float:
+    sizes = [_voxel_spacing(tomogram) for tomogram in tomograms]
+    first = sizes[0]
+    for tomogram, size in zip(tomograms, sizes, strict=True):
+        if abs(size - first) > PIXEL_TOLERANCE * first:
+            raise ValueError(
+                f"{tomogram.id} is at {size:g} A/px and {tomograms[0].id} at {first:g}: "
+                "one network is trained at one pixel size"
+            )
+    return first
+
+
+def _model_parameter(context: BackendContext) -> Artifact:
+    model = context.parameters.get("isonet2_model_artifact")
+    if not isinstance(model, Artifact):
+        raise TypeError("context parameter 'isonet2_model_artifact' must be an Artifact")
+    if model.kind is not ArtifactKind.RESTORATION_MODEL:
+        raise ValueError(f"{model.id} is a {model.kind}, not a restoration model")
+    if not model.path.is_file():
+        raise FileNotFoundError(f"IsoNet2 network not found: {model.path}")
+    return model
+
+
+def _input_parameter(context: BackendContext) -> RestorationInput:
+    item = context.parameters.get("restoration_input")
+    if not isinstance(item, RestorationInput):
+        raise TypeError("context parameter 'restoration_input' must be a RestorationInput")
+    return item
+
+
+def _check_model_fits(model: Artifact, item: RestorationInput, voxel_spacing: float) -> None:
+    if bool(model.parameters.get("is_ctf_flipped")) != item.ctf_corrected:
+        raise ValueError(
+            f"{model.id} was trained on {'' if model.parameters.get('is_ctf_flipped') else 'un'}"
+            f"flipped tomograms, and {item.tomogram.id} is "
+            f"{'' if item.ctf_corrected else 'not '}phase flipped"
+        )
+    trained = model.pixel_spacing_angstrom
+    if trained is None or abs(trained - voxel_spacing) > PIXEL_TOLERANCE * trained:
+        raise ValueError(
+            f"{model.id} was trained at {trained} A/px; {item.tomogram.id} is at "
+            f"{voxel_spacing:g} A/px"
+        )
+
+
+def _validate_input_tomogram(tomogram: Artifact, tilt_series_id: str) -> tuple[int, int, int]:
     if tomogram.kind is not ArtifactKind.TOMOGRAM:
         raise ValueError(f"expected tomogram artifact, got {tomogram.kind}")
-    if not tomogram.covers(manifest.tilt_series_id):
+    if not tomogram.covers(tilt_series_id):
         raise ValueError(
             f"tomogram is for {tomogram.parameters.get('tilt_series_id')}, "
-            f"expected {manifest.tilt_series_id}"
+            f"expected {tilt_series_id}"
         )
     if tomogram.axis_order is not AxisOrder.ZYX:
         raise ValueError("restoration requires a canonical ZYX tomogram")
@@ -313,7 +623,7 @@ def _validate_input_tomogram(
         raise ValueError(f"expected tomogram shape (z, y, x), got {shape}")
     if tomogram.shape is not None and tuple(tomogram.shape) != shape:
         raise ValueError(f"tomogram artifact shape {tomogram.shape} does not match {shape}")
-    return shape
+    return cast(tuple[int, int, int], shape)
 
 
 def _voxel_spacing(tomogram: Artifact) -> float:
@@ -336,77 +646,16 @@ def _resolve_isonet2_executable(context: BackendContext) -> Path:
             raise TypeError("context parameter 'isonet2_executable' must be a Path")
         if not configured.is_file():
             raise FileNotFoundError(
-                f"IsoNet2 executable not found: {configured} "
-                "(from --isonet2-executable)"
+                f"IsoNet2 executable not found: {configured} (from --isonet2-executable)"
             )
         return configured
-    for name in ("isonet.py", "isonet2"):
-        resolved = shutil.which(name)
-        if resolved is not None:
-            return Path(resolved)
+    resolved = shutil.which("isonet.py")
+    if resolved is not None:
+        return Path(resolved)
     raise FileNotFoundError(
-        "IsoNet2 executable not found; pass --isonet2-executable or add it to PATH"
+        "IsoNet2's isonet.py is not on PATH: load its module (on max: module load "
+        "envs/isonet/v2.0-cu12.1) or pass --isonet2-executable"
     )
-
-
-def _resolve_isonet2_model(context: BackendContext) -> Path:
-    configured = context.parameters.get("isonet2_model")
-    if not isinstance(configured, Path):
-        raise TypeError("context parameter 'isonet2_model' must be a Path")
-    if not configured.is_file():
-        raise FileNotFoundError(f"IsoNet2 model not found: {configured}")
-    return configured
-
-
-def _isonet2_prepare_star_command(
-    executable: Path,
-    *,
-    input_dir: Path,
-    star_path: Path,
-    voxel_spacing_angstrom: float,
-    number_subtomos: int,
-) -> list[str]:
-    return [
-        str(executable),
-        "prepare_star",
-        str(input_dir),
-        "--output_star",
-        str(star_path),
-        "--pixel_size",
-        f"{voxel_spacing_angstrom:.6f}",
-        "--number_subtomos",
-        str(number_subtomos),
-    ]
-
-
-def _isonet2_predict_command(
-    executable: Path,
-    context: BackendContext,
-    *,
-    star_path: Path,
-    model_path: Path,
-    output_dir: Path,
-) -> list[str]:
-    command = [
-        str(executable),
-        "predict",
-        str(star_path),
-        str(model_path),
-        "--output_dir",
-        str(output_dir),
-    ]
-    gpu_id = _optional_string_parameter(context, "isonet2_gpu_id")
-    if gpu_id is not None:
-        command.extend(["--gpuID", gpu_id])
-    cube_size = _positive_int_parameter(context, "isonet2_cube_size", default=64)
-    crop_size = _positive_int_parameter(context, "isonet2_crop_size", default=96)
-    command.extend(["--cube_size", str(cube_size), "--crop_size", str(crop_size)])
-    batch_size = _optional_positive_int_parameter(context, "isonet2_batch_size")
-    if batch_size is not None:
-        command.extend(["--batch_size", str(batch_size)])
-    normalize_percentile = _bool_parameter(context, "isonet2_normalize_percentile", default=True)
-    command.extend(["--normalize_percentile", str(normalize_percentile)])
-    return command
 
 
 def _find_isonet2_restored_mrc(output_dir: Path) -> Path:
@@ -423,22 +672,24 @@ def _find_isonet2_restored_mrc(output_dir: Path) -> Path:
     return candidates[0]
 
 
-def _write_zarr_to_mrc(
+def _write_isonet2_input(
     zarr_path: Path,
     output_path: Path,
     *,
     voxel_spacing_angstrom: float,
 ) -> None:
+    """The canonical tomogram as IsoNet2 is given it (backends/isonet2.py)."""
+
     source = cast(Any, zarr.open(zarr_path, mode="r"))
     data = np.asarray(source[:], dtype=np.float32)
     if not np.isfinite(data).all():
         raise ValueError("input tomogram contains nonfinite values")
     with mrcfile.new(output_path, overwrite=True) as mrc:
-        mrc.set_data(data)
+        mrc.set_data(to_isonet2_orientation(data))
         mrc.voxel_size = voxel_spacing_angstrom
 
 
-def _write_mrc_to_canonical_zarr(
+def _write_isonet2_output_to_canonical_zarr(
     mrc_path: Path,
     output_path: Path,
     *,
@@ -446,7 +697,7 @@ def _write_mrc_to_canonical_zarr(
     voxel_spacing_angstrom: float,
 ) -> _VolumeStatistics:
     with mrcfile.open(mrc_path, permissive=True) as mrc:
-        data = np.asarray(mrc.data, dtype=np.float32)
+        data = from_isonet2_orientation(np.asarray(mrc.data, dtype=np.float32))
     if data.shape != expected_shape:
         raise ValueError(f"restored tomogram shape {data.shape} does not match {expected_shape}")
     if not np.isfinite(data).all():
@@ -482,7 +733,6 @@ def _write_mrc_to_canonical_zarr(
     )
 
 
-
 def _replace_output(source: Path, destination: Path) -> None:
     if destination.exists():
         _remove_path(destination)
@@ -500,31 +750,6 @@ def _bool_parameter(context: BackendContext, key: str, *, default: bool) -> bool
     value = context.parameters.get(key, default)
     if not isinstance(value, bool):
         raise TypeError(f"context parameter {key!r} must be a bool")
-    return value
-
-
-def _positive_int_parameter(
-    context: BackendContext,
-    key: str,
-    *,
-    default: int,
-) -> int:
-    value = context.parameters.get(key, default)
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise TypeError(f"context parameter {key!r} must be an int")
-    if value < 1:
-        raise ValueError(f"context parameter {key!r} must be at least 1")
-    return value
-
-
-def _optional_positive_int_parameter(context: BackendContext, key: str) -> int | None:
-    value = context.parameters.get(key)
-    if value is None:
-        return None
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise TypeError(f"context parameter {key!r} must be an int")
-    if value < 1:
-        raise ValueError(f"context parameter {key!r} must be at least 1")
     return value
 
 

@@ -648,9 +648,11 @@ tomobear correct-motion --manifest ... --registry ... --out outputs/dev
 tomobear estimate-defocus-hint --manifest ... --registry ... --out outputs/dev \
   --ctf-voltage-kv 300 --ctf-spherical-aberration-mm 2.7
 
-# Denoise/restore a reconstructed tomogram. Needs a trained IsoNet2 model.
-tomobear restore-tomogram --manifest ... --registry ... --out outputs/dev \
-  --isonet2-model /path/to/model
+# IsoNet2: train one network on several series' tomograms, then apply it to each.
+# See docs/isonet2_backend.md (orientation, CTF, what is not done yet).
+tomobear train-restoration --manifest a.json --manifest b.json --registry ... \
+  --out outputs/dev --name trial --epochs 10 --save-interval 10
+tomobear restore-tomogram --manifest a.json --registry ... --out outputs/dev
 ```
 
 ## Particle picking and subtomogram averaging

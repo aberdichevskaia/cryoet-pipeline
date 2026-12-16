@@ -508,7 +508,7 @@ MemBrain-seg       package metadata in the environment it runs in (package_versi
 CTFFIND            the version its banner states in the run itself: estimate-ctf, and the defocus hint
 MotionCor3         what it states for --version (motioncor3_version_of); a motioncor3_version given overrides it
 AreTomo2           what it states for --version, with its name (aretomo_version_of), since 2026-11-08
-IsoNet2            "external": its backend is a skeleton
+IsoNet2            "external": no version is read from it yet (2.0.0-beta on max)
 numpy, torch, zarr, mrcfile   the installed package versions
 ```
 

@@ -69,7 +69,10 @@ from tomobear.backends.reconstruction import (
 )
 from tomobear.backends.restoration import (
     IsoNet2RestorationBackend,
+    IsoNet2Trainer,
+    RestorationInput,
     restore_and_register,
+    train_and_register,
 )
 from tomobear.backends.segmentation import (
     MemBrainSegSegmentationBackend,
@@ -112,6 +115,7 @@ __all__ = [
     "ImodCoarseAlignmentQcBackend",
     "ImodTiltReconstructionBackend",
     "IsoNet2RestorationBackend",
+    "IsoNet2Trainer",
     "MemBrainSegSegmentationBackend",
     "MotionCorrectionBackend",
     "PickingBackend",
@@ -139,6 +143,8 @@ __all__ = [
     "prepare_template_and_register",
     "reconstruct_and_register",
     "restore_and_register",
+    "RestorationInput",
+    "train_and_register",
     "segment_and_register",
     "track_fiducials_and_register",
     "write_tilt_angles",
