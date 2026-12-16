@@ -64,6 +64,9 @@ class ArtifactKind(StrEnum):
     CLASS_AVERAGE = "class_average"
     """A class's average after an iteration, the next iteration's reference."""
     ALIGNMENT_MASK = "alignment_mask"
+    CLASSIFICATION_MASK = "classification_mask"
+    """The mask an MRA classifies under when it is not the alignment mask: Dynamo's
+    file_mask_classification."""
     SUBTOMOGRAM_AVERAGE = "subtomogram_average"
     DATASET_EXPORT = "dataset_export"
     QC = "qc"

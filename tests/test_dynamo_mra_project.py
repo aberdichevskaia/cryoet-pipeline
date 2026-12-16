@@ -244,3 +244,36 @@ def test_a_run_carries_on_into_a_longer_plan_and_not_into_another(tmp_path: Path
     with pytest.raises(ValueError, match=r"finished 2 iteration\(s\) of another plan .*"
                                          r"iteration 1's low\); give the run a new name"):
         run_mra_project(plan_from_dynamo(project), run, log=lambda _: None, resume=True)
+
+
+def test_a_classification_mask_is_read_classifies_by_column_11_and_is_written(
+        tmp_path: Path) -> None:
+    project, _ = _project(tmp_path)
+    settings = project / "settings"
+    # Dynamo's unfold copies the classification mask beside the mask; the alignment
+    # mask again is no classification mask.
+    write_em(settings / "mask_classification.em", read_em(settings / "mask.em"))
+    assert plan_from_dynamo(project).classification_mask is None
+    block = np.zeros((BOX,) * 3, dtype=np.float32)
+    block[8:16, 8:16, 8:16] = 1  # one corner: it moves 5 of the 12 particles
+    write_em(settings / "mask_classification.em", block)
+    plan = plan_from_dynamo(project, iterations=1)
+    np.testing.assert_array_equal(plan.classification_mask, block)
+
+    run = tmp_path / "ours"
+    run_mra_project(plan, run, log=lambda _: None)
+    np.testing.assert_array_equal(read_em(run / "settings" / "mask_classification.em"), block)
+    tables = {channel: read_table(run / "results" / "ite_0001" / "averages"
+                                  / f"refined_table_ref_{channel:03d}_ite_0001.tbl")
+              for channel in (1, 2)}
+    # Column 11 holds the CCs under the block, and the classes are its.
+    assert all(np.abs(table[:, 10]).max() > 0 for table in tables.values())
+    by_block = 1 + (tables[2][:, 10] > tables[1][:, 10]).astype(int)
+    np.testing.assert_array_equal(tables[1][:, 33], by_block)
+    by_search = 1 + (tables[2][:, 9] > tables[1][:, 9]).astype(int)
+    assert (by_search != by_block).any()  # the block decided something
+
+    # Another classification mask is another plan: no carrying on into it.
+    write_em(settings / "mask_classification.em", np.roll(block, 2, axis=0))
+    with pytest.raises(ValueError, match="classification mask"):
+        run_mra_project(plan_from_dynamo(project), run, log=lambda _: None, resume=True)

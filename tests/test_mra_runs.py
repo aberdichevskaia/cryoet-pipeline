@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from test_dynamo_mra_project import _project
-from test_mra_setup import _export, _plan
+from test_mra_setup import _export, _plan, _write_mrc
 
 from tomobear.backends import dynamo_search as core
 from tomobear.dynamo_mra_project import plan_from_dynamo, run_mra_project
@@ -218,3 +218,37 @@ def test_a_dynamo_projects_starting_state_is_the_setups_input(tmp_path: Path) ->
     assert setup.content_params == {"from": "the starting state of a Dynamo project"}
     assert sorted(item.slot for item in setup.inputs) == ["dynamo_project", "export"]
     assert completed(run / "ite_0001") is not None
+
+
+def test_a_classification_mask_is_a_setup_input_and_output_and_classifies(
+        tmp_path: Path) -> None:
+    export = _export(tmp_path)
+    block = np.zeros((16,) * 3)
+    block[3:11, 5:13, 2:9] = 1
+    path = _write_mrc(tmp_path / "block.mrc", block)
+    run = tmp_path / "mra_c"
+    run_plan(_short(_plan(export, classification_mask_file=path), 1), run, **QUIET)
+    setup = completed(run / "setup")
+    assert "classification_mask_file" in [item.slot for item in setup.inputs]
+    assert "classification_mask.mrc" in [str(output.path) for output in setup.outputs]
+    columns, _ = read_particle_table(run / "ite_0001" / "particles.parquet")
+    # Each particle is in the channel where its CC under the block is highest.
+    channels = sorted(set(columns["channel"].tolist()))
+    scores = np.array([columns["classification_cc"][columns["channel"] == channel]
+                       for channel in channels])
+    assigned = np.array([columns["assigned"][columns["channel"] == channel]
+                         for channel in channels])
+    np.testing.assert_array_equal(np.argmax(assigned, axis=0), np.argmax(scores, axis=0))
+    # And the block decided: the search's own CCs would put a particle elsewhere.
+    searched = np.array([columns["cc"][columns["channel"] == channel] for channel in channels])
+    assert (np.argmax(searched, axis=0) != np.argmax(scores, axis=0)).any()
+
+    # Classified by the search's CC, the table has no such column.
+    plain = tmp_path / "mra_p"
+    run_plan(_short(_plan(export), 1), plain, **QUIET)
+    plain_columns, _ = read_particle_table(plain / "ite_0001" / "particles.parquet")
+    assert "classification_cc" not in plain_columns
+    # Another classification mask is another setup.
+    other = _write_mrc(tmp_path / "other.mrc", np.roll(block, 2, axis=0))
+    with pytest.raises(Refused, match="another plan"):
+        run_plan(_short(_plan(export, classification_mask_file=other), 1), run, **QUIET)

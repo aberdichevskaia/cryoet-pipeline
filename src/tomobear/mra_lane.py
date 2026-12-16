@@ -145,6 +145,11 @@ class MraSettings(BaseModel):
     mask_radius_px: float | None = Field(default=None, gt=0)
     mask_edge_px: float | None = Field(default=None, ge=0)
     mask_file: str | None = None
+    classification_mask_file: str | None = None
+    """A second mask, in the particles' box, under which each particle's correlation with
+    every channel is computed again after the search, and the class chosen by it
+    (Dynamo's mask_classification); default the alignment mask. Averages and searches
+    keep the alignment mask."""
     decoy_label: str | None = None
     subset_particles: int | None = Field(default=None, ge=1)
     """The particles a 'subset' or 'blob' seed averages; default 300."""
@@ -214,6 +219,9 @@ class MraSettings(BaseModel):
                                  f"'blob' and 'noise'; got {seeds}")
         if self.reference is not None and seeds != ["map"]:
             raise ValueError("reference is the map of seeds = ['map'], and only of that")
+        if self.classification_mask_file is not None and seeds == ["map"]:
+            raise ValueError("classification_mask_file chooses between channels; seeds = "
+                             "['map'] has one")
         if self.stop_patience is not None and self.early_stop != "fsc":
             raise ValueError("stop_patience is early stop's: it goes with early_stop = 'fsc'")
         if self.mask_file is not None and (self.mask_radius_px is not None
@@ -391,6 +399,8 @@ class LaneMra:
             "antialias": bool(values["antialias"]),
             "mask_radius": values["mask_radius"], "mask_edge": float(values["mask_edge"]),
             "mask_file": Path(values["mask_file"]) if values["mask_file"] else None,
+            "classification_mask_file": (Path(values["classification_mask_file"])
+                                         if values["classification_mask_file"] else None),
             "reference_file": Path(values["reference"]) if values["reference"] else None,
             "subset": int(values["subset"]),
             "rounds": values["rounds"], "iterations": values["iterations"],
@@ -622,6 +632,10 @@ class LaneMra:
                               + ("the particle's radius + 3 px" if radius is None
                                  else f"{radius:g} px")
                               + f", {values['mask_edge'].value:g} px soft edge", "mask_radius"))
+        if values["classification_mask_file"].value:
+            lines.append(line("classes", "chosen under "
+                              f"{values['classification_mask_file'].value}, the correlations "
+                              "computed again after the search", "classification_mask_file"))
         limit = values["shift_limit"].value
         centres = values["shift_centre"].value
         where = ("the box centre" if centres is None or set(centres) == {"box"}
@@ -819,6 +833,8 @@ def lane_mra(cfg: dict[str, Any]) -> LaneMra:
         "mask_radius": given("mask_radius_px", None, "rule: the particle's radius + 3 px"),
         "mask_edge": given("mask_edge_px", MASK_EDGE, f"rule: {MASK_EDGE:g} px"),
         "mask_file": given("mask_file", None, "rule: the sphere"),
+        "classification_mask_file": given("classification_mask_file", None,
+                                          "rule: the alignment mask"),
         "decoy_label": given("decoy_label", None, "rule: none"),
         # None when not given, so a run asked for before these keys compares the same.
         "symmetry_expansion": given("symmetry_expansion", None, "rule: none"),

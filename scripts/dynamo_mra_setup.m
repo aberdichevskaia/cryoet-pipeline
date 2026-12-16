@@ -27,7 +27,10 @@
 % default the particle's radius plus 3 px, round(diameter / 2 / pixel + 3): 18
 % for the 80S at bin8, 16 for RyR1 at bin8) and mask_edge (default 2 px), or
 % mask_file, a mask of any shape in the particles' box that replaces the sphere
-% (scripts/make_mra_mask.py makes one that leaves a membrane out), and symmetry
+% (scripts/make_mra_mask.py makes one that leaves a membrane out),
+% classification_mask_file (default the mask), a mask in the particles' box under
+% which each particle's CC is computed again after the search and its class chosen
+% by it (Dynamo's file_mask_classification, table column 11), and symmetry
 % (default 'c1'), imposed about the box's z axis in every round.
 %
 % Dynamo imposes symmetry about the z axis through voxel N/2 (zero-based), and
@@ -127,6 +130,7 @@ if ~exist('last_lowpass', 'var'), last_lowpass = 22; end
 if ~exist('diameter', 'var'), diameter = 290; end
 if ~exist('lowpass_steps', 'var'), lowpass_steps = 'angstrom'; end
 if ~exist('mask_file', 'var'), mask_file = ''; end
+if ~exist('classification_mask_file', 'var'), classification_mask_file = ''; end
 if ~exist('symmetry', 'var'), symmetry = 'c1'; end
 if ~exist('axis_offset', 'var'), axis_offset = [0 0 0]; end
 if ~exist('global_rounds', 'var'), global_rounds = 0; end
@@ -150,6 +154,8 @@ if ~ischar(schedule) || ~any(strcmp(schedule, {'fixed', 'coarse_to_fine'})), err
 if ~ischar(lowpass_steps) || ~any(strcmp(lowpass_steps, {'fourier', 'angstrom'})), error('dynamo_mra_setup: lowpass_steps must be ''fourier'' or ''angstrom'''); end
 if ~ischar(symmetry) || isempty(regexp(symmetry, '^[cd][0-9]+$', 'once')), error('dynamo_mra_setup: symmetry must be like ''c1'' or ''c4'''); end
 if ~ischar(mask_file), error('dynamo_mra_setup: mask_file must be a file name'); end
+if ~ischar(classification_mask_file), error('dynamo_mra_setup: classification_mask_file must be a file name'); end
+if ~isempty(classification_mask_file) && one_map, error('dynamo_mra_setup: classification_mask_file chooses between channels; seeds = {''map''} has one'); end
 if ~isnumeric(axis_offset) || ~any(numel(axis_offset) == [2 3]) || ~all(isfinite(axis_offset)), error('dynamo_mra_setup: axis_offset must be [dx dy] or [dx dy dz] in px, as scripts/rotational_symmetry.py prints it'); end
 axis_offset = [axis_offset(:)' zeros(1, 3 - numel(axis_offset))];
 if ~isscalar(global_rounds) || ~any(global_rounds == 0:(1 + 4 * strcmp(schedule, 'coarse_to_fine'))), error('dynamo_mra_setup: global_rounds must be a whole number from 0 to the schedule''s rounds (5 for coarse_to_fine, 1 for fixed)'); end
@@ -185,12 +191,15 @@ if isempty(mask_file) && isempty(mask_radius), mask_radius = round(diameter / 2 
 if isempty(mask_file) && mask_radius + mask_edge > box / 2, error('dynamo_mra_setup: a mask of %g px with a %g px edge does not fit the %d px box; give a smaller mask_radius or diameter', mask_radius, mask_edge, box); end
 if ~isempty(mask_file) && ~exist(mask_file, 'file'), error('dynamo_mra_setup: no mask_file %s', mask_file); end
 if ~isempty(mask_file) && ~isequal(size(dread(mask_file)), [box box box]), error('dynamo_mra_setup: mask_file %s is not a %d px box like the particles', mask_file, box); end
+if ~isempty(classification_mask_file) && ~exist(classification_mask_file, 'file'), error('dynamo_mra_setup: no classification_mask_file %s', classification_mask_file); end
+if ~isempty(classification_mask_file) && ~isequal(size(dread(classification_mask_file)), [box box box]), error('dynamo_mra_setup: classification_mask_file %s is not a %d px box like the particles', classification_mask_file, box); end
 
 % Soft sphere about the particles' centre, (N + 1) / 2 in Dynamo's one-based
 % voxels, where the export puts them: ones out to mask_radius, then a soft edge
 % of mask_edge voxels (18 and 2: 0.5 at 19.7 px, 385 A across at bin8 for the
 % 80S). The same mask aligns, classifies and smooths, as in the CZII MRA arms.
-% A mask_file given instead is used as it is, for all three.
+% A mask_file given instead is used as it is, for all three; a
+% classification_mask_file takes over classifying.
 if isempty(mask_file), mask_file = sprintf('mra_mask_r%g_e%g.em', mask_radius, mask_edge); mask_note = sprintf('sphere %g px with a %g px edge', mask_radius, mask_edge); else, mask_note = mask_file; end
 if ~exist(mask_file, 'file'), dwrite(dynamo_sphere(mask_radius, box, (box + 1) / 2 * [1 1 1], mask_edge), mask_file); end
 
@@ -226,7 +235,7 @@ dynamo_vpr_put(project, '-template', inputs{1});
 dynamo_vpr_put(project, '-table', inputs{2});
 dynamo_vpr_put(project, '-fmask', inputs{3});
 dynamo_vpr_put(project, '-mask', mask_file);
-dynamo_vpr_put(project, '-cmask', mask_file);
+if isempty(classification_mask_file), dynamo_vpr_put(project, '-cmask', mask_file); else, dynamo_vpr_put(project, '-cmask', classification_mask_file); mask_note = [mask_note ', classified under ' classification_mask_file]; end
 dynamo_vpr_put(project, '-smask', mask_file);
 
 % One Dynamo round per stage of the search. In every round but the global ones:
@@ -263,4 +272,4 @@ if isempty(global_step), step_note = 'in each round''s own step'; else, step_not
 if global_full_box, step_note = [step_note ' at the full box']; end
 if one_map, seed_note = ['the map ' reference_file ' alone']; else, seed_note = strjoin(seeds, ' '); end
 fprintf('dynamo_mra_setup: project %s is ready, seeds %s, schedule %s (%s steps), %d global round(s) %s, cones %s step(s) wide, mask %s, symmetry %s, axis moved from centre + [%g %g %g] px, %d cores, %s, particles from %s\n', project, seed_note, schedule, lowpass_steps, global_rounds, step_note, mat2str(cone_steps(:)'), mask_note, symmetry, axis_offset, cores, device_note, data_folder);
-clear project seeds cores mask_radius mask_edge mask_file mask_note symmetry axis_offset global_rounds global_step global_full_box step_note schedule first_lowpass last_lowpass diameter lowpass_steps reference_file one_map seed_note cone_steps data_folder gpus device_note
+clear project seeds cores mask_radius mask_edge mask_file classification_mask_file mask_note symmetry axis_offset global_rounds global_step global_full_box step_note schedule first_lowpass last_lowpass diameter lowpass_steps reference_file one_map seed_note cone_steps data_folder gpus device_note

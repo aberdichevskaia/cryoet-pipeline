@@ -246,3 +246,54 @@ def test_threads_take_rows_in_order_and_read_at_most_twice_their_number_ahead():
         seen.append(value)
     assert seen == [i * i for i in range(20)]
     assert list(core._in_order(lambda i: -i, iter([(1,), (2,)]), 1)) == [-1, -2]
+
+
+def _scripted_search(scores):
+    """A search that leaves every particle at its start and gives channel after channel
+    the CC `scores` names for it."""
+    calls = iter(scores)
+
+    def search(particles, reference, mask, starts, tilts, settings, workers=1):
+        score = next(calls)
+        return [(np.asarray(angles, float), np.asarray(shift, float), score)
+                for angles, shift in starts]
+
+    return search
+
+
+def test_a_classification_mask_assigns_by_the_ccs_under_it_and_only_when_it_is_another():
+    # Two references alike but for a blob; the particles are made from the second. The
+    # search's CCs favour the first, the CCs under a block around the blob the second.
+    rng = np.random.default_rng(3)
+    first = _granular_phantom(BOX, seed=7).numpy().astype(float)
+    z, y, x = np.indices((BOX,) * 3)
+    second = first + 2 * first.std() * np.exp(-((z - 12) ** 2 + (y - 16) ** 2 + (x - 7) ** 2)
+                                               / 4.5)
+    angles = random_angles(rng, 6)
+    particles = [particle(second, pose, rng, 0.2) for pose in angles]
+    block = np.zeros((BOX,) * 3)
+    block[8:17, 12:21, 3:12] = 1
+    mask = soft_sphere()
+    arguments = (particles, {1: first, 2: second},
+                 {k: (angles, np.zeros((6, 3))) for k in (1, 2)}, [(-60, 60)] * 6, mask, FAST)
+
+    def iteration(classification_mask):
+        return mra.mra_iteration(*arguments, search=_scripted_search([0.9, 0.1]),
+                                 classification_mask=classification_mask)
+
+    by_search = iteration(None)
+    assert list(by_search.assignment) == [1] * 6
+    assert by_search.searches[1].classification is None
+    # The alignment mask given again: Dynamo's plugin compares them voxel for voxel.
+    assert list(iteration(mask.copy()).assignment) == [1] * 6
+
+    classified = iteration(block)
+    assert list(classified.assignment) == [2] * 6
+    assert classified.surviving == [2]
+    for k in (1, 2):
+        # The search's own CCs stay; the class came from the CCs under the block.
+        assert list(classified.searches[k].correlations) == [0.9, 0.1][k - 1:k] * 6
+        expected = core.classification_ccs(particles, arguments[1][k], angles,
+                                           np.zeros((6, 3)), [(-60, 60)] * 6, block)
+        np.testing.assert_array_equal(classified.searches[k].classification, expected)
+    assert (classified.searches[2].classification > classified.searches[1].classification).all()

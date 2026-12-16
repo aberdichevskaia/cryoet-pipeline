@@ -569,7 +569,7 @@ checks the files and the answers on the imports' lists before the queue.
   `global_rounds`, `global_step_deg`, `angular_step_deg`, `global_full_box`,
   `cone_steps`, `inplane_range_deg`, `inplane_step_deg`, `refine_factor`,
   `search_box_px`, `antialias`, `shift_limit_px`, `shift_centre`; `mask_radius_px`,
-  `mask_edge_px`, `mask_file`;
+  `mask_edge_px`, `mask_file`, `classification_mask_file`;
   `decoy_label`; and, to run classes of an earlier run again, `from_run`,
   `from_classes`, `from_iteration`, `start_poses`.
 - Defaults: seeds subset, subset, noise; five rounds from 2 × to 1.1 × the

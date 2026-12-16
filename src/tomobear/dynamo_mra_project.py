@@ -103,6 +103,10 @@ class MraPlan:
     setup: dict[str, Any] | None = None
     """What the pipeline's setup made the plan from, when it made it
     (`mra_setup.plan_from_export`); the run keeps it as `settings/setup.json`."""
+    classification_mask: np.ndarray | None = None
+    """The mask the particles are classified under, when it is not `soft_mask`
+    (Dynamo's file_mask_classification; `dynamo_mra.mra_iteration`). None: the search's
+    own CC, under the alignment mask."""
 
 
 _REFUSED = {
@@ -167,6 +171,13 @@ def plan_from_dynamo(project: Path, *, iterations: int | None = None) -> MraPlan
     table = table[np.argsort(table[:, TAG], kind="stable")]
     soft_mask = read_em(settings / "mask.em").astype(float)
     box = soft_mask.shape[0]
+    # Dynamo copies file_mask_classification here when it unfolds the project; the
+    # plugin classifies by column 11 when it is not the alignment mask voxel for voxel.
+    classifying = settings / "mask_classification.em"
+    classification_mask = (read_em(classifying).astype(float) if classifying.exists()
+                           else None)
+    if classification_mask is not None and np.array_equal(classification_mask, soft_mask):
+        classification_mask = None
     cards = []
     number = 1
     while iterations is None or number <= iterations:
@@ -197,7 +208,7 @@ def plan_from_dynamo(project: Path, *, iterations: int | None = None) -> MraPlan
         source=project, particles=particles, table=table, references=references,
         reference_notes=notes, soft_mask=soft_mask,
         settings=[_card_settings(card, box, index) for index, card in enumerate(cards, 1)],
-        cards=cards, mra=mra, seed_groups=groups,
+        cards=cards, mra=mra, seed_groups=groups, classification_mask=classification_mask,
     )
 
 
@@ -285,7 +296,9 @@ def _write_vpr(path: Path, plan: MraPlan, name: str, destination: str, box: int,
     card: dict[str, Any] = {
         "name_project": name, "folder_data": _folder(plan).name,
         "file_template_initial": f"{name}_seeds", "file_mask": f"{name}/settings/mask.em",
-        "file_mask_classification": f"{name}/settings/mask.em",
+        "file_mask_classification": (f"{name}/settings/mask.em"
+                                     if plan.classification_mask is None
+                                     else f"{name}/settings/mask_classification.em"),
         "file_mask_smoothing": f"{name}/settings/mask.em", "feature_data_sidelength": box,
         "feature_extension_data": "mrc" if any(_folder(plan).glob("*.mrc")) else "em",
         "destination": destination, "how_many_processors": 1, "apix": spacing or 1,
@@ -377,6 +390,8 @@ def _write_start(plan: MraPlan, out: Path, destination: str, spacing: float | No
         (out / "settings").mkdir(parents=True, exist_ok=True)
         (out / "settings" / "setup.json").write_text(json.dumps(plan.setup, indent=1) + "\n")
     write_em(out / "settings" / "mask.em", plan.soft_mask)
+    if plan.classification_mask is not None:
+        write_em(out / "settings" / "mask_classification.em", plan.classification_mask)
     starting = out / "results" / "ite_0001" / "starting_values"
     for channel in plan.references:
         _write_table(starting / f"starting_table_ref_{channel:03d}_ite_0001.tbl",
@@ -429,6 +444,11 @@ def _finished(plan: MraPlan, out: Path) -> int:
     mask = settings / "mask.em"
     if not mask.exists() or not _same_map(read_em(mask), plan.soft_mask):
         differ.append("mask")
+    classifying = settings / "mask_classification.em"
+    if (classifying.exists() != (plan.classification_mask is not None)
+            or (plan.classification_mask is not None
+                and not _same_map(read_em(classifying), plan.classification_mask))):
+        differ.append("classification mask")
     starting = out / "results" / "ite_0001" / "starting_values"
     for channel in plan.references:
         table = starting / f"starting_table_ref_{channel:03d}_ite_0001.tbl"
@@ -517,7 +537,8 @@ def _iterate(plan: MraPlan, out: Path, particles: list[np.ndarray],
                   for channel in references}
         step = mra_iteration(particles, references, starts, tilt_ranges, plan.soft_mask,
                              settings, fmin=1, workers=workers, search=timed_search,
-                             assembly="mra" if plan.mra[number - 1] else "project")
+                             assembly="mra" if plan.mra[number - 1] else "project",
+                             classification_mask=plan.classification_mask)
         seconds = time.perf_counter() - clock
         finished = datetime.now()
         for channel in step.computed:
@@ -526,6 +547,8 @@ def _iterate(plan: MraPlan, out: Path, particles: list[np.ndarray],
             if rows.shape[1] < TABLE_COLUMNS:
                 rows = np.pad(rows, ((0, 0), (0, TABLE_COLUMNS - rows.shape[1])))
             rows[:, 3:6], rows[:, 6:9], rows[:, CC] = found.shifts, found.angles, found.correlations
+            if found.classification is not None:
+                rows[:, CC + 1] = found.classification
             rows[:, AVERAGED] = (step.assignment == channel).astype(float)
             rows[:, CLASS] = step.assignment
             _write_table(averages / f"refined_table_ref_{channel:03d}_ite_{number:04d}.tbl",

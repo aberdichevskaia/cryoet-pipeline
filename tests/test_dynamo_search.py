@@ -1257,3 +1257,60 @@ def test_a_closed_cone_keeps_the_axis_at_every_level():
     assert found.angles[2] != pytest.approx(start[2])
     assert [level["candidate_count"] for level in found.levels][1:] == [5, 5]
     assert core.grid_reach_deg(settings) == pytest.approx(15 + 5 + 2.5)
+
+
+def _classification_case():
+    """A phantom turned into a particle's frame and cut by its wedge, the pose it was
+    turned by, and a mask well inside the box's sphere."""
+
+    reference = _granular_phantom(16).numpy().astype(float)
+    angles, tilts = np.array([40.0, 70.0, -25.0]), (-55.0, 60.0)
+    turned, _ = core.resample(reference, angles)
+    particle = core.apply_filter(turned, core.wedge(16, tilts))
+    z, y, x = np.indices((16,) * 3) - 8
+    inside = (np.sqrt(x * x + y * y + z * z) < 6).astype(float)
+    return particle, reference, angles, tilts, inside
+
+
+def test_the_classification_cc_is_high_at_the_particles_pose_only():
+    particle, reference, angles, tilts, inside = _classification_case()
+    there = core.classification_cc(particle, reference, angles, (0, 0, 0), tilts, inside)
+    elsewhere = core.classification_cc(particle, reference, angles + [0, 30, 0], (0, 0, 0),
+                                       tilts, inside)
+    assert there > 0.95 and elsewhere < there - 0.05
+
+
+def test_the_classification_cc_is_minus_one_where_nothing_is_correlated():
+    # Dynamo's dynamo_data_CC sets a NaN correlation to -1: here an empty mask.
+    particle, reference, angles, tilts, inside = _classification_case()
+    assert core.classification_cc(particle, reference, angles, (0, 0, 0), tilts,
+                                  np.zeros_like(inside)) == -1.0
+
+
+def test_the_classification_cc_reads_the_particle_inside_the_boxs_sphere_only():
+    # Measured against dynamo_data_CC (scripts/dynamo_classification_cc_check.py): what
+    # lies in the particle's corners does not count, even under a whole-box mask.
+    # At the identity pose the particle's corners stay in the corners.
+    _, reference, _, tilts, _ = _classification_case()
+    particle = core.apply_filter(reference, core.wedge(16, tilts))
+    cornered = particle.copy()
+    cornered[:2, :2, :2] += 5.0
+    whole = np.ones_like(particle)
+    for sphere, same in ((True, True), (False, False)):
+        values = [core.classification_cc(volume, reference, (0, 0, 0), (0, 0, 0), tilts, whole,
+                                         particle_sphere=sphere)
+                  for volume in (particle, cornered)]
+        assert (values[0] == pytest.approx(values[1], abs=1e-12)) is same
+
+
+def test_classification_ccs_are_each_particles_own_in_order_on_any_number_of_workers():
+    particle, reference, angles, tilts, inside = _classification_case()
+    particles = [particle, np.roll(particle, 1, axis=0), particle]
+    poses = np.array([angles, angles, angles + [0, 30, 0]])
+    shifts = np.zeros((3, 3))
+    one = core.classification_ccs(particles, reference, poses, shifts, [tilts] * 3, inside)
+    expected = [core.classification_cc(volume, reference, pose, (0, 0, 0), tilts, inside)
+                for volume, pose in zip(particles, poses, strict=True)]
+    np.testing.assert_array_equal(one, expected)
+    np.testing.assert_array_equal(core.classification_ccs(particles, reference, poses, shifts,
+                                                          [tilts] * 3, inside, workers=2), one)

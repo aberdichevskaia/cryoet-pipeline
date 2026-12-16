@@ -901,6 +901,7 @@ def make_plan(
     mask_radius: float | None = None,
     mask_edge: float = 2.0,
     mask_file: Path | None = None,
+    classification_mask_file: Path | None = None,
     global_rounds: int = 0,
     global_step: float | None = None,
     global_full_box: bool = False,
@@ -934,8 +935,12 @@ def make_plan(
     from `reference_file` in one channel without MRA. The mask is a sphere of
     `mask_radius` px (the particle's radius from `diameter` plus 3 px unless given)
     with a soft edge of `mask_edge` px, or `mask_file`; it aligns, classifies and
-    averages. The search is `search_rounds`', every particle kept within `shift_limit`
-    px of its box centre in every round (`SHIFT_LIMIT`). The limit changes only what
+    averages, unless `classification_mask_file` gives the mask the particles are
+    classified under (Dynamo's file_mask_classification: each particle's CC at its
+    found pose under it, `dynamo_mra.mra_iteration`), an input of the setup then, by
+    its contents, and none of its variables. The search is `search_rounds`', every
+    particle kept within `shift_limit` px of its box centre in every round
+    (`SHIFT_LIMIT`). The limit changes only what
     the iterations search, which each iteration's record holds whole; it is not one of
     the setup's variables, whose results it does not touch. `workers` threads average
     the seeds (`average_class`), which do not depend on it, so it is no variable either.
@@ -1056,6 +1061,26 @@ def make_plan(
         mask = soft_sphere(mask_radius, box, mask_edge)
         mask_note = f"sphere {mask_radius:g} px with a {mask_edge:g} px edge"
     mask = mask.astype(np.float32).astype(float)
+    classification_mask = None
+    if classification_mask_file is not None:
+        classification_mask_file = Path(classification_mask_file).resolve()
+        if not classification_mask_file.exists():
+            raise ValueError(f"no classification_mask_file {classification_mask_file}")
+        if len(seeds) < 2:
+            raise ValueError("classification_mask_file chooses between channels; one seed "
+                             "has one channel to put every particle in")
+        classification_mask = read_map(classification_mask_file)
+        if classification_mask.shape != (box,) * 3:
+            raise ValueError(f"classification_mask_file {classification_mask_file} is not a "
+                             f"{box} px box like the particles")
+        if not np.any(classification_mask):
+            raise ValueError(f"classification_mask_file {classification_mask_file} is 0 "
+                             "everywhere")
+        classification_mask = classification_mask.astype(np.float32).astype(float)
+        if np.array_equal(classification_mask, mask):
+            classification_mask = None  # Dynamo then classifies by the search's CC too
+        else:
+            mask_note += f"; classified under {classification_mask_file}"
     searches = search_rounds(
         box, pixel_size, schedule=schedule, first_lowpass=first_lowpass,
         last_lowpass=last_lowpass, diameter=diameter, lowpass_steps=lowpass_steps,
@@ -1155,6 +1180,8 @@ def make_plan(
             "rounds": [r.record() for r in searches],
         },
     }
+    if classification_mask_file is not None:
+        setup["files"]["classification_mask_file"] = str(classification_mask_file)
     if angular_steps is not None:
         setup["variables"]["angular_step_deg"] = [round_.step for round_ in searches]
     if lowpass is not None:
@@ -1172,7 +1199,7 @@ def make_plan(
         table=table,
         references=references, reference_notes=notes, soft_mask=mask, settings=settings,
         cards=cards, mra=mra, seed_groups=np.column_stack([particles.tags, group]),
-        setup=setup,
+        setup=setup, classification_mask=classification_mask,
     )
 
 

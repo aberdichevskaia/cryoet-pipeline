@@ -69,7 +69,10 @@
 # (refine_factor, 2 unless given: each refinement level's range in steps of the level
 # before, the step halving whatever it is) and SEARCH_BOX (px, even, dim: the box a
 # round searches in, the full box unless given and the global rounds' smaller one; not
-# with GLOBAL_FULL_BOX). CONE_STEPS=0 keeps each particle's axis. EARLY_STOP=fsc ends a round once no class's
+# with GLOBAL_FULL_BOX). CONE_STEPS=0 keeps each particle's axis.
+# CLASSIFICATION_MASK (a file in the particles' box; Dynamo's mask_classification)
+# chooses each particle's class by its correlations under that mask, computed again
+# after the search; the searches and the averages keep the mask. EARLY_STOP=fsc ends a round once no class's
 # even/odd FSC at 0.5 reaches a finer shell than its best for STOP_PATIENCE iterations
 # in a row (1 unless given) and goes on with the next round; unset, every iteration is
 # computed (src/tomobear/mra_stop.py). SYMMETRY_EXPANSION=4 (not Dynamo's) reads every particle four
@@ -179,7 +182,8 @@ if [[ -n "${SOURCE:-}" || -n "${EXPORT:-}" || -n "${SPLIT:-}" ]]; then
                 GLOBAL_STEP GLOBAL_FULL_BOX CONE_STEPS SHIFT_LIMIT ANTIALIAS DATA_FOLDER \
                 SYMMETRY_EXPANSION SYMMETRY_AXIS_OFFSET ROUNDS ITERATIONS_PER_ROUND \
                 REFINE_LEVELS EARLY_STOP STOP_PATIENCE ANGULAR_STEP LOWPASS HIGHPASS \
-                INPLANE_RANGE INPLANE_STEP REFINE_FACTOR SEARCH_BOX SHIFT_CENTRE; do
+                INPLANE_RANGE INPLANE_STEP REFINE_FACTOR SEARCH_BOX SHIFT_CENTRE \
+                CLASSIFICATION_MASK; do
             if [[ -n "${!variable:-}" ]]; then
                 echo "REFUSED: $variable is set, but a lane's MRA takes its settings from" \
                      "[mra] in $CONFIG; unset it" >&2
@@ -298,7 +302,8 @@ if [[ -n "${SOURCE:-}${EXPORT:-}${SPLIT:-}" ]]; then
             EARLY_STOP:--early-stop STOP_PATIENCE:--stop-patience \
             ANGULAR_STEP:--angular-step LOWPASS:--lowpass HIGHPASS:--highpass \
             INPLANE_RANGE:--inplane-range INPLANE_STEP:--inplane-step \
-            REFINE_FACTOR:--refine-factor SEARCH_BOX:--search-box SHIFT_CENTRE:--shift-centre; do
+            REFINE_FACTOR:--refine-factor SEARCH_BOX:--search-box SHIFT_CENTRE:--shift-centre \
+            CLASSIFICATION_MASK:--classification-mask; do
         variable=${pair%%:*}
         if [[ -n "${!variable:-}" ]]; then from+=("${pair#*:}" "${!variable}"); fi
     done

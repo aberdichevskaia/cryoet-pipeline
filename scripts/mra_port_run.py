@@ -233,12 +233,15 @@ _SETUP_OPTIONS = (
     "symmetry_expansion", "symmetry_axis_offset", "rounds", "iterations_per_round",
     "refine_levels", "early_stop", "stop_patience", "angular_step", "lowpass", "highpass",
     "inplane_range", "inplane_step", "refine_factor", "search_box", "shift_centre",
+    "classification_mask",
 )
 # What only a run the pipeline sets up has: each refused with a Dynamo project, whose
-# search is Dynamo's own.
+# search is Dynamo's own (and whose classification mask is its
+# settings/mask_classification.em).
 _NEW_RUN_OPTIONS = (
     "rounds", "iterations_per_round", "refine_levels", "angular_step", "lowpass", "highpass",
     "inplane_range", "inplane_step", "refine_factor", "search_box", "shift_centre",
+    "classification_mask",
 )
 
 
@@ -349,6 +352,7 @@ def new_run(args: argparse.Namespace) -> int:
         first_lowpass=args.first_lowpass, last_lowpass=args.last_lowpass,
         diameter=args.diameter, lowpass_steps=args.lowpass_steps,
         mask_radius=args.mask_radius, mask_edge=args.mask_edge, mask_file=args.mask_file,
+        classification_mask_file=args.classification_mask,
         global_rounds=args.global_rounds, global_step=args.global_step,
         global_full_box=args.global_full_box,
         cone_steps=[float(step) for step in args.cone_steps.split()],
@@ -481,6 +485,10 @@ def main() -> int:
     setup.add_argument("--mask-edge", type=float, default=2.0, help="px")
     setup.add_argument("--mask-file", type=Path, default=None,
                        help="a mask of any shape in the particles' box, instead of the sphere")
+    setup.add_argument("--classification-mask", type=Path, default=None,
+                       help="a second mask in the particles' box: each particle's class is "
+                            "chosen by its correlations under it, computed again after the "
+                            "search (Dynamo's mask_classification); default the mask")
     setup.add_argument("--global-rounds", type=int, default=0,
                        help="the first rounds that search every orientation")
     setup.add_argument("--global-step", type=float, default=None,

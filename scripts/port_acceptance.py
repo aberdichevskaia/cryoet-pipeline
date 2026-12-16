@@ -12,7 +12,10 @@ starting reference (results/ite_N/starting_values; where missing, the iteration
 before's refined table and average, which they are), the soft mask and the
 iteration's card. They go through `dynamo_mra.mra_iteration` as in a pipeline run:
 the box resized to the card's dim, each reference prepared, every channel's search,
-the shifts brought back to the box, the assignment by the highest CC. The particles
+the shifts brought back to the box, the assignment by the highest CC: Dynamo's column
+10, or, in a project whose classification mask (settings/mask_classification.em) is
+not its alignment mask, column 11, each particle's CC computed again under that mask
+at its found pose (dpkproject.recomputeCC). The particles
 are a seeded sample, the same at every iteration and on every device. The kernel is
 --device's: numpy (float64 on --workers processes, every CPU of the job unless
 given: the CPU path) or torch on cuda (the job's GPUs), cpu or mps, float32 unless
@@ -33,6 +36,9 @@ For each iteration it prints
   scores, the port's fault. A CC of exactly 1 on either side is the subpixel
   spline overshooting and set to 1, as Dynamo sets it: its formula is unstable
   and the overshoot does not repeat across machines;
+- with a classification mask, each particle's CC under it against Dynamo's column 11,
+  and how many particles Dynamo's own column 10 would have put in another class than
+  its column 11 did: none, and the classification mask changed nothing to check;
 - the sample's classes against Dynamo's;
 - unless --skip-averages, the averaging on every particle: each class averaged
   from Dynamo's own poses and members, against Dynamo's average inside r = n/2 - 2,
@@ -48,8 +54,10 @@ An iteration passes when
   run's iteration 1 on g2atan, 2026-10-29, gave 0.002 deg, 0.000 px and 2.5e-6);
 - at most 5% of them end elsewhere, each a near-tie, Dynamo stopping short or a
   spline at 1;
+- with a classification mask, the CCs under it at our poses are within 1e-4 of
+  Dynamo's (median), and at Dynamo's poses as its table holds them within 1e-5 each;
 - every sampled particle outside Dynamo's class ties between the two channels in
-  Dynamo's own CCs;
+  Dynamo's own CCs (column 11's with a classification mask);
 - the references and the search mask are prepared as Dynamo prepares them;
 - the averaging, where run, matches Dynamo's.
 The check passes when every iteration does; it prints PASS or FAIL last and exits 1
@@ -78,6 +86,8 @@ from tomobear.dynamo_mra_project import MraPlan, plan_from_dynamo, torch_search
 from tomobear.reports.dynamo_project import DYNAMO_TIME, read_em, read_map, read_table
 
 TAG, AVERAGED, CC, CLASS = 0, 2, 9, 33
+# Column 11: the CC under the classification mask, where the project has one.
+CLASSIFICATION_CC = CC + 1
 SHIFT, ANGLES, TILTS = slice(3, 6), slice(6, 9), slice(13, 15)
 
 # A search ending this close to Dynamo's pose ended where Dynamo's did.
@@ -85,6 +95,8 @@ SAME_DEG = SAME_PX = 0.1
 # CCs this close are alike: float32 against Dynamo's tables, which keep 5 digits.
 TIE = 1e-4
 MEDIAN_DEG, MEDIAN_PX, MEDIAN_CC = 0.01, 0.01, 1e-4
+# A CC computed at the table's own pose against the table's 5 significant digits.
+TABLE_CC = 1e-5
 # The share of searches that may end elsewhere, every one of them explained.
 APART = 0.05
 # A prepared reference against Dynamo's, as a fraction of its std (Dynamo's toys,
@@ -182,15 +194,12 @@ def _candidates(settings: core.SearchSettings, start: np.ndarray, found: np.ndar
     refinement's about the winner (the final one stands in for each level's; the
     count barely depends on where a grid sits)."""
 
-    cone, cone_step = settings.cone_aperture, settings.cone_sampling
-    inplane, inplane_step = settings.inplane_range, settings.inplane_sampling
-    factor = settings.refine_factor
+    grid = (settings.cone_aperture, settings.cone_sampling, settings.inplane_range,
+            settings.inplane_sampling)
     total = 0
     for level in range(settings.refine + 1):
-        total += len(core.angle_list(start if level == 0 else found, cone, cone_step,
-                                     inplane, inplane_step))
-        cone, inplane = factor * cone_step, factor * inplane_step
-        cone_step, inplane_step = cone_step / factor, inplane_step / factor
+        total += len(core.angle_list(start if level == 0 else found, *grid))
+        grid = core.next_level(*grid, settings.refine_factor)
     return total
 
 
@@ -255,13 +264,21 @@ def _averages(iteration: Iteration, plan: MraPlan, project: Path) -> tuple[list[
     channels = iteration.channels
     if mra and len(channels) > 1:
         theirs = tables[channels[0]][:, CLASS].astype(int)
-        ours = assign({channel: tables[channel][:, CC] for channel in channels})
+        column = CLASSIFICATION_CC if plan.classification_mask is not None else CC
+        ours = assign({channel: tables[channel][:, column] for channel in channels})
         differ = int(np.sum(ours != theirs))
-        lines.append(f"classes from Dynamo's CCs: {len(theirs) - differ:,} of {len(theirs):,} "
-                     "as Dynamo's")
+        lines.append(f"classes from Dynamo's CCs (column {column + 1}): "
+                     f"{len(theirs) - differ:,} of {len(theirs):,} as Dynamo's")
         if differ:
             failures.append(f"{differ} particles assigned from Dynamo's own CCs differ from its "
                             "classes")
+        if plan.classification_mask is not None:
+            # What the classification mask decided: Dynamo's alignment CCs would have
+            # put these particles elsewhere.
+            aligned = assign({channel: tables[channel][:, CC] for channel in channels})
+            changed = int(np.sum(aligned != theirs))
+            lines.append(f"the classification mask moved {changed:,} of {len(theirs):,} "
+                         "particles: column 10 would have put them in another class")
     box = plan.soft_mask.shape[0]
     z, y, x = np.indices((box,) * 3) - box / 2
     inside = np.sqrt(x * x + y * y + z * z) <= box / 2 - 2
@@ -335,7 +352,8 @@ def check(iteration: Iteration, plan: MraPlan, project: Path, sample: np.ndarray
               for channel in channels}
     step = mra_iteration([volumes[tag] for tag in tags], iteration.references, starts, tilts,
                          plan.soft_mask, settings, fmin=1, workers=workers, search=timed,
-                         assembly="mra" if plan.mra[number - 1] else "project")
+                         assembly="mra" if plan.mra[number - 1] else "project",
+                         classification_mask=plan.classification_mask)
     searching = spent
 
     truth = {channel: _by_tag(iteration.refined[channel]) for channel in channels}
@@ -397,14 +415,44 @@ def check(iteration: Iteration, plan: MraPlan, project: Path, sample: np.ndarray
         failures.append(f"{len(apart)} of {len(distances)} searches end elsewhere, over "
                         f"{APART:.0%}")
 
+    classified = step.searches[channels[0]].classification is not None
+    if classified:
+        # Each particle's CC under the classification mask against Dynamo's column 11:
+        # at our pose, and at Dynamo's as its refined table holds it. recomputeCC reads
+        # that table back from its file, whose poses are rounded to 5 significant
+        # digits (0.005 deg on an angle over 100), so only the second is the same
+        # computation on the same numbers; the first differs by what the rounding moves.
+        gaps, again = [], []
+        for channel in channels:
+            ours = step.searches[channel].classification
+            rows = [truth[channel][tag] for tag in tags]
+            theirs = np.array([row[CLASSIFICATION_CC] for row in rows])
+            at_theirs = core.classification_ccs([volumes[tag] for tag in tags],
+                                           iteration.references[channel],
+                                           np.array([row[ANGLES] for row in rows]),
+                                           np.array([row[SHIFT] for row in rows]), tilts,
+                                           plan.classification_mask, workers=workers)
+            gaps += list(np.abs(ours - theirs))
+            again += list(np.abs(at_theirs - theirs))
+        lines.append(f"CCs under the classification mask, from Dynamo's column 11: at our "
+                     f"poses median {np.median(gaps):.1e}, max {max(gaps):.1e}; at its "
+                     f"table's poses median {np.median(again):.1e}, max {max(again):.1e}")
+        if np.median(gaps) > MEDIAN_CC:
+            failures.append(f"median CC under the classification mask {np.median(gaps):.3g} "
+                            f"from Dynamo's, over {MEDIAN_CC:g}")
+        if max(again) > TABLE_CC:
+            failures.append(f"a CC under the classification mask at Dynamo's pose "
+                            f"{max(again):.3g} from its column 11, over {TABLE_CC:g}")
     if len(channels) > 1:
         # A particle may land in another class only where Dynamo's own CCs for the two
         # channels tie.
+        column = CLASSIFICATION_CC if classified else CC
         dynamos = {tag: int(truth[channels[0]][tag][CLASS]) for tag in tags}
         moved = [(tag, int(mine)) for tag, mine in zip(tags, step.assignment, strict=True)
                  if int(mine) != dynamos[tag]]
         untied = [tag for tag, mine in moved
-                  if abs(float(truth[mine][tag][CC]) - float(truth[dynamos[tag]][tag][CC])) > TIE]
+                  if abs(float(truth[mine][tag][column])
+                         - float(truth[dynamos[tag]][tag][column])) > TIE]
         lines.append(f"sample's classes: {len(tags) - len(moved)} of {len(tags)} as Dynamo's"
                      + (f"; the others tie in Dynamo's CCs: {len(moved) - len(untied)} of "
                         f"{len(moved)}" if moved else ""))

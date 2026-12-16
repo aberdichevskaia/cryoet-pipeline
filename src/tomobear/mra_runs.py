@@ -150,7 +150,7 @@ def _setup_identity(plan: MraPlan) -> tuple[dict[str, Any], list[RunInput]]:
     inputs, _ = _particles_input(plan)
     if plan.setup is not None:
         files = plan.setup["files"]
-        for slot in ("reference_file", "mask_file"):
+        for slot in ("reference_file", "mask_file", "classification_mask_file"):
             if files.get(slot):
                 inputs.append(RunInput(slot=slot, path=files[slot],
                                        fingerprint=files_fingerprint([Path(files[slot])])))
@@ -158,6 +158,10 @@ def _setup_identity(plan: MraPlan) -> tuple[dict[str, Any], list[RunInput]]:
     project = plan.source
     state = sorted((project / "settings").glob("template_initial_ref_*.em"))
     state += [project / "settings" / "mask.em"]
+    if plan.classification_mask is not None:
+        # Only then: the runs of projects classified under their alignment mask keep
+        # their fingerprints.
+        state += [project / "settings" / "mask_classification.em"]
     state += sorted((project / "results" / "ite_0001" / "starting_values")
                     .glob("starting_table_ref_*_ite_0001.tbl"))
     inputs.append(RunInput(slot="dynamo_project", path=str(project),
@@ -493,6 +497,9 @@ def _write_setup(plan: MraPlan, add: Callable[..., Path]) -> None:
         _write_mrc(add(ArtifactKind.CLASS_REFERENCE, f"reference_{channel}.mrc"),
                    reference, spacing)
     _write_mrc(add(ArtifactKind.ALIGNMENT_MASK, "mask.mrc"), plan.soft_mask, spacing)
+    if plan.classification_mask is not None:
+        _write_mrc(add(ArtifactKind.CLASSIFICATION_MASK, "classification_mask.mrc"),
+                   plan.classification_mask, spacing)
 
 
 @dataclass(frozen=True)
@@ -561,7 +568,8 @@ def _write_iteration(plan: MraPlan, number: int, state: State, particles: Sequen
     clock = time.perf_counter()
     step = mra_iteration(particles, state.references, state.poses, tilt_ranges, plan.soft_mask,
                          plan.settings[number - 1], fmin=1, workers=workers, search=timed_search,
-                         assembly="mra" if plan.mra[number - 1] else "project")
+                         assembly="mra" if plan.mra[number - 1] else "project",
+                         classification_mask=plan.classification_mask)
     seconds = time.perf_counter() - clock
     rows = [(channel, step.searches[channel]) for channel in step.computed]
     columns = {
@@ -575,6 +583,11 @@ def _write_iteration(plan: MraPlan, number: int, state: State, particles: Sequen
         "cc": np.concatenate([found.correlations for _, found in rows]),
         "assigned": np.concatenate([step.assignment == channel for channel, _ in rows]),
     }
+    if all(found.classification is not None for _, found in rows):
+        # The CC each particle was classified by, Dynamo's column 11; only then, so a
+        # run classified by the search's own CC keeps the table it had.
+        columns["classification_cc"] = np.concatenate([found.classification
+                                                       for _, found in rows])
     write_particle_table(add(ArtifactKind.PARTICLE_TABLE, PARTICLES), columns,
                          _table_metadata(plan, f"each particle's pose in each channel after "
                                                f"iteration {number}, and its class"))

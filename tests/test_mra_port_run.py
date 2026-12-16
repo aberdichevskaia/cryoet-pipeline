@@ -10,10 +10,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+import numpy as np
 from test_dynamo_mra_project import _project
-from test_mra_setup import _export
+from test_mra_setup import _export, _write_mrc
 
 from tomobear.dynamo_mra_project import plan_from_dynamo, run_mra_project
+from tomobear.particle_tables import read_particle_table
 from tomobear.runs import completed
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -203,3 +205,28 @@ def test_a_run_begun_in_dynamos_layout_is_carried_on_in_it(tmp_path: Path) -> No
             "it") in result.stdout
     assert (run / "log.txt").read_text() == "iteration 1 ok\niteration 2 ok\n"
     assert not (run / "plan.json").exists()
+
+
+def test_a_classification_mask_is_asked_for_by_flag(tmp_path: Path) -> None:
+    export = _export(tmp_path)
+    block = np.zeros((16,) * 3)
+    block[3:11, 5:13, 2:9] = 1
+    path = _write_mrc(tmp_path / "block.mrc", block)
+    result = _run("--export", str(export), "--name", "mra_c", "--seeds", "noise noise",
+                  "--mask-radius", "5", "--schedule", "coarse_to_fine", "--rounds", "2",
+                  "--classification-mask", str(path), "--iterations", "1", "--device", "numpy")
+    assert result.returncode == 0, result.stderr
+    asked = json.loads((export / "mra_c" / "plan.json").read_text())
+    assert asked["setup"]["files"]["classification_mask_file"] == str(path.resolve())
+    assert (export / "mra_c" / "setup" / "classification_mask.mrc").exists()
+    columns, _ = read_particle_table(export / "mra_c" / "ite_0001" / "particles.parquet")
+    assert "classification_cc" in columns
+    # A Dynamo project classifies under its own settings/mask_classification.em; a
+    # lane's [mra] gives the mask.
+    project = _run(str(export / "mra_t"), "--classification-mask", str(path), "--device",
+                   "numpy")
+    assert (project.returncode == 2
+            and "--classification-mask sets up a new run" in project.stderr)
+    lane = _run("--config", str(tmp_path / "lane.toml"), "--source", str(tmp_path), "--series",
+                "a", "--name", "n", "--classification-mask", str(path))
+    assert lane.returncode == 2 and "leave out --classification-mask" in lane.stderr

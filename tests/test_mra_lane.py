@@ -194,6 +194,19 @@ def test_dynamos_round_settings_are_the_lanes_to_set():
     assert (one.low, one.step) == (23, 4.0)
 
 
+def test_a_classification_mask_is_the_lanes_to_give():
+    usual = lane_mra(_ryr1())
+    # Left out, None: a run asked for before the key compares the same.
+    assert usual.resolved(13.44)["classification_mask_file"] is None
+    assert usual.options(13.44)["classification_mask_file"] is None
+    assert not any(one.startswith("classes") for one in usual.describe(52, 13.44, 2384))
+    mra = lane_mra(_ryr1({"classification_mask_file": "masks/head.mrc"}))
+    assert mra.options(13.44)["classification_mask_file"] == Path("masks/head.mrc")
+    assert mra.resolved(13.44)["classification_mask_file"] == "masks/head.mrc"
+    assert ("classes      chosen under masks/head.mrc, the correlations computed again after "
+            "the search   (lane)") in mra.describe(52, 13.44, 2384)
+
+
 def test_early_stop_is_off_unless_the_lane_asks_for_it():
     usual = lane_mra(_ryr1())
     # Left out or 'off', None: a run asked for before the keys compares the same.
@@ -241,6 +254,8 @@ def test_early_stop_is_off_unless_the_lane_asks_for_it():
     ({"angular_step_deg": 9, "global_step_deg": 17}, "leave out global_step_deg"),
     ({"schedule": "fixed", "first_lowpass_angstrom": 30}, "for 'coarse_to_fine'"),
     ({"mask_file": "m.mrc", "mask_radius_px": 10}, "replaces the sphere"),
+    ({"seeds": ["map"], "reference": "r.mrc", "classification_mask_file": "c.mrc"},
+     "chooses between channels"),
     ({"stop_patience": 2}, "goes with early_stop = 'fsc'"),
     ({"early_stop": "off", "stop_patience": 2}, "goes with early_stop = 'fsc'"),
     ({"early_stop": "fsc", "stop_patience": 0}, "greater than or equal to 1"),

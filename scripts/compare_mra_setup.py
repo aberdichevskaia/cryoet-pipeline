@@ -173,6 +173,7 @@ def _options(variables: dict[str, Any], export: Path) -> dict[str, Any]:
         options["cone_steps"] = steps if isinstance(steps, list) else [steps]
     options["reference_file"] = path("reference_file")
     options["mask_file"] = path("mask_file")
+    options["classification_mask_file"] = path("classification_mask_file")
     return options
 
 
@@ -211,6 +212,11 @@ def compare(ours: MraPlan, theirs: MraPlan) -> tuple[list[str], bool]:
     mask = _largest(ours.soft_mask - theirs.soft_mask, theirs.soft_mask) \
         if ours.soft_mask.shape == theirs.soft_mask.shape else np.inf
     check("mask", mask == 0, "identical" if mask == 0 else f"largest difference {mask:.2g}")
+    if ours.classification_mask is not None or theirs.classification_mask is not None:
+        same = (ours.classification_mask is not None and theirs.classification_mask is not None
+                and np.array_equal(ours.classification_mask, theirs.classification_mask))
+        check("classifying", same, "the classification mask: "
+              + ("identical" if same else "not the same, or in one of the two only"))
     pairs = zip(ours.settings, theirs.settings, strict=False)  # the counts are checked below
     searches = [number for number, (a, b) in enumerate(pairs, 1) if a != b]
     check("searches", len(ours.settings) == len(theirs.settings) and not searches

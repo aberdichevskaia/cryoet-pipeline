@@ -9,6 +9,7 @@ rounds scripts/dynamo_mra_setup.m printed for projects of the CZII export (box 4
 from dataclasses import replace
 from pathlib import Path
 
+import mrcfile
 import numpy as np
 import pytest
 from test_dynamo_mra_project import BOX, _project
@@ -525,3 +526,44 @@ def test_a_low_pass_list_is_a_variable_and_the_rest_reach_only_the_search(
         _plan(export, shift_centre="particle")
     with pytest.raises(ValueError, match=r"one per round \(5 rounds\)"):
         _plan(export, shift_limit=[3, 2])
+
+
+def _write_mrc(path: Path, volume: np.ndarray) -> Path:
+    with mrcfile.new(path, overwrite=True) as handle:
+        handle.set_data(volume.astype(np.float32))
+    return path
+
+
+def test_a_classification_mask_is_the_plans_and_the_setups_only_when_it_is_another(
+        tmp_path: Path) -> None:
+    export = _export(tmp_path)
+    block = np.zeros((BOX,) * 3)
+    block[3:11, 5:13, 2:9] = 1
+    path = _write_mrc(tmp_path / "block.mrc", block)
+    plan = _plan(export, classification_mask_file=path)
+    np.testing.assert_array_equal(plan.classification_mask, block)
+    assert plan.setup["files"]["classification_mask_file"] == str(path.resolve())
+    np.testing.assert_array_equal(plan.soft_mask, soft_sphere(5, BOX, 2).astype(float))
+    assert _plan(export).classification_mask is None
+    assert "classification_mask_file" not in _plan(export).setup["files"]
+    # The alignment mask again: Dynamo's plugin then classifies by the search's CC.
+    same = _write_mrc(tmp_path / "same.mrc", soft_sphere(5, BOX, 2))
+    assert _plan(export, classification_mask_file=same).classification_mask is None
+
+
+@pytest.mark.parametrize("volume, seeds, refusal", [
+    (None, ["subset", "blob", "noise"], "no classification_mask_file"),
+    (np.ones((BOX,) * 3), ["map"], "chooses between channels"),
+    (np.ones((BOX + 2,) * 3), ["subset", "blob", "noise"], f"is not a {BOX} px box"),
+    (np.zeros((BOX,) * 3), ["subset", "blob", "noise"], "is 0 everywhere"),
+])
+def test_a_classification_mask_that_cannot_classify_is_refused(
+        tmp_path: Path, volume, seeds, refusal) -> None:
+    export = _export(tmp_path)
+    path = tmp_path / "cmask.mrc"
+    if volume is not None:
+        _write_mrc(path, volume)
+    reference = _write_mrc(tmp_path / "map.mrc", np.ones((BOX,) * 3))
+    extra = {"reference_file": reference} if seeds == ["map"] else {}
+    with pytest.raises(ValueError, match=refusal):
+        _plan(export, seeds=seeds, classification_mask_file=path, **extra)

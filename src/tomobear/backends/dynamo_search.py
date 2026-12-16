@@ -708,6 +708,64 @@ def _particle_terms(mask, particle, angle, shift, tilts):
     return aligned, valid, rotated_wedge
 
 
+def classification_cc(particle, reference, angle, shift, tilts, mask, *,
+                      particle_sphere: bool = True) -> float:
+    """The CC Dynamo's MRA classifies a particle by when the project's classification
+    mask is not its alignment mask: `dpkproject.recomputeCC` -> `dynamo_data_CC`
+    (`localCC`, `localPearson`), written to table column 11 in place of the search's
+    column 10.
+
+    Not a search: the particle at the pose the search found, taken back to the
+    reference's frame (`dynamo_shift_rot` with the inverse pose, NaN where it left the
+    box); the reference (the iteration's starting reference, raw: no bandpass, no
+    normalization) filtered by the particle's wedge rotated likewise (`dynamo_rot`,
+    `dynamo_applyfiltermask`); their Pearson correlation over the voxels where `mask`
+    is not 0, a soft mask counting as its support, and the particle is defined there:
+    inside the box and inside the box's sphere, which the source does not say and
+    Dynamo 1.1.511 does (`particle_sphere`; measured 2026-12-16 with
+    scripts/dynamo_classification_cc_check.py: on a mask of the whole box, 2.8e-10 from
+    Dynamo's `o.CC` with the sphere and 1.7e-2 without; 4.1e-10 at most over three
+    masks and eight particles). NaN gives -1, as Dynamo's does.
+
+    Dynamo computes it at the poses as it wrote them to the refined table, rounded to
+    5 significant digits, and the port at the poses as found: on a Dynamo-computed
+    project (scripts/dynamo_classification_mask_check.py, 2026-12-16) the two differed
+    by up to 1.6e-4, and at Dynamo's rounded poses by its column's own 5e-6.
+    """
+
+    mask = _cube(mask)
+    inverse_angles = -_triple(angle)[::-1]
+    aligned, valid = resample(particle, inverse_angles, -_triple(shift),
+                              sphere=particle_sphere, coordinates_in_double=True)
+    rotated_wedge, _ = resample(wedge(len(mask), tilts), inverse_angles, sphere=True,
+                                coordinates_in_double=True)
+    filtered = np.fft.ifftn(np.fft.fftn(_cube(reference).astype(float))
+                            * np.fft.fftshift(rotated_wedge)).real
+    chosen = (mask != 0) & valid
+    if not chosen.any():
+        return -1.0  # Dynamo's NaN correlation, set to -1
+    x, y = aligned[chosen], filtered[chosen]
+    x, y = x - x.mean(), y - y.mean()
+    with np.errstate(invalid="ignore", divide="ignore"):
+        value = float(np.sum(x * y) / np.sqrt(np.sum(x * x) * np.sum(y * y)))
+    return -1.0 if np.isnan(value) else value
+
+
+def _classification_term(reference, mask, particle, angle, shift, tilts) -> float:
+    return classification_cc(particle, reference, angle, shift, tilts, mask)
+
+
+def classification_ccs(particles, reference, angles, shifts, tilt_ranges, mask, *,
+                       workers: int = 1) -> np.ndarray:
+    """`classification_cc` of every particle at its pose against one reference, in the
+    particles' order, on `workers` threads (`_in_order`): Dynamo's column 11 of one
+    channel's refined table."""
+
+    rows = zip(particles, angles, shifts, tilt_ranges, strict=True)
+    return np.array(list(_in_order(partial(_classification_term, reference, _cube(mask)),
+                                   rows, workers)), dtype=float)
+
+
 _T = TypeVar("_T")
 
 

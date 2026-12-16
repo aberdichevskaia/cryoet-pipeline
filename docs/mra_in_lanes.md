@@ -70,6 +70,7 @@ is refused, like any key nothing reads.
 | `shift_centre` | `"box"` | where the shift limit is measured from, one or one per round: `"box"`, the box centre (Dynamo's `area_search_modus` 1), or `"previous"`, the shift the iteration starts from (modus 2), so a particle can move further over the iterations |
 | `mask_radius_px`, `mask_edge_px` | the particle's radius + 3 px, 2 px | the sphere that aligns, classifies and averages |
 | `mask_file` | none | a mask of any shape in the particles' box, instead of the sphere |
+| `classification_mask_file` | the mask | a second mask in the particles' box: after each search, every particle's CC with every channel is computed again under it, and its class chosen by that CC; searches and averages keep the mask. Dynamo's `mask_classification` (table column 11). Not with `seeds = ["map"]` |
 | `decoy_label` | none | the label of decoy stacks of the same series, classified after the particles |
 | `from_run` | none | an earlier run of the project, whose classes are run again (below) |
 | `from_classes` | none | its classes, by number, as its report shows them |
@@ -128,6 +129,35 @@ Dynamo's own default factor 1.8 over three levels), four of them unlike the old 
 and a closed cone gave the particle back its starting axis. The project's
 `pipeline_align_one_particle.m` refines through the same function in the source; it was
 not run.
+
+`classification_mask_file` (2026-12-16) is Dynamo's classification mask. When a
+project's `mask_classification` is not its alignment mask voxel for voxel, Dynamo's
+MRA plugin (`dynamo_plugin_post_multireference_tutorial.m`) calls
+`dpkproject.recomputeCC` after the searches: each particle, at the pose a channel found
+for it, is correlated again with that channel's starting reference under the
+classification mask (`dynamo_data_CC`: the particle turned back into the reference's
+frame, the reference filtered by the particle's turned wedge, Pearson's correlation
+over the mask's nonzero voxels), table column 11, and the classes are chosen by it.
+The searches, the poses and the averages keep the alignment mask. The port computes
+the same (`dynamo_search.classification_cc`), writes it as column 11 of a Dynamo-layout
+run and as `classification_cc` in an iteration's particles.parquet, and records the
+mask as the setup's input and its `classification_mask.mrc`; left out, nothing changes.
+By hand it is `mra_port_run.py --classification-mask` or `CLASSIFICATION_MASK`;
+`dynamo_mra_setup.m` takes `classification_mask_file` too, and a Dynamo project
+classifies under its own `settings/mask_classification.em`. Measured with the
+installed Dynamo 1.1.511 on the Mac: `scripts/dynamo_classification_cc_check.py` set
+the CC beside `dynamo_data_CC`'s on 8 particles under 3 masks (largest difference
+4e-10, the particle read only inside the box's sphere, as Dynamo reads it), and
+`scripts/dynamo_classification_mask_check.py` had Dynamo compute a phantom project of
+two classes, 80 particles and 2 iterations with a block for a classification mask,
+which `scripts/port_acceptance.py` replayed: the same classes as Dynamo's for all 80
+in both iterations, where the block had moved 18 and 10 particles from the classes
+the search's CC gave. One difference remains: `recomputeCC` reads the refined table
+back from its file, whose poses are rounded to 5 significant digits, so Dynamo's
+column 11 is computed at poses up to 0.005 deg off the ones its search found. At
+those rounded poses the port's CC is column 11 to its own 5 digits (5e-6); at the
+exact poses it differed by up to 1.6e-4. The port does not round, as it does not
+round the poses between iterations either.
 
 **Early stop** (2026-12-08, `early_stop = "fsc"`, off by default) ends a round
 when its classes stop gaining, so its remaining iterations are not computed and the
