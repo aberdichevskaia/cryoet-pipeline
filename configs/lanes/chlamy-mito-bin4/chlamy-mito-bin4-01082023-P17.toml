@@ -11,9 +11,8 @@
 # of this dataset, unnamed. The authors also deposited this series' bin4 tomograms:
 # ctf3d_bin4/1660.rec and cryocare_bin4/1660.mrc, a same-tomogram reference.
 #
-# Pixel sizes: the stack keeps the EER header's pixel (1.9037 A on the 01082023
-# session; the 01112022 session's header not read yet); bin4 is ~7.6 A/px, the
-# paper's 7.84 A/px at the authors' 1.96 A.
+# Pixel size: the depositors' 1.96 A ([data] pixel_size_angstrom), so bin4 is the
+# paper's 7.84 A/px and the tomograms compare with the deposited ones.
 
 [lane]
 name = "chlamy-mito-bin4"
@@ -57,6 +56,11 @@ sbatch = ["--partition=normal", "--cpus-per-task=8", "--mem=32G"]
 [data]
 frames = "data/empiar-11830/frames"
 mdocs = "data/empiar-11830/mdocs"
+# EMPIAR-11830 declares 1.96 A for the tilt series (and 7.84 A for its bin4
+# tomograms), as the authors' tomolist.star does. The headers say otherwise: the
+# EER frames 1.9037 A on the 01082023 session, every mdoc 1.90 (PixelSpacing, two
+# decimals). Without this key the stack would keep the EER header's value.
+pixel_size_angstrom = 1.96
 
 [motion]
 backend = "motioncor3"
