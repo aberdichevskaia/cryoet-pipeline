@@ -120,7 +120,14 @@ A refinement level searches as Dynamo's `dynamo__multigrid_convention.m` does (t
 same in 1.1.511 and 1.1.591): the step halves, the range becomes `refine_factor` of
 the level before's steps, and a range of 0 stays 0. Until 2026-12-15 the port divided
 the step by `refine_factor` and opened a range of 0, which is the same only at the
-default factor 2 with both ranges open, as every run before had them.
+default factor 2 with both ranges open, as every run before had them. Measured the same
+day with the installed Dynamo 1.1.511 (`scripts/dynamo_refine_check.py`): its
+`dynamo_align` printed, level by level, the triplets and ranges the new rule gives in
+five cases (the default; a closed cone; factor 1.5; a closed in-plane range at factor 3;
+Dynamo's own default factor 1.8 over three levels), four of them unlike the old rule's,
+and a closed cone gave the particle back its starting axis. The project's
+`pipeline_align_one_particle.m` refines through the same function in the source; it was
+not run.
 
 **Early stop** (2026-12-08, `early_stop = "fsc"`, off by default) ends a round
 when its classes stop gaining, so its remaining iterations are not computed and the

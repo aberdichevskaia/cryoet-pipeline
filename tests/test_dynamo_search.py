@@ -1215,6 +1215,30 @@ def test_a_refinement_level_halves_the_step_whatever_the_factor():
     assert core.next_level(12.0, 6.0, 0.0, 6.0, 3.0) == (18.0, 3.0, 0.0, 3.0)
 
 
+# What Dynamo 1.1.511's dynamo_align printed for each level on the Mac, 2026-12-15
+# (scripts/dynamo_refine_check.py): (triplets, cone range, in-plane range), for cone and
+# in-plane range and step, refine and refine_factor, from old_angles 30 40 50. The rule
+# before 2026-12-15 gives the first level and the default case alike and the rest not.
+DYNAMO_LEVELS = [
+    ((15, 5, 15, 5, 2, 2.0), [(21, 15, 15), (100, 10, 10), (100, 5, 5)]),
+    ((0, 5, 30, 5, 2, 2.0), [(7, 0, 30), (5, 0, 10), (5, 0, 5)]),
+    ((30, 10, 30, 10, 2, 1.5), [(21, 30, 30), (21, 15, 15), (21, 7.5, 7.5)]),
+    ((12, 6, 0, 6, 2, 3.0), [(7, 12, 0), (39, 18, 0), (39, 9, 0)]),
+    ((20, 8, 20, 8, 3, 1.8), [(21, 20, 20), (21, 14.4, 14.4), (21, 7.2, 7.2), (21, 3.6, 3.6)]),
+]
+
+
+@pytest.mark.parametrize("case, printed", DYNAMO_LEVELS)
+def test_every_refinement_level_searches_the_grid_dynamo_printed(case, printed):
+    cr, cs, ir, ins, refine, factor = case
+    levels = []
+    for _ in range(refine + 1):
+        levels.append((len(core.angle_list([30.0, 40.0, 50.0], cr, cs, ir, ins)),
+                       round(cr, 2), round(ir, 2)))
+        cr, cs, ir, ins = core.next_level(cr, cs, ir, ins, factor)
+    assert levels == printed
+
+
 def test_a_closed_cone_keeps_the_axis_at_every_level():
     # Cone 0 with in-plane open: every level turns the particle about its starting axis
     # only, as Dynamo keeps a range of 0 closed; before 2026-12-15 the port opened it to

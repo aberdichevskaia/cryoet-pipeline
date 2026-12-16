@@ -529,7 +529,9 @@ def next_level(cone_range: float, cone_sampling: float, inplane_range: float,
     its step and a range of 0 stays 0, no search along it; a step is halved, whatever
     the factor. Until 2026-12-15 the port divided the step by the factor and widened a
     range of 0, the same as Dynamo only at Dynamo's factor 2 with both ranges open,
-    which is all any run used."""
+    which is all any run used. Measured 2026-12-15 against the installed 1.1.511's
+    `dynamo_align`, which refines through the same function: every level of five cases
+    (scripts/dynamo_refine_check.py, tests/test_dynamo_search.py DYNAMO_LEVELS)."""
 
     return (
         refine_factor * cone_sampling if cone_range != 0 else 0.0,
