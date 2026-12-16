@@ -7,11 +7,14 @@
 #SBATCH --mem=64G
 #SBATCH --time=04:00:00
 #
-# A short trial of the IsoNet2 step (docs/isonet2_backend.md, "Order of work").
-# It trains one network on the full tomograms of SERIES and restores each, then
-# prints what to check: the STAR IsoNet2 was given (tilt range, defocus), the
-# flip it was told, the registry entries, and which side of the wedge was
-# filled. It is not a control against the paper.
+# A run of the IsoNet2 step (docs/isonet2_backend.md, "Order of work"). It
+# trains one network on the tomograms of SERIES and restores each, then prints
+# what to check: the STAR IsoNet2 was given (tilt range, defocus), the method and
+# flip it was told, and which side of the wedge was filled. With the defaults it
+# is the short trial on full tomograms, not a control against the paper.
+#
+# METHOD=isonet2-n2n trains on the even and odd half tomograms instead; HALVES=1
+# makes them first (reconstruct-halves, needs IMOD: IMOD_DIR, or tilt on PATH).
 #
 # Submit from the root of the clone that holds the project, with the tomobear
 # env active. TOMOBEAR_SRC names the src folder of a checkout of branch isonet2,
@@ -21,7 +24,8 @@
 #   sbatch ../tomobear-isonet2/scripts/isonet2_trial.sbatch
 # Optional: EPOCHS (10), SAVE_INTERVAL (10), SUBTOMOS (per tomogram; default
 # 3000 over the number of series), ISONET2_MODULE (envs/isonet/v2.0-cu12.1),
-# OVERWRITE=1 (train and restore again under the same NAME).
+# OVERWRITE=1 (train, restore and make halves again under the same NAME),
+# METHOD (isonet2), MW_WEIGHT (IsoNet2's -1), CUBE (96), HALVES=1.
 
 # Empty arrays are expanded as ${A[@]+"${A[@]}"}: bash before 4.4 calls a
 # plain "${A[@]}" of an empty array unbound under set -u.
@@ -65,11 +69,34 @@ echo "its python:    $INTERPRETER -> $($INTERPRETER -c 'import sys; print(sys.ex
 $INTERPRETER -c 'import torch; print("its torch:    ", torch.__version__, "cuda", torch.cuda.is_available())'
 nvidia-smi -L
 
+METHOD=${METHOD:-isonet2}
+if [[ "${HALVES:-0}" == 1 ]]; then
+    if [[ -n "${IMOD_DIR:-}" ]]; then
+        set +u; source "$IMOD_DIR/IMOD-linux.sh"; set -u
+    fi
+    command -v tilt >/dev/null || { echo "HALVES=1 needs IMOD: set IMOD_DIR or put tilt on PATH" >&2; exit 1; }
+    echo "imod tilt:     $(command -v tilt)"
+fi
+
 MANIFESTS=()
 for series in $SERIES; do MANIFESTS+=(--manifest "$PROJECT/manifests/$series.json"); done
 VARIANT_ARGS=(); [[ -n "${VARIANT:-}" ]] && VARIANT_ARGS=(--variant "$VARIANT")
 SUBTOMO_ARGS=(); [[ -n "${SUBTOMOS:-}" ]] && SUBTOMO_ARGS=(--subtomos-per-tomogram "$SUBTOMOS")
 OVERWRITE_ARGS=(); [[ "${OVERWRITE:-0}" == 1 ]] && OVERWRITE_ARGS=(--overwrite)
+TRAIN_ARGS=(--method "$METHOD")
+[[ -n "${MW_WEIGHT:-}" ]] && TRAIN_ARGS+=(--mw-weight "$MW_WEIGHT")
+[[ -n "${CUBE:-}" ]] && TRAIN_ARGS+=(--cube-size "$CUBE")
+
+if [[ "${HALVES:-0}" == 1 ]]; then
+    echo "== half tomograms"
+    for series in $SERIES; do
+        SECONDS=0
+        "$TOMOBEAR" reconstruct-halves --manifest "$PROJECT/manifests/$series.json" \
+            --registry "$PROJECT/artifacts.json" ${VARIANT_ARGS[@]+"${VARIANT_ARGS[@]}"} \
+            ${OVERWRITE_ARGS[@]+"${OVERWRITE_ARGS[@]}"}
+        echo "$series took ${SECONDS} s"
+    done
+fi
 
 echo "== train"
 SECONDS=0
@@ -77,13 +104,14 @@ SECONDS=0
     --registry "$PROJECT/artifacts.json" --out "$PROJECT" --name "$NAME" \
     ${VARIANT_ARGS[@]+"${VARIANT_ARGS[@]}"} \
     --epochs "${EPOCHS:-10}" --save-interval "${SAVE_INTERVAL:-10}" \
-    ${SUBTOMO_ARGS[@]+"${SUBTOMO_ARGS[@]}"} \
+    ${SUBTOMO_ARGS[@]+"${SUBTOMO_ARGS[@]}"} "${TRAIN_ARGS[@]}" \
     --isonet2-gpu-id 0 --ncpus "${SLURM_CPUS_PER_TASK:-8}" \
     ${OVERWRITE_ARGS[@]+"${OVERWRITE_ARGS[@]}"}
 echo "training took ${SECONDS} s"
 echo "== what IsoNet2 was given ($PROJECT/restoration_models/$NAME/tomograms.star)"
 cat "$PROJECT/restoration_models/$NAME/tomograms.star"
-grep -E -- "--CTF_mode|--isCTFflipped" "$PROJECT/restoration_models/$NAME/refine.log" | head -2 || true
+grep -m 1 -o -E -- "--method [^ ]+|--CTF_mode [^ ]+|--isCTFflipped [^ ]+|--mw_weight [^ ]+|--cube_size [^ ]+" \
+    "$PROJECT/restoration_models/$NAME/refine.log" || true
 
 echo "== restore"
 for series in $SERIES; do

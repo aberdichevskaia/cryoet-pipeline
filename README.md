@@ -653,6 +653,9 @@ tomobear estimate-defocus-hint --manifest ... --registry ... --out outputs/dev \
 tomobear train-restoration --manifest a.json --manifest b.json --registry ... \
   --out outputs/dev --name trial --epochs 10 --save-interval 10
 tomobear restore-tomogram --manifest a.json --registry ... --out outputs/dev
+# Noise2Noise: even/odd half tomograms by tilt, then train on them.
+tomobear reconstruct-halves --manifest a.json --registry ...
+tomobear train-restoration ... --method isonet2-n2n --mw-weight 20
 ```
 
 ## Particle picking and subtomogram averaging

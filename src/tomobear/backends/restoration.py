@@ -11,6 +11,11 @@ model to one tomogram and registers the result as a `denoised_tomogram`, beside
 the tomogram it came from, which stays the one the pipeline's later steps take
 by default.
 
+Two methods. `isonet2` trains and predicts on full tomograms. `isonet2-n2n`
+(Noise2Noise) trains on the even and odd half tomograms of each series
+(reconstruct-halves); its prediction is IsoNet2's average of the two halves'
+predictions, registered as the restored version of the full tomogram.
+
 Whether the input was phase flipped is not a setting: it is what reconstruction
 recorded on the tomogram (`ctf_corrected`), handed to IsoNet2 as isCTFflipped at
 training and again at prediction, which must agree.
@@ -86,6 +91,8 @@ class RestorationInput:
     spherical_aberration_mm: float
     amplitude_contrast: float
     ctf_corrected: bool
+    halves: tuple[Artifact, Artifact] | None = None
+    """The even and odd half tomograms of `tomogram`, for isonet2-n2n."""
 
 
 class IsoNet2Trainer:
@@ -109,11 +116,10 @@ class IsoNet2Trainer:
             raise ValueError("training needs at least one tomogram")
         if subtomos_per_tomogram < 1:
             raise ValueError("subtomos_per_tomogram must be at least 1")
-        if settings.method != "isonet2":
-            raise ValueError(
-                "only method isonet2 (full tomograms) is wired so far; isonet2-n2n "
-                "needs the half tomograms of a tilt split"
-            )
+        n2n = settings.method == "isonet2-n2n"
+        if n2n:
+            for item in inputs:
+                _check_halves(item)
         _check_model_name(model_name)
         series = [item.tilt_series_id for item in inputs]
         if len(set(series)) != len(series):
@@ -130,7 +136,10 @@ class IsoNet2Trainer:
                 f"isCTFflipped {settings.is_ctf_flipped} contradicts the tomograms, "
                 f"which are {'' if is_flipped else 'not '}phase flipped"
             )
-        pixel = _common_pixel_size([item.tomogram for item in inputs])
+        pixel = _common_pixel_size(
+            [item.tomogram for item in inputs]
+            + [half for item in inputs for half in (item.halves or ()) if n2n]
+        )
         shapes = {
             item.tilt_series_id: _validate_input_tomogram(item.tomogram, item.tilt_series_id)
             for item in inputs
@@ -152,12 +161,13 @@ class IsoNet2Trainer:
             rows: list[StarTomogram] = []
             summary_rows: list[dict[str, Any]] = []
             for item in inputs:
-                path = tomogram_dir / f"{item.tilt_series_id}.mrc"
-                _write_isonet2_input(item.tomogram.path, path, voxel_spacing_angstrom=pixel)
+                full, half1, half2 = _write_inputs(item, tomogram_dir, pixel, n2n=n2n)
                 low, high = tilt_range(item.tilt_angles)
                 rows.append(
                     StarTomogram(
-                        full=path,
+                        full=full,
+                        half1=half1,
+                        half2=half2,
                         pixel_size_angstrom=pixel,
                         defocus_angstrom=item.defocus.defocus_angstrom,
                         voltage_kv=item.voltage_kv,
@@ -177,6 +187,7 @@ class IsoNet2Trainer:
                         "tilt_max_deg": high,
                         "defocus_angstrom": item.defocus.defocus_angstrom,
                         "defocus_view_angle_deg": item.defocus.angle_deg,
+                        "half_tomogram_ids": [half.id for half in item.halves or () if n2n],
                     }
                 )
             # The STAR names the tomograms by absolute path, so it is written
@@ -232,7 +243,8 @@ class IsoNet2Trainer:
             id=f"isonet2_model:{model_name}",
             kind=ArtifactKind.RESTORATION_MODEL,
             path=network_path,
-            parent_ids=[item.tomogram.id for item in inputs],
+            parent_ids=[item.tomogram.id for item in inputs]
+            + [half.id for item in inputs for half in (item.halves or ()) if n2n],
             pixel_spacing_angstrom=pixel,
             parameters={
                 "backend": self.name,
@@ -249,6 +261,9 @@ class IsoNet2Trainer:
                 "mw_weight": settings.mw_weight,
                 "subtomos_per_tomogram": subtomos_per_tomogram,
                 "input_tomogram_ids": [item.tomogram.id for item in inputs],
+                "half_tomogram_ids": [
+                    half.id for item in inputs for half in (item.halves or ()) if n2n
+                ],
                 "orientation": ORIENTATION_NOTE,
                 "star_path": str(run_dir / "tomograms.star"),
                 "summary_path": str(run_dir / "training.json"),
@@ -312,6 +327,10 @@ class IsoNet2RestorationBackend:
             raise ValueError("restoration_input describes another tomogram")
         _check_model_fits(model, item, voxel_spacing)
         model_name = str(model.parameters["model_name"])
+        method = str(model.parameters.get("method", "isonet2"))
+        n2n = method == "isonet2-n2n"
+        if n2n:
+            _check_halves(item)
         branch = _tomogram_branch(tomogram)
         overwrite = _bool_parameter(context, "overwrite", default=False)
         paths = _restoration_paths(
@@ -336,21 +355,21 @@ class IsoNet2RestorationBackend:
             temporary_root = Path(temporary_directory)
             isonet_input_dir = temporary_root / "isonet_input"
             isonet_output_dir = temporary_root / "isonet_output"
-            temporary_input = isonet_input_dir / f"{manifest.tilt_series_id}.mrc"
             temporary_star = temporary_root / "tomograms.star"
             temporary_zarr = temporary_root / f"{manifest.tilt_series_id}_restored.zarr"
             temporary_report = temporary_root / "isonet2_qc.json"
             isonet_input_dir.mkdir()
             isonet_output_dir.mkdir()
 
-            _write_isonet2_input(
-                tomogram.path, temporary_input, voxel_spacing_angstrom=voxel_spacing
-            )
+            # n2n predicts each half and averages them (IsoNet2's own predict).
+            full, half1, half2 = _write_inputs(item, isonet_input_dir, voxel_spacing, n2n=n2n)
             low, high = tilt_range(item.tilt_angles)
             write_tomograms_star(
                 [
                     StarTomogram(
-                        full=temporary_input,
+                        full=full,
+                        half1=half1,
+                        half2=half2,
                         pixel_size_angstrom=voxel_spacing,
                         defocus_angstrom=item.defocus.defocus_angstrom,
                         voltage_kv=item.voltage_kv,
@@ -416,7 +435,7 @@ class IsoNet2RestorationBackend:
             variant=variant_label(context),
             kind=ArtifactKind.DENOISED_TOMOGRAM,
             path=paths.restored_zarr,
-            parent_ids=[tomogram.id, model.id],
+            parent_ids=[tomogram.id, *(half.id for half in item.halves or () if n2n), model.id],
             shape=shape,
             dtype="float32",
             axis_order=AxisOrder.ZYX,
@@ -427,7 +446,8 @@ class IsoNet2RestorationBackend:
                 "tilt_series_id": manifest.tilt_series_id,
                 "tomogram_branch": branch.value,
                 "input_tomogram_id": tomogram.id,
-                "restoration_method": "isonet2",
+                "restoration_method": method,
+                "half_tomogram_ids": [half.id for half in item.halves or () if n2n],
                 "restoration_model_id": model.id,
                 "isonet2_model_path": str(model.path),
                 "is_ctf_flipped": is_flipped,
@@ -555,9 +575,50 @@ def _check_model_name(name: str) -> None:
 
 
 def _relocated(row: StarTomogram, old_root: Path, new_root: Path) -> StarTomogram:
-    if row.full is None:
-        return row
-    return StarTomogram(**{**row.__dict__, "full": new_root / row.full.relative_to(old_root)})
+    moved = {
+        key: new_root / value.relative_to(old_root)
+        for key in ("full", "half1", "half2", "mask")
+        if isinstance(value := getattr(row, key), Path) and value.is_relative_to(old_root)
+    }
+    return StarTomogram(**{**row.__dict__, **moved})
+
+
+def _write_inputs(
+    item: RestorationInput, folder: Path, pixel: float, *, n2n: bool
+) -> tuple[Path | None, Path | None, Path | None]:
+    """The volumes of one series as IsoNet2 reads them: the full one, or the halves."""
+
+    if not n2n:
+        path = folder / f"{item.tilt_series_id}.mrc"
+        _write_isonet2_input(item.tomogram.path, path, voxel_spacing_angstrom=pixel)
+        return path, None, None
+    assert item.halves is not None
+    paths = []
+    for half in item.halves:
+        path = folder / f"{item.tilt_series_id}_{half.parameters['tomogram_branch']}.mrc"
+        _write_isonet2_input(half.path, path, voxel_spacing_angstrom=pixel)
+        paths.append(path)
+    return None, paths[0], paths[1]
+
+
+def _check_halves(item: RestorationInput) -> None:
+    """The halves are the even and odd split of this very tomogram, in its frame."""
+
+    if item.halves is None:
+        raise ValueError(
+            f"{item.tomogram.id} has no half tomograms: isonet2-n2n trains on the even "
+            "and odd halves (reconstruct-halves)"
+        )
+    branches = [half.parameters.get("tomogram_branch") for half in item.halves]
+    if branches != ["even", "odd"]:
+        raise ValueError(f"expected the even then the odd half, got {branches}")
+    shape = _validate_input_tomogram(item.tomogram, item.tilt_series_id)
+    for half in item.halves:
+        if half.parameters.get("full_tomogram_id") != item.tomogram.id:
+            raise ValueError(f"{half.id} is not a half of {item.tomogram.id}")
+        half_shape = _validate_input_tomogram(half, item.tilt_series_id)
+        if half_shape != shape:
+            raise ValueError(f"{half.id} is {half_shape}, {item.tomogram.id} {shape}")
 
 
 def _common_pixel_size(tomograms: Sequence[Artifact]) -> float:

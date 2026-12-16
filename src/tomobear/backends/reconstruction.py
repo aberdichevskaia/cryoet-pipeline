@@ -117,37 +117,16 @@ class ImodTiltReconstructionBackend:
             temporary_report = temporary_root / "reconstruction_qc.json"
 
             write_tilt_angles_file(temporary_tilt_angles, tilt_angles)
-            command = [
-                str(executable),
-                "-input",
-                str(tilt_stack.path.resolve()),
-                "-output",
-                str(temporary_rec),
-                "-TILTFILE",
-                str(temporary_tilt_angles),
-                "-THICKNESS",
-                str(geometry.thickness_px),
-                "-XAXISTILT",
-                f"{geometry.x_axis_tilt_deg:.6f}",
-                "-SHIFT",
-                f"0.000000,{geometry.z_shift_px:.6f}",
-                "-RADIAL",
-                f"{radial_cutoff:.6f},{radial_falloff:.6f}",
-                "-FalloffIsTrueSigma",
-                "-MODE",
-                "2",
-                "-PERPENDICULAR",
-                "-AdjustOrigin",
-            ]
-            if context.device is DevicePreference.CUDA:
-                command.extend(
-                    [
-                        "-UseGPU",
-                        "0",
-                        "-ActionIfGPUFails",
-                        "2,2",
-                    ]
-                )
+            command = _tilt_command(
+                executable,
+                tilt_stack.path,
+                temporary_rec,
+                temporary_tilt_angles,
+                geometry,
+                radial_cutoff=radial_cutoff,
+                radial_falloff=radial_falloff,
+                device=context.device,
+            )
             result = self._command_runner(
                 command,
                 cwd=temporary_root,
@@ -308,6 +287,212 @@ class ImodTiltReconstructionBackend:
         return [tomogram_artifact, qc_artifact]
 
 
+class ImodTiltHalvesBackend:
+    """Two half tomograms of a reconstructed one, from alternate views.
+
+    The views of the stack the tomogram was built from are taken in tilt-angle
+    order and dealt alternately: ranks 0, 2, 4... make the even half, 1, 3, 5...
+    the odd one, so each covers the whole tilt range at twice the step, with the
+    same mix of doses. Each half is reconstructed by IMOD tilt from that same
+    stack with -INCLUDE, with the geometry and radial filter the tomogram
+    recorded, so the two halves and the full tomogram share one frame. They are
+    for Noise2Noise training (IsoNet2's isonet2-n2n): the same specimen with
+    independent noise, though not quite the same signal, since each half samples
+    its own set of lines in Fourier space.
+    """
+
+    name = "imod-tilt-halves"
+
+    def __init__(self, command_runner: CommandRunner | None = None) -> None:
+        self._command_runner = command_runner or run_command
+
+    def reconstruct_halves(
+        self,
+        tomogram: Artifact,
+        tilt_stack: Artifact,
+        manifest: TiltSeriesManifest,
+        context: BackendContext,
+    ) -> list[Artifact]:
+        """Return the even and the odd half tomogram artifacts."""
+
+        if tomogram.kind is not ArtifactKind.TOMOGRAM:
+            raise ValueError(f"expected a tomogram, got {tomogram.kind}")
+        if tomogram.parameters.get("tomogram_branch", "full") != "full":
+            raise ValueError(f"{tomogram.id} is itself a half")
+        if tomogram.parameters.get("backend") != ImodTiltReconstructionBackend.name:
+            raise ValueError(
+                f"{tomogram.id} was not reconstructed here (backend "
+                f"{tomogram.parameters.get('backend')!r}): its geometry is not recorded"
+            )
+        stack_shape = _validate_final_aligned_stack(tilt_stack)
+        angles = _solved_tilt_angles(tilt_stack, stack_shape[0])
+        recorded = Path(str(tomogram.parameters.get("tilt_angles_path", "")))
+        if not recorded.is_file():
+            raise FileNotFoundError(f"{tomogram.id} records no tilt-angle file: {recorded}")
+        used = [float(word) for word in recorded.read_text().split()]
+        if len(used) != len(angles) or not np.allclose(used, angles, atol=1e-3):
+            raise ValueError(
+                f"{tilt_stack.id} no longer holds the views {tomogram.id} was built from"
+            )
+        if tomogram.shape is not None and tuple(tomogram.shape[1:]) != stack_shape[1:]:
+            raise ValueError(f"{tomogram.id} and {tilt_stack.id} differ in y, x")
+        geometry = _ReconstructionGeometry(
+            thickness_px=int(_artifact_numeric_parameter(tomogram, "thickness", positive=True)),
+            x_axis_tilt_deg=_artifact_numeric_parameter(tomogram, "x_axis_tilt_deg"),
+            z_shift_px=_artifact_numeric_parameter(tomogram, "z_shift_px"),
+            source=f"as {tomogram.id}",
+        )
+        radial_cutoff = _artifact_numeric_parameter(tomogram, "radial_cutoff")
+        radial_falloff = _artifact_numeric_parameter(tomogram, "radial_falloff")
+        included = _included_z_values(tilt_stack, stack_shape[0])
+        voxel = tomogram.pixel_spacing_angstrom or _voxel_spacing(
+            tilt_stack, manifest, tilt_stack.binning or 1
+        )
+        overwrite = _bool_parameter(context, "overwrite", default=False)
+        executable = resolve_imod_executable("tilt", context)
+        sections = split_views_by_angle(angles)
+        label = tomogram.variant
+        stem = tomogram.path.name.removesuffix(".zarr")
+        outputs = {
+            branch: (
+                tomogram.path.parent / f"{stem}_{branch}.zarr",
+                tomogram.path.parent / f"{stem}_{branch}.tlt",
+                tomogram.path.parent / f"{stem}_{branch}_tilt.log",
+            )
+            for branch in sections
+        }
+        _require_available_paths(
+            [path for paths in outputs.values() for path in paths], overwrite=overwrite
+        )
+
+        artifacts: list[Artifact] = []
+        for branch, chosen in sections.items():
+            zarr_path, tilt_path, log_path = outputs[branch]
+            with tempfile.TemporaryDirectory(
+                prefix=f".{manifest.tilt_series_id}-{branch}-",
+                dir=tomogram.path.parent.resolve(),
+            ) as temporary_directory:
+                root = Path(temporary_directory)
+                all_angles = root / "all.tlt"
+                half_angles = root / f"{branch}.tlt"
+                rec = root / f"{branch}.rec"
+                temporary_zarr = root / f"{branch}.zarr"
+                write_tilt_angles_file(all_angles, angles)
+                write_tilt_angles_file(half_angles, [angles[index] for index in chosen])
+                command = _tilt_command(
+                    executable,
+                    tilt_stack.path,
+                    rec,
+                    all_angles,
+                    geometry,
+                    radial_cutoff=radial_cutoff,
+                    radial_falloff=radial_falloff,
+                    device=context.device,
+                    include=[index + 1 for index in chosen],
+                )
+                result = self._command_runner(
+                    command, cwd=root, env=imod_environment(executable, context)
+                )
+                write_command_log(log_path, (command, result))
+                if result.returncode != 0:
+                    raise RuntimeError(
+                        f"IMOD tilt failed with exit code {result.returncode}; see {log_path}"
+                    )
+                info = validate_complete_mrc(rec)
+                expected = (stack_shape[1], geometry.thickness_px, stack_shape[2])
+                if info.shape != expected:
+                    raise ValueError(f"unexpected half shape {info.shape}; expected YZX {expected}")
+                statistics = _write_canonical_zarr(
+                    rec, temporary_zarr, voxel_spacing_angstrom=voxel
+                )
+                _replace_output(temporary_zarr, zarr_path)
+                _replace_output(half_angles, tilt_path)
+
+            other = [index for index in range(len(angles)) if index not in set(chosen)]
+            artifacts.append(
+                Artifact(
+                    id=f"{manifest.tilt_series_id}:tomogram:fine:{branch}"
+                    + (f":{label}" if label else ""),
+                    variant=label,
+                    kind=ArtifactKind.TOMOGRAM,
+                    path=zarr_path,
+                    parent_ids=[tomogram.id],
+                    shape=(geometry.thickness_px, stack_shape[1], stack_shape[2]),
+                    dtype="float32",
+                    axis_order=AxisOrder.ZYX,
+                    pixel_spacing_angstrom=voxel,
+                    binning=tomogram.binning,
+                    parameters={
+                        "backend": self.name,
+                        "tilt_series_id": manifest.tilt_series_id,
+                        "tomogram_branch": branch,
+                        "full_tomogram_id": tomogram.id,
+                        "split": "tilts",
+                        "split_rule": "alternate views in tilt-angle order; even = ranks 0, 2, 4",
+                        "alignment_stage": tomogram.parameters.get("alignment_stage"),
+                        "ctf_corrected": tomogram.parameters.get("ctf_corrected"),
+                        "included_z_values": [included[index] for index in chosen],
+                        "split_out_z_values": [included[index] for index in other],
+                        "excluded_z_values": tomogram.parameters.get("excluded_z_values", []),
+                        "thickness": geometry.thickness_px,
+                        "x_axis_tilt_deg": geometry.x_axis_tilt_deg,
+                        "z_shift_px": geometry.z_shift_px,
+                        "radial_cutoff": radial_cutoff,
+                        "radial_falloff": radial_falloff,
+                        "tilt_angles_path": str(tilt_path),
+                        "log_path": str(log_path),
+                        "mean": statistics.mean,
+                        "standard_deviation": statistics.standard_deviation,
+                    },
+                    software_versions={
+                        "imod": imod_version_of(executable),
+                        "zarr": _package_version("zarr"),
+                    },
+                    storage_role=StorageRole.CANONICAL,
+                    retention_policy=RetentionPolicy.KEEP,
+                    can_recompute=True,
+                    size_bytes=_path_size_bytes(zarr_path)
+                    + tilt_path.stat().st_size
+                    + log_path.stat().st_size,
+                )
+            )
+        return artifacts
+
+
+def split_views_by_angle(angles: Sequence[float]) -> dict[str, list[int]]:
+    """Stack sections (0-based) of each half: alternate views in tilt-angle order.
+
+    Returned in stack order. Ties in angle keep stack order.
+    """
+
+    if len(angles) < 4:
+        raise ValueError(f"{len(angles)} views are too few to split in two")
+    ranked = sorted(range(len(angles)), key=lambda index: (angles[index], index))
+    return {
+        "even": sorted(ranked[0::2]),
+        "odd": sorted(ranked[1::2]),
+    }
+
+
+def reconstruct_halves_and_register(
+    backend: ImodTiltHalvesBackend,
+    tomogram: Artifact,
+    tilt_stack: Artifact,
+    manifest: TiltSeriesManifest,
+    context: BackendContext,
+    registry: ArtifactRegistry,
+    *,
+    replace_existing: bool = False,
+) -> list[Artifact]:
+    """Reconstruct the two halves of a registered tomogram and register them."""
+
+    if tilt_stack.id not in tomogram.parent_ids:
+        raise ValueError(f"{tomogram.id} was not reconstructed from {tilt_stack.id}")
+    artifacts = backend.reconstruct_halves(tomogram, tilt_stack, manifest, context)
+    registry.extend(artifacts, replace=replace_existing)
+    return artifacts
+
+
 def reconstruct_and_register(
     backend: ReconstructionBackend,
     tilt_stack: Artifact,
@@ -392,6 +577,49 @@ class _ReconstructionGeometry:
     x_axis_tilt_deg: float
     z_shift_px: float
     source: str
+
+
+def _tilt_command(
+    executable: Path,
+    stack: Path,
+    output: Path,
+    tilt_file: Path,
+    geometry: _ReconstructionGeometry,
+    *,
+    radial_cutoff: float,
+    radial_falloff: float,
+    device: DevicePreference,
+    include: Sequence[int] | None = None,
+) -> list[str]:
+    """IMOD tilt as every reconstruction here runs it; `include` numbers views from 1."""
+
+    command = [
+        str(executable),
+        "-input",
+        str(stack.resolve()),
+        "-output",
+        str(output),
+        "-TILTFILE",
+        str(tilt_file),
+        "-THICKNESS",
+        str(geometry.thickness_px),
+        "-XAXISTILT",
+        f"{geometry.x_axis_tilt_deg:.6f}",
+        "-SHIFT",
+        f"0.000000,{geometry.z_shift_px:.6f}",
+        "-RADIAL",
+        f"{radial_cutoff:.6f},{radial_falloff:.6f}",
+        "-FalloffIsTrueSigma",
+        "-MODE",
+        "2",
+        "-PERPENDICULAR",
+        "-AdjustOrigin",
+    ]
+    if include is not None:
+        command.extend(["-INCLUDE", ",".join(str(view) for view in include)])
+    if device is DevicePreference.CUDA:
+        command.extend(["-UseGPU", "0", "-ActionIfGPUFails", "2,2"])
+    return command
 
 
 def _reconstruction_paths(
@@ -716,12 +944,12 @@ def _artifact_numeric_parameter(
 ) -> float:
     value = artifact.parameters.get(key)
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError(f"alignment artifact parameter {key!r} must be numeric")
+        raise ValueError(f"{artifact.id} parameter {key!r} must be numeric")
     normalized = float(value)
     if not math.isfinite(normalized):
-        raise ValueError(f"alignment artifact parameter {key!r} must be finite")
+        raise ValueError(f"{artifact.id} parameter {key!r} must be finite")
     if positive and normalized <= 0.0:
-        raise ValueError(f"alignment artifact parameter {key!r} must be positive")
+        raise ValueError(f"{artifact.id} parameter {key!r} must be positive")
     return normalized
 
 

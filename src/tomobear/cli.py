@@ -91,8 +91,10 @@ from tomobear.backends.protocols import (
     TiltAlignmentBackend,
 )
 from tomobear.backends.reconstruction import (
+    ImodTiltHalvesBackend,
     ImodTiltReconstructionBackend,
     reconstruct_and_register,
+    reconstruct_halves_and_register,
 )
 from tomobear.backends.restoration import (
     IsoNet2RestorationBackend,
@@ -185,7 +187,7 @@ from tomobear.picks_visualization import (
     write_picks_visualization,
 )
 from tomobear.project import ProjectExistsError, describe_manifest, initialize_project
-from tomobear.reports.collect import SeriesArtifacts
+from tomobear.reports.collect import SeriesArtifacts, written_again_after_use
 from tomobear.runtime import normalize_device, resolve_device
 from tomobear.storage import resolve_storage_policy
 from tomobear.tomogram_export import ExportRefused, export_tomogram, tilt_angles_of
@@ -2627,6 +2629,75 @@ def reconstruct_tomogram(
     typer.echo(f"updated {registry}")
 
 
+@app.command("reconstruct-halves")
+def reconstruct_halves(
+    manifest: Annotated[
+        Path,
+        typer.Option(help="Tilt-series manifest JSON written by init."),
+    ],
+    registry: Annotated[
+        Path,
+        typer.Option(help="Artifact registry JSON to update."),
+    ],
+    imod_dir: Annotated[
+        Path | None,
+        typer.Option(help="IMOD installation directory when it is not configured."),
+    ] = None,
+    variant: Annotated[
+        str | None,
+        typer.Option(help="Split the tomogram carrying this label."),
+    ] = None,
+    device: Annotated[
+        str,
+        typer.Option(help="Runtime device: auto, cuda, mps, or cpu."),
+    ] = "auto",
+    overwrite: Annotated[
+        bool,
+        typer.Option(help="Overwrite the halves and their registry entries."),
+    ] = False,
+) -> None:
+    """Reconstruct even and odd half tomograms beside a reconstructed tomogram.
+
+    The halves are written in the tomogram's own folder, so there is no --out.
+
+    Views are dealt alternately in tilt-angle order and each half is rebuilt
+    from the same stack with the tomogram's own geometry, for Noise2Noise
+    training (train-restoration --method isonet2-n2n).
+    """
+
+    tilt_series_manifest = TiltSeriesManifest.model_validate_json(manifest.read_text())
+    artifact_registry = ArtifactRegistry.load(registry)
+    tomogram = _tomogram_artifact(artifact_registry, tilt_series_manifest, variant=variant)
+    if len(tomogram.parent_ids) < 1:
+        raise typer.BadParameter(f"{tomogram.id} records no stack it was built from")
+    try:
+        tilt_stack = artifact_registry.get(tomogram.parent_ids[0])
+    except KeyError as exc:
+        raise typer.BadParameter(f"{tomogram.id}'s stack is not registered") from exc
+    parameters: dict[str, object] = {"overwrite": overwrite}
+    if imod_dir is not None:
+        parameters["imod_dir"] = imod_dir
+    context = BackendContext(
+        output_dir=tomogram.path.parent,
+        device=resolve_device(device),
+        parameters=parameters,
+    )
+    halves = reconstruct_halves_and_register(
+        ImodTiltHalvesBackend(),
+        tomogram,
+        tilt_stack,
+        tilt_series_manifest,
+        context,
+        artifact_registry,
+        replace_existing=overwrite,
+    )
+    artifact_registry.commit(registry)
+    for half in halves:
+        views = len(half.parameters["included_z_values"])
+        typer.echo(f"wrote {half.parameters['tomogram_branch']} half ({views} views): {half.path}")
+    typer.echo(f"updated {registry}")
+
+
 @app.command("train-restoration")
 def train_restoration(
     manifest: Annotated[
@@ -2665,6 +2736,20 @@ def train_restoration(
         typer.Option(help="IsoNet2 CTF_mode: None, phase_only, network or wiener."),
     ] = "network",
     bfactor: Annotated[float, typer.Option(help="IsoNet2 B-factor; 0 for cells.")] = 0.0,
+    method: Annotated[
+        str,
+        typer.Option(
+            help="isonet2 trains on the full tomograms; isonet2-n2n (Noise2Noise) on "
+            "their even and odd halves, from reconstruct-halves."
+        ),
+    ] = "isonet2",
+    mw_weight: Annotated[
+        float,
+        typer.Option(
+            help="IsoNet2 --mw_weight: above 0, n2n weighs the loss inside the missing "
+            "wedge by it; 0 or below leaves IsoNet2's plain loss (its default, -1)."
+        ),
+    ] = -1.0,
     subtomos_per_tomogram: Annotated[
         int | None,
         typer.Option(
@@ -2694,13 +2779,18 @@ def train_restoration(
         typer.Option(help="Take the tomograms carrying this label."),
     ] = None,
 ) -> None:
-    """Train an IsoNet2 network on the full tomograms of the given series.
+    """Train an IsoNet2 network on the tomograms of the given series.
 
-    Whether the tomograms were phase flipped is read from their lineage and given
-    to IsoNet2 as isCTFflipped; every tomogram must agree. Only full tomograms
-    (method isonet2) are wired so far.
+    Method isonet2 trains on the full tomograms, isonet2-n2n on the even and odd
+    halves of each (reconstruct-halves first). Whether the tomograms were phase
+    flipped is read from their lineage and given to IsoNet2 as isCTFflipped;
+    every tomogram must agree.
     """
 
+    if method not in {"isonet2", "isonet2-n2n"}:
+        raise typer.BadParameter(
+            f"method must be isonet2 or isonet2-n2n, not {method!r}", param_hint="method"
+        )
     artifact_registry = ArtifactRegistry.load(registry)
     manifests = [TiltSeriesManifest.model_validate_json(path.read_text()) for path in manifest]
     inputs = [
@@ -2709,6 +2799,7 @@ def train_restoration(
             item,
             _tomogram_artifact(artifact_registry, item, variant=variant),
             variant=variant,
+            with_halves=method == "isonet2-n2n",
         )
         for item in manifests
     ]
@@ -2721,7 +2812,7 @@ def train_restoration(
         )
     try:
         settings = RefineSettings(
-            method="isonet2",
+            method=method,
             epochs=epochs,
             save_interval=save_interval,
             cube_size=cube_size,
@@ -2729,6 +2820,7 @@ def train_restoration(
             ctf_mode=ctf_mode,
             is_ctf_flipped=flipped.pop(),
             bfactor=bfactor,
+            mw_weight=mw_weight,
             gpu_ids=isonet2_gpu_id,
             ncpus=ncpus,
         )
@@ -2751,6 +2843,7 @@ def train_restoration(
     artifact_registry.commit(registry)
     typer.echo(f"trained {model.id} on {', '.join(model.tilt_series_ids)}")
     typer.echo(f"network: {model.path}")
+    typer.echo(f"method: {settings.method}; mw_weight: {settings.mw_weight:g}")
     typer.echo(f"isCTFflipped: {settings.is_ctf_flipped}; CTF_mode: {settings.ctf_mode}")
     typer.echo(f"updated {registry}")
 
@@ -2818,7 +2911,11 @@ def restore_tomogram(
         "overwrite": overwrite,
         "isonet2_model_artifact": model_artifact,
         "restoration_input": _restoration_input(
-            artifact_registry, tilt_series_manifest, tomogram, variant=variant
+            artifact_registry,
+            tilt_series_manifest,
+            tomogram,
+            variant=variant,
+            with_halves=model_artifact.parameters.get("method") == "isonet2-n2n",
         ),
     }
     if isonet2_executable is not None:
@@ -6120,13 +6217,16 @@ def _restoration_input(
     tomogram: Artifact,
     *,
     variant: str | None = None,
+    with_halves: bool = False,
 ) -> RestorationInput:
     """What IsoNet2 needs of this tomogram, from its own lineage.
 
     The angles are the ones reconstruction used. Whether the volume was phase
     flipped is what reconstruction recorded on it; when it was, the defocus and
     optics are those of the CTF model that corrected it, otherwise those of the
-    series' CTF model.
+    series' CTF model. With `with_halves`, also its even and odd halves, which
+    isonet2-n2n trains and predicts on; they share the full tomogram's angles,
+    defocus and flip.
     """
 
     angles_path = tilt_angles_of(registry, tomogram, manifest.tilt_series_id)
@@ -6185,7 +6285,35 @@ def _restoration_input(
         spherical_aberration_mm=optics[1],
         amplitude_contrast=optics[2],
         ctf_corrected=corrected,
+        halves=_half_tomograms(registry, tomogram) if with_halves else None,
     )
+
+
+def _half_tomograms(registry: ArtifactRegistry, tomogram: Artifact) -> tuple[Artifact, Artifact]:
+    """The even and odd halves reconstruct-halves made of this very tomogram."""
+
+    halves = {
+        artifact.parameters.get("tomogram_branch"): artifact
+        for artifact in registry.by_kind(ArtifactKind.TOMOGRAM)
+        if artifact.parameters.get("full_tomogram_id") == tomogram.id
+    }
+    missing = [branch for branch in ("even", "odd") if branch not in halves]
+    if missing:
+        raise typer.BadParameter(
+            f"{tomogram.id} has no {' or '.join(missing)} half: isonet2-n2n needs the "
+            "half tomograms; run reconstruct-halves first",
+            param_hint="manifest",
+        )
+    pair = (halves["even"], halves["odd"])
+    rewritten = written_again_after_use(list(pair), {tomogram.id: tomogram})
+    if rewritten:
+        raise typer.BadParameter(
+            f"{tomogram.id} was reconstructed again after its halves ("
+            + " ".join(rewritten)
+            + "); run reconstruct-halves --overwrite",
+            param_hint="manifest",
+        )
+    return pair
 
 
 def _restoration_model(

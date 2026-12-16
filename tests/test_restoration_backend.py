@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
@@ -45,7 +46,8 @@ class FakeIsoNet2:
 
     refine writes a network file where IsoNet2 2.0.0-beta does. predict doubles
     the volume it reads, in the orientation it reads it, so a test can tell
-    whether the result was turned back.
+    whether the result was turned back; given halves, it doubles each and
+    averages them, as IsoNet2's n2n predict averages its two predictions.
     """
 
     def __init__(self) -> None:
@@ -67,8 +69,10 @@ class FakeIsoNet2:
         table = _read_star(Path(words[2]))
         self.stars.append(table)
         for row in table:
-            with mrcfile.open(row["rlnTomoName"], permissive=True) as mrc:
-                self.inputs[Path(row["rlnTomoName"]).stem] = np.array(mrc.data)
+            for column in _VOLUME_COLUMNS:
+                if row[column] != "None":
+                    with mrcfile.open(row[column], permissive=True) as mrc:
+                        self.inputs[Path(row[column]).stem] = np.array(mrc.data)
         output_dir = Path(_option(words, "--output_dir"))
         output_dir.mkdir(parents=True, exist_ok=True)
         if words[1] == "refine":
@@ -79,10 +83,23 @@ class FakeIsoNet2:
             (output_dir / name).write_bytes(b"weights")
             return subprocess.CompletedProcess(words, 0, stdout="trained", stderr="")
         assert words[1] == "predict"
-        source = Path(table[0]["rlnTomoName"])
-        with mrcfile.new(output_dir / f"_isonet2_unet-medium_{source.stem}.mrc") as mrc:
-            mrc.set_data(2 * self.inputs[source.stem])
+        row = table[0]
+        sources = [
+            Path(row[column])
+            for column in _VOLUME_COLUMNS
+            if row[column] != "None" and (column == "rlnTomoName") == (row["rlnTomoName"] != "None")
+        ]
+        predicted = sum(2 * self.inputs[source.stem] for source in sources) / len(sources)
+        with mrcfile.new(output_dir / f"_isonet2_unet-medium_{sources[0].stem}.mrc") as mrc:
+            mrc.set_data(predicted.astype(np.float32))
         return subprocess.CompletedProcess(words, 0, stdout="predicted", stderr="")
+
+
+_VOLUME_COLUMNS = (
+    "rlnTomoName",
+    "rlnTomoReconstructedTomogramHalf1",
+    "rlnTomoReconstructedTomogramHalf2",
+)
 
 
 def test_training_writes_the_standard_orientation_and_registers_the_model(
@@ -160,7 +177,7 @@ def test_training_refuses_a_flip_the_tomograms_contradict(tmp_path: Path) -> Non
 
 
 def test_training_refuses_half_tomogram_training_until_the_split_exists(tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="tilt split"):
+    with pytest.raises(ValueError, match="has no half tomograms"):
         IsoNet2Trainer(FakeIsoNet2()).train(
             [_input(tmp_path, "TS_01")],
             _context(tmp_path),
@@ -191,6 +208,121 @@ def test_failed_training_keeps_the_log_and_registers_nothing(tmp_path: Path) -> 
     assert "CUDA error" in (kept / "refine.log").read_text()
     assert not (kept / "tomograms").exists()
     assert not registry.by_kind(ArtifactKind.RESTORATION_MODEL)
+
+
+def test_n2n_training_gives_isonet2_the_halves_and_not_the_full_tomogram(
+    tmp_path: Path,
+) -> None:
+    fake = FakeIsoNet2()
+    item = _with_halves(tmp_path, _input(tmp_path, "TS_01", (-51.0, 0.0, 54.0)))
+
+    model = IsoNet2Trainer(fake).train(
+        [item],
+        _context(tmp_path),
+        model_name="paper",
+        settings=RefineSettings(method="isonet2-n2n", epochs=10, save_interval=10, mw_weight=20.0),
+        subtomos_per_tomogram=100,
+    )
+
+    [row] = fake.stars[0]
+    assert row["rlnTomoName"] == "None"
+    assert Path(row["rlnTomoReconstructedTomogramHalf1"]).stem == "TS_01_even"
+    assert Path(row["rlnTomoReconstructedTomogramHalf2"]).stem == "TS_01_odd"
+    # The halves are reversed in z like the full tomogram, each its own volume.
+    np.testing.assert_array_equal(fake.inputs["TS_01_even"], _half_values("TS_01", "even")[::-1])
+    np.testing.assert_array_equal(fake.inputs["TS_01_odd"], _half_values("TS_01", "odd")[::-1])
+    # Both halves share the full tomogram's wedge and defocus.
+    assert row["rlnTiltMin"] == "-51.00" and row["rlnTiltMax"] == "54.00"
+    assert row["rlnDefocus"] == "35000.0"
+    refine = fake.commands[0]
+    assert _option(refine, "--method") == "isonet2-n2n"
+    assert _option(refine, "--mw_weight") == "20"
+    assert "--input_column" not in refine
+    assert model.path.name == "network_isonet2-n2n_unet-medium_96_full.pt"
+    assert model.parameters["method"] == "isonet2-n2n"
+    assert model.parameters["half_tomogram_ids"] == [
+        "TS_01:tomogram:fine:even",
+        "TS_01:tomogram:fine:odd",
+    ]
+    assert model.parent_ids == [
+        "TS_01:tomogram:fine",
+        "TS_01:tomogram:fine:even",
+        "TS_01:tomogram:fine:odd",
+    ]
+    kept = _read_star(Path(model.parameters["star_path"]))
+    assert all(Path(row[column]).is_file() for row in kept for column in _VOLUME_COLUMNS[1:])
+
+
+def test_n2n_refuses_halves_of_another_tomogram(tmp_path: Path) -> None:
+    item = _with_halves(tmp_path, _input(tmp_path, "TS_01"))
+    even, odd = item.halves or ()
+    stranger = even.model_copy(
+        update={"parameters": {**even.parameters, "full_tomogram_id": "TS_09:tomogram:fine"}}
+    )
+
+    for halves, message in (((stranger, odd), "not a half of"), ((odd, even), "even then the odd")):
+        with pytest.raises(ValueError, match=message):
+            IsoNet2Trainer(FakeIsoNet2()).train(
+                [RestorationInput(**{**item.__dict__, "halves": halves})],
+                _context(tmp_path),
+                model_name="paper",
+                settings=RefineSettings(method="isonet2-n2n", epochs=10, save_interval=10),
+                subtomos_per_tomogram=10,
+            )
+
+
+def test_n2n_prediction_averages_the_halves_into_the_full_tomogram(tmp_path: Path) -> None:
+    fake = FakeIsoNet2()
+    item = _with_halves(tmp_path, _input(tmp_path, "TS_01"))
+    registry = ArtifactRegistry.empty()
+    for artifact in (item.tomogram, *(item.halves or ())):
+        registry.add(artifact)
+    model = train_and_register(
+        IsoNet2Trainer(fake),
+        [item],
+        _context(tmp_path),
+        registry,
+        model_name="paper",
+        settings=RefineSettings(method="isonet2-n2n", epochs=10, save_interval=10),
+        subtomos_per_tomogram=10,
+    )
+
+    restored, _ = restore_and_register(
+        IsoNet2RestorationBackend(fake),
+        item.tomogram,
+        _manifest("TS_01"),
+        _context(tmp_path, isonet2_model_artifact=model, restoration_input=item),
+        registry,
+    )
+
+    [row] = fake.stars[-1]
+    assert row["rlnTomoName"] == "None"
+    np.testing.assert_array_equal(
+        np.asarray(zarr.open(restored.path, mode="r")[:]),
+        _half_values("TS_01", "even") + _half_values("TS_01", "odd"),
+    )
+    assert restored.id == "TS_01:tomogram:full:isonet2:paper"
+    assert restored.parent_ids == [
+        "TS_01:tomogram:fine",
+        "TS_01:tomogram:fine:even",
+        "TS_01:tomogram:fine:odd",
+        model.id,
+    ]
+    assert restored.parameters["restoration_method"] == "isonet2-n2n"
+    assert restored.parameters["input_tomogram_id"] == "TS_01:tomogram:fine"
+
+    # An n2n model is not applied to a tomogram whose halves are not given.
+    with pytest.raises(ValueError, match="has no half tomograms"):
+        IsoNet2RestorationBackend(fake).denoise(
+            item.tomogram,
+            _manifest("TS_01"),
+            _context(
+                tmp_path,
+                isonet2_model_artifact=model,
+                restoration_input=RestorationInput(**{**item.__dict__, "halves": None}),
+                overwrite=True,
+            ),
+        )
 
 
 def test_prediction_turns_the_result_back_and_registers_it_beside_the_tomogram(
@@ -382,6 +514,95 @@ def test_train_then_restore_from_the_command_line(
     assert "tomogram:   TS_01:tomogram:fine" in report
 
 
+def test_n2n_from_the_command_line_finds_the_halves_and_refuses_stale_ones(
+    tmp_path: Path, monkeypatch
+) -> None:
+    fake = FakeIsoNet2()
+    registry = ArtifactRegistry.empty()
+    tomogram = _register_lineage(tmp_path, registry, "TS_01")
+    manifest = tmp_path / "TS_01.json"
+    manifest.write_text(_manifest("TS_01").model_dump_json())
+    registry_path = tmp_path / "artifacts.json"
+    registry.write(registry_path)
+    executable = tmp_path / "isonet.py"
+    executable.touch()
+    monkeypatch.setattr(cli, "IsoNet2Trainer", lambda: IsoNet2Trainer(fake))
+    monkeypatch.setattr(cli, "_restoration_backend", lambda name: IsoNet2RestorationBackend(fake))
+    out = tmp_path / "outputs"
+    common = ["--registry", str(registry_path), "--out", str(out), "--device", "cpu"]
+    train = [
+        "train-restoration",
+        "--manifest",
+        str(manifest),
+        "--name",
+        "paper",
+        "--method",
+        "isonet2-n2n",
+        "--mw-weight",
+        "20",
+        "--epochs",
+        "10",
+        "--save-interval",
+        "10",
+        "--isonet2-executable",
+        str(executable),
+        *common,
+    ]
+
+    refused = CliRunner().invoke(cli.app, train)
+    assert refused.exit_code != 0
+    assert "run reconstruct-halves first" in refused.output
+    assert not fake.commands
+
+    registry = ArtifactRegistry.load(registry_path)
+    for branch in ("even", "odd"):
+        registry.add(_half(tmp_path, tomogram, branch))
+    registry.commit(registry_path)
+    trained = CliRunner().invoke(cli.app, train)
+    assert trained.exit_code == 0, trained.output
+    assert "method: isonet2-n2n; mw_weight: 20" in trained.output
+    [row] = fake.stars[0]
+    assert row["rlnTomoName"] == "None"
+    assert row["rlnTiltMin"] == "-45.00" and row["rlnDefocus"] == "36000.0"
+    assert _option(fake.commands[0], "--mw_weight") == "20"
+
+    restored = CliRunner().invoke(
+        cli.app,
+        [
+            "restore-tomogram",
+            "--manifest",
+            str(manifest),
+            "--isonet2-executable",
+            str(executable),
+            *common,
+        ],
+    )
+    assert restored.exit_code == 0, restored.output
+    [denoised] = ArtifactRegistry.load(registry_path).by_kind(ArtifactKind.DENOISED_TOMOGRAM)
+    assert denoised.parameters["half_tomogram_ids"] == [
+        "TS_01:tomogram:fine:even",
+        "TS_01:tomogram:fine:odd",
+    ]
+
+    # The full tomogram reconstructed again after its halves: they are refused.
+    later = tomogram.path.stat().st_mtime + 3600
+    os.utime(tomogram.path, (later, later))
+    stale = CliRunner().invoke(
+        cli.app,
+        [
+            "restore-tomogram",
+            "--manifest",
+            str(manifest),
+            "--isonet2-executable",
+            str(executable),
+            "--overwrite",
+            *common,
+        ],
+    )
+    assert stale.exit_code != 0
+    assert "reconstructed again after its halves" in stale.output
+
+
 def test_restoration_input_of_an_uncorrected_tomogram_uses_the_series_ctf_model(
     tmp_path: Path,
 ) -> None:
@@ -466,6 +687,33 @@ def _input(
         amplitude_contrast=0.07,
         ctf_corrected=flipped,
     )
+
+
+def _half_values(series: str, branch: str) -> np.ndarray:
+    return _canonical(series) + (1000.0 if branch == "even" else 2000.0)
+
+
+def _half(tmp_path: Path, tomogram: Artifact, branch: str) -> Artifact:
+    series = tomogram.parameters["tilt_series_id"]
+    path = tmp_path / f"{series}_{branch}.zarr"
+    zarr.save(path, _half_values(series, branch))
+    return tomogram.model_copy(
+        update={
+            "id": f"{tomogram.id}:{branch}",
+            "path": path,
+            "parent_ids": [tomogram.id],
+            "parameters": {
+                **tomogram.parameters,
+                "tomogram_branch": branch,
+                "full_tomogram_id": tomogram.id,
+            },
+        }
+    )
+
+
+def _with_halves(tmp_path: Path, item: RestorationInput) -> RestorationInput:
+    halves = (_half(tmp_path, item.tomogram, "even"), _half(tmp_path, item.tomogram, "odd"))
+    return RestorationInput(**{**item.__dict__, "halves": halves})
 
 
 def _register_lineage(

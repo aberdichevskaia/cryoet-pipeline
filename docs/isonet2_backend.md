@@ -11,9 +11,15 @@ runs it in two steps:
   `denoised_tomogram` beside the tomogram. Later steps keep taking the
   tomogram unless they are told otherwise.
 
-Only full tomograms (IsoNet2's `isonet2` method) are wired so far. The paper's
-recipe trains on half tomograms (`isonet2-n2n`), which needs a tilt split that
-reconstruction does not make yet (see "Order of work").
+Two IsoNet2 methods are wired:
+
+- `isonet2` trains and predicts on the full tomograms. It is the path for data
+  without halves.
+- `isonet2-n2n` (Noise2Noise) trains on the even and odd half tomograms of each
+  series, made by `reconstruct-halves` (below). Prediction gives IsoNet2 both
+  halves; IsoNet2 predicts each and averages them. The result is registered as
+  the restored version of the full tomogram. This is the method of the paper's
+  recipe.
 
 ## What IsoNet2 is given
 
@@ -61,6 +67,35 @@ paper.
 **Pixel size.** One network is trained at one pixel size, and prediction
 refuses a tomogram at another.
 
+## Half tomograms (`reconstruct-halves`)
+
+`reconstruct-halves` splits the views of a series' full tomogram in two and
+reconstructs each half. The split is by tilt: the views are ranked by angle
+and taken alternately, so each half spans the whole range with twice the step.
+This is the paper's "interleaved subsets"; the paper also recommends a split by
+frames where the frames allow it, which the pipeline does not make.
+
+- **Same geometry as the full tomogram.** Each half is IMOD `tilt` on the same
+  aligned stack, with the full `.tlt` and `-INCLUDE` for its views, and the
+  thickness, x-axis tilt, z shift and radial filter recorded on the full
+  tomogram. The halves can be made after the full tomogram, without
+  reconstructing it again. They are refused if the stack no longer holds the
+  views the tomogram was made from.
+- **Same scale.** IMOD weights by the number of views, so even + odd ≈ 2 ×
+  full (measured: correlation 0.9997). Each half is √2 noisier.
+- **Measured against a sub-stack.** A half equals `tilt` on a stack holding
+  only its views, to 1e-4 of the standard deviation, once the images are
+  zero-mean. With nonzero means, `tilt` fills rays that leave the images with
+  the stack's mean, which differs between the stack and the sub-stack.
+  `tests/test_reconstruction_halves.py` repeats this when IMOD is installed.
+- **Where they go.** Beside the full tomogram, as `<stem>_even.zarr` and
+  `<stem>_odd.zarr` with each half's own `.tlt` and `tilt` log. They are
+  registered as tomograms with branch `even` and `odd`, which every step that
+  takes a tomogram passes over: they are only read by name.
+- **Stale halves.** Training and prediction refuse halves older than their full
+  tomogram (it was reconstructed again after them); `reconstruct-halves
+  --overwrite` makes them again.
+
 ## Commands
 
 ```bash
@@ -68,6 +103,12 @@ tomobear train-restoration \
   --manifest outputs/chlamy/manifests/A.json --manifest outputs/chlamy/manifests/B.json \
   --registry outputs/chlamy/artifacts.json --out outputs/chlamy \
   --name trial --variant bin4 --epochs 10 --save-interval 10 --isonet2-gpu-id 0
+
+# Noise2Noise on the halves: make them for each series, then train with the method.
+tomobear reconstruct-halves \
+  --manifest outputs/chlamy/manifests/A.json --registry outputs/chlamy/artifacts.json \
+  --variant bin4
+tomobear train-restoration ... --method isonet2-n2n --mw-weight 20
 
 tomobear restore-tomogram \
   --manifest outputs/chlamy/manifests/A.json \
@@ -90,7 +131,10 @@ tomobear restore-tomogram \
 
   A failed refine keeps its log in `<name>.failed/`.
 - **Choosing the model.** `restore-tomogram` takes `--model` (an id such as
-  `isonet2_model:trial`), or the one model that covers the series.
+  `isonet2_model:trial`), or the one model that covers the series. An
+  `isonet2-n2n` model is given the series' halves.
+- **`--mw-weight`.** Passed to IsoNet2 as is. Above 0, the n2n loss weighs the
+  missing-wedge part by it; 0 or below is IsoNet2's default plain loss.
 - **Finding IsoNet2.** Both commands find `isonet.py` on PATH (on max:
   `module load envs/isonet/v2.0-cu12.1`, IsoNet2 2.0.0-beta) or take
   `--isonet2-executable`.
@@ -101,7 +145,7 @@ tomobear restore-tomogram \
    tomograms and a few epochs. It checks the orientation on real data, the
    CTF settings and the registration. It is not a control against the paper.
 2. **A tilt split in reconstruction.** Even and odd views give two half
-   tomograms.
+   tomograms. Built: `reconstruct-halves`.
 3. **The paper's recipe on EMPIAR-11830, in `isonet2-n2n` on the halves.** This
    is the control against the paper. The recipe is mw_weight 20, cube 96, 1500
    subtomograms, then a mask, then mw_weight 200, cube 128, 100 epochs. The
@@ -115,4 +159,6 @@ The full-tomogram mode stays as the permanent path for data without halves.
 - Extraction and averaging should refuse a `denoised_tomogram`, since a
   wedge-filled volume must not be wedge-compensated. They do not refuse it yet;
   today they take a denoised volume only when it is passed explicitly.
-- Masks (`make_mask`), half tomograms and `isonet2-n2n` are not wired yet.
+- Masks (`make_mask`) are not wired yet, so the paper's second refine (mask,
+  mw_weight 200, cube 128) cannot be run as published.
+- `isonet2-n2n` has not run on max yet.
