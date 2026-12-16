@@ -16,6 +16,9 @@
 #                                            SSH forwarding of port 1455
 #     scripts/assistant --codex --login --with-api-key
 #                                            read an API key from stdin (API billing)
+#     scripts/assistant --codex --app-server Codex's app-server on stdin and stdout,
+#                                            set up as a headless run: for the
+#                                            results page's chat (docs/dashboard.md)
 #
 # --claude (the default) and --codex choose the client. TOMOBEAR_ASSISTANT_BACKEND=codex,
 # in ~/.bashrc say, makes Codex the default for a person who has only ChatGPT;
@@ -225,6 +228,7 @@ effort=
 forwarded=()
 resume=()
 login=0
+app_server=0
 login_method=
 login_options=()
 prompt_given=()
@@ -257,6 +261,10 @@ if [[ "$client" == claude ]]; then
                 exit 2
                 ;;
             *)
+                if [[ "$1" == --app-server ]]; then
+                    echo "scripts/assistant: --app-server is Codex's: give --codex" >&2
+                    exit 2
+                fi
                 if [[ "$1" == -p || "$1" == --print ]]; then headless=1; fi
                 forwarded+=("$1")
                 shift
@@ -280,6 +288,10 @@ else
                 ;;
             --login)
                 login=1
+                shift
+                ;;
+            --app-server)
+                app_server=1
                 shift
                 ;;
             --device-auth | --browser-auth | --with-api-key)
@@ -343,6 +355,14 @@ else
         echo "scripts/assistant: give the prompt as one argument, in quotes" >&2
         exit 2
     fi
+    if ((app_server)); then
+        if ((login || headless || json || accept_edits)) \
+            || ((${#resume[@]} + ${#forwarded[@]} + ${#prompt_given[@]})); then
+            echo "scripts/assistant: --app-server takes no prompt, session, login or" \
+                "--json, -p or --permission-mode: its client starts the threads" >&2
+            exit 2
+        fi
+    fi
     if [[ -n "$login_method" ]] && ((!login)); then
         echo "scripts/assistant: $login_method goes with --login" >&2
         exit 2
@@ -360,6 +380,9 @@ else
         echo "scripts/assistant: --effort takes a level such as medium or high, not '$effort'" >&2
         exit 2
     fi
+    # Nobody answers Codex's questions in the app-server's chat (it refuses them), so
+    # the library and the guard are a headless run's.
+    if ((app_server)); then headless=1; fi
     if ((login)); then
         if ((${#resume[@]} + ${#forwarded[@]} + ${#prompt_given[@]} + headless)); then
             echo "scripts/assistant: --login cannot be combined with a session or prompt" >&2
@@ -522,7 +545,18 @@ if [[ -z ${TOMOBEAR_ASSISTANT_CODEX_HOME:-} && ! -e $home \
     home=$HOME/.cryoet-assistant/codex  # rename: keep
 fi
 prompt+=$'\n\n'"$(cat "$REPO/assistant/codex/instructions.md")"
-if ((headless)); then
+if ((app_server)); then
+    # The results page's chat (src/tomobear/dashboard/chat.py) starts this and speaks
+    # JSON-RPC to it on stdin and stdout: threads, turns, interrupts. app-server takes
+    # neither -m nor -s nor --dangerously-bypass-hook-trust: the model comes as
+    # config, the chat asks for a read-only sandbox in each thread, and it marks the
+    # guard's hooks trusted itself (hooks.state in config.toml), as Codex's /hooks
+    # does, before every turn.
+    before=(app-server)
+    options=(--strict-config -c "model=$(toml_string "$model")")
+    after=()
+    export TOMOBEAR_ASSISTANT_HEADLESS=1
+elif ((headless)); then
     # `codex exec` has no daemon and takes no -a, and whatever would ask is
     # refused. Codex 0.167.2 ran it with approval_policy "never" and says
     # "rejected"; 0.175.0 and 0.177.1 take "on-request" from config.toml (a run's

@@ -16,6 +16,13 @@ One path needs no token: /healthz, which says only that this is a results server
 and whether it has read its project yet. The Mac launcher asks it through the
 tunnel before it opens a browser, so that a port that answers is known to be this
 server and not another program's.
+
+The chat (chat.py) is the only thing a page sends: POST /api/chat with a question,
+answered with its events as JSON lines while they come (application/x-ndjson), and
+POST /api/chat/<id>/stop. A POST needs the cookie too, JSON as its type, and, when
+the browser names the page it comes from (Origin), this server's own page: another
+site open in the same browser cannot ask in the person's name. GET
+/api/chat/<id>/events?after=n takes a stream up again, after a page was reloaded.
 """
 
 from __future__ import annotations
@@ -35,6 +42,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from tomobear.dashboard.chat import ChatError, ChatService
 from tomobear.dashboard.data import ResultsProject
 from tomobear.dashboard.mra import ClassificationRuns
 from tomobear.dashboard.records import SERVICE
@@ -45,6 +53,7 @@ STATIC_FILES = {
     "app.js": "text/javascript; charset=utf-8",
     "mra.js": "text/javascript; charset=utf-8",
     "ctf.js": "text/javascript; charset=utf-8",
+    "chat.js": "text/javascript; charset=utf-8",
     "style.css": "text/css; charset=utf-8",
 }
 VIEWER_FILES = {
@@ -64,6 +73,12 @@ the clone's root), which others may read."""
 READ_WAIT_SECONDS = 600.0
 """How long a request for the project waits for the server's first reading of it."""
 
+MAX_BODY_BYTES = 256 * 1024
+STREAM_SECONDS = 3600.0
+"""How long one answer streams before the page takes it up again (events?after=n)."""
+HEARTBEAT_SECONDS = 15.0
+"""A blank line this often while a turn is quiet, so a tunnel does not drop the stream."""
+
 
 class ResultsServer(ThreadingHTTPServer):
     daemon_threads = True
@@ -71,13 +86,14 @@ class ResultsServer(ThreadingHTTPServer):
     def __init__(self, address: tuple[str, int], project: ResultsProject, token: str,
                  assets: Path | None = None,
                  classification: ClassificationRuns | None = None,
-                 status: LaneStatus | None = None) -> None:
+                 status: LaneStatus | None = None, chat: ChatService | None = None) -> None:
         super().__init__(address, ResultsHandler)
         self.project = project
         self.token = token
         self.assets = assets
         self.classification = classification
         self.status = status
+        self.chat = chat
         self.read = threading.Event()
         """Set once the project has been read the first time (serve_results.warm_up);
         a server made without that step counts as read."""
@@ -164,6 +180,7 @@ class ResultsHandler(BaseHTTPRequestHandler):
             self._text(HTTPStatus.FORBIDDEN,
                        "open the link the server printed, with its token\n")
             return
+        self._query = query
         try:
             self._route(url.path)
         except KeyError as exc:
@@ -197,6 +214,8 @@ class ResultsHandler(BaseHTTPRequestHandler):
             })
         elif parts == ["api", "status"]:
             self._json(HTTPStatus.OK, self._status())
+        elif parts[0] == "api" and parts[1:2] in (["chat"], ["chats"]):
+            self._chat_get(parts)
         elif parts[0] == "api" and len(parts) == 4 and parts[1] == "failure":
             if self.server.status is None:
                 raise KeyError("this server follows no lane")
@@ -225,6 +244,107 @@ class ResultsHandler(BaseHTTPRequestHandler):
                         cache="private, max-age=31536000, immutable")
         else:
             raise KeyError(f"nothing at {path}")
+
+    # ---- the chat (chat.py) ----------------------------------------------------------
+
+    def _chats(self) -> ChatService:
+        if self.server.chat is None:
+            raise KeyError("this server was started without the chat (--no-chat)")
+        return self.server.chat
+
+    def _chat_get(self, parts: list[str]) -> None:
+        """/api/chats, /api/chat/providers, /api/chat/<id>, /api/chat/<id>/events?after=n."""
+
+        chats = self._chats()
+        query = getattr(self, "_query", {})
+        if parts == ["api", "chats"]:
+            self._json(HTTPStatus.OK, {"chats": chats.store.listing()})
+        elif parts == ["api", "chat", "providers"]:
+            fresh = query.get("fresh", ["0"])[0] == "1"
+            self._json(HTTPStatus.OK, {"providers": chats.providers(fresh=fresh)})
+        elif len(parts) == 3:
+            self._json(HTTPStatus.OK, chats.store.get(parts[2]).document())
+        elif len(parts) == 4 and parts[3] == "events":
+            try:
+                after = max(0, int(query.get("after", ["0"])[0]))
+            except ValueError:
+                after = 0
+            self._stream(chats.store.get(parts[2]), after)
+        else:
+            raise KeyError(f"nothing at /{'/'.join(parts)}")
+
+    def do_POST(self) -> None:  # noqa: N802
+        self._began = time.monotonic()
+        url = urlsplit(self.path)
+        if not self._matches(self._cookie_token()):
+            self._text(HTTPStatus.FORBIDDEN, "open the link the server printed, with its token\n")
+            return
+        origin = self.headers.get("Origin")
+        if origin is not None and origin != f"http://{self.headers.get('Host', '')}":
+            self._text(HTTPStatus.FORBIDDEN, "a request from another page\n")
+            return
+        if not (self.headers.get("Content-Type") or "").startswith("application/json"):
+            self._text(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "send JSON\n")
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if not 0 <= length <= MAX_BODY_BYTES:
+            self._text(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "too long\n")
+            return
+        try:
+            body = json.loads(self.rfile.read(length) or b"{}")
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            self._json(HTTPStatus.BAD_REQUEST, {"error": "send a JSON object"})
+            return
+        parts = [unquote(part) for part in url.path.split("/") if part]
+        try:
+            chats = self._chats()
+            if parts == ["api", "chat"]:
+                chat, first = chats.ask(body.get("chat") or None, str(body.get("provider", "")),
+                                        str(body.get("text", "")), str(body.get("view", "")))
+                self._stream(chat, first)
+            elif len(parts) == 4 and parts[:2] == ["api", "chat"] and parts[3] == "stop":
+                self._json(HTTPStatus.OK, chats.stop(parts[2]).summary())
+            else:
+                raise KeyError(f"nothing to send to {url.path}")
+        except ChatError as exc:
+            self._json(HTTPStatus.CONFLICT, {"error": str(exc)})
+        except KeyError as exc:
+            self._json(HTTPStatus.NOT_FOUND, {"error": str(exc.args[0] if exc.args else exc)})
+        except Exception as exc:
+            traceback.print_exc()
+            self._json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": f"{type(exc).__name__}: {exc}"})
+
+    def _stream(self, chat: Any, after: int) -> None:
+        """A chat's events from number `after` on, one JSON object a line, as they come,
+        until its turn ends. A page that goes away leaves the turn running."""
+
+        self._status = HTTPStatus.OK
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "application/x-ndjson")
+        self.send_header("X-Chat-Id", chat.id)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        deadline = time.monotonic() + STREAM_SECONDS
+        number = after
+        while True:
+            events, running = chat.after(number, HEARTBEAT_SECONDS)
+            body = b"".join(json.dumps(_finite_only(event)).encode() + b"\n" for event in events)
+            try:
+                self.wfile.write(body or b"\n")
+                self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                return
+            number += len(events)
+            if not running or time.monotonic() > deadline:
+                return
 
     def _status(self) -> dict[str, Any]:
         """What a page polls: cheap fingerprints of what it shows, and the lane's last

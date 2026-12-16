@@ -180,6 +180,7 @@ function route(value) {
   const name = value.slice(cut + 1);
   showView(kind);
   showTabs(kind, name);
+  if (typeof showAbout === "function") showAbout(); // chat.js: what a question goes with
   if (kind === "series") loadSeries(name);
   else if (kind === "ctf") loadCtf(name);
   else if (kind === "mra") loadRun(name);

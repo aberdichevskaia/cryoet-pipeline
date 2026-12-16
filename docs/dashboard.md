@@ -43,6 +43,21 @@ shared connection's socket in `~/.cache/tomobear/ssh` or, where that path is too
 long for a socket, `/tmp/tomobear-<uid>`. Nothing in the home on the cluster and
 nothing in the project: a lane that has not run yet gets no project folder.
 
+**Asking the assistant from the page.** "Ask the assistant" opens a chat with the
+terminal assistant, in Claude Code or in Codex, each under your own account on the
+cluster: sign in once in a terminal there (`claude auth login` with a Claude plan;
+`scripts/assistant --codex --login` with ChatGPT), and the chat spends that
+subscription, never an API key (the server removes `ANTHROPIC_API_KEY`,
+`ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY` and `CODEX_API_KEY` from the clients'
+environment, and stops Claude Code if it would use a key all the same). Each
+question goes with a note of what the page shows (the lane, the series or run, the
+figures on screen), so the answer can name the figure and the file behind it. Both
+run with `scripts/assistant`'s setup, its rules, skills and guard, and only read:
+what would need a yes in a terminal is refused, and the chat says so. A chat
+continues the same Claude Code session or Codex thread; Stop ends the answer;
+earlier chats are in the list and kept as `<clone>/outputs/.dashboard/chats/`
+(0600 files, 0700 folders). `--no-chat` on `scripts/serve_results.py` leaves it out.
+
 ## Purpose
 
 The reports are PDFs: `tomobear report` for a series, the classification report for
@@ -655,3 +670,135 @@ Started by hand, the server prints the whole link to its terminal as before. The
 logs of the servers stopped earlier today in the Munich test copy still hold their
 tokens, which no server accepts any more. Tests: 3 assertions in test_dashboard and
 test_dashboard_launch; 3 of 3 mutants caught.
+
+**2026-12-15, Munich: the two clients before any chat (step 4 of the plan).** Each
+person signs in to Claude Code and to Codex with their own account, in the CLI's
+own flow in a terminal, and the chat spends that subscription: no API keys, and
+the server never sees a credential. In `claude -p` an API key in the environment
+wins over the sign-in, so the server removes `ANTHROPIC_API_KEY`,
+`ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY` and `CODEX_API_KEY` from the clients'
+environment. All runs on compute nodes under srun (cpu_p), in the test copy:
+
+- From cpusrv75, api.anthropic.com, claude.ai, chatgpt.com and api.openai.com all
+  answer. `codex sandbox` there reads, and refuses writes ("Read-only file
+  system").
+- Claude Code 2.1.339, `claude auth status`: signed in through claude.ai, the
+  institute's Enterprise plan; `apiKeySource` none in every run below. A plain
+  `claude -p` also connects the person's claude.ai connectors (here Google Drive,
+  Gmail and Calendar, from a plugin): the chat runs `scripts/assistant -p` instead,
+  whose `--strict-mcp-config` and `ENABLE_CLAUDEAI_MCP_SERVERS=false` leave no MCP
+  server and 27 tools.
+- `scripts/assistant -p` with `--output-format stream-json --verbose
+  --include-partial-messages`: "which step is TS_01 at, and which of its steps have
+  QC warnings" answered right from `show_project.py` and the QC files, each warning
+  with its file, first text after 23.9 s, 27 s in all; the follow-up with `--resume`
+  ("which tilt did coarse alignment exclude") answered −60° (section 39) from the QC
+  JSON and the manifest, in 41 s, two of its commands refused by the assistant's
+  permission rules on the way.
+- Codex 0.175.0, signed in with `scripts/assistant --codex --login` (ChatGPT, a
+  personal Plus plan: consumer terms, so whether its chats train models is the
+  person's ChatGPT setting). `codex app-server` with the same `CODEX_HOME`
+  (`~/.tomobear-assistant/codex`) found that sign-in without another login. Its
+  thread took the assistant's `config.toml`: read-only sandbox without network,
+  approval on request. Two turns in one thread (the second quoted the first, 1.6 s);
+  `turn/interrupt` after the first delta of a third ended it as "interrupted" in
+  2.4 s. With the assistant's instructions as `developerInstructions`, the TS_01
+  question: extract-particles, the four QC warnings each with its file and line,
+  first text after 4.6 s, 62 s in all; the follow-up "tilt 39, low variance" in
+  2.3 s. The nodes have no bubblewrap on PATH: Codex says so at every start and uses
+  its own.
+- **The guard does not run under app-server.** `hooks/list` shows the three hooks of
+  the assistant's `hooks.json` (`assistant/guard.py` before shell commands and
+  patches, and on permission requests) as "untrusted", and Codex skips untrusted
+  hooks. `scripts/assistant` passes `--dangerously-bypass-hook-trust`, which
+  `codex app-server` does not take; `codex --dangerously-bypass-hook-trust
+  app-server` starts but changes nothing. `echo echo probe-ok | bash`, which the
+  guard refuses (exit 2, run on the Mac), ran and printed probe-ok both ways.
+  `srun --version` was refused, by `assistant.rules` (forbidden), not by the guard.
+  The control, the same probe through `scripts/assistant --codex -p` in Munich, was
+  cut off by the VPN; `tests/test_assistant.py` covers that route.
+- Trust can be written: `config/batchWrite` of
+  `hooks.state."<hook key>".trusted_hash = <currentHash>` (what Codex's own `/hooks`
+  writes) shows the hooks "trusted", and a new app-server reads them back so
+  (Codex 0.175.0 on the Mac, a scratch `CODEX_HOME`). The hashes equal Munich's:
+  they follow the hook, not the path. `scripts/assistant` copies `config.toml`
+  afresh at every start, which drops that trust again.
+- Trusted, the guard runs (on the Mac, the assistant's Codex home there, after
+  `scripts/assistant --codex -p` had prepared it): the probe was refused, with
+  `hook/started` and `hook/completed` ("blocked", the guard's message) before it,
+  and `ls configs/lanes | head -3` ran after a `preToolUse` hook that completed.
+  The control, the same probe through `scripts/assistant --codex -p` (`codex exec`
+  with the bypass), was refused by the guard too. So the chat writes that trust for
+  the hooks of the home's own `hooks.json` before each turn, and can see, from those
+  notifications, that the guard looked at every command.
+
+**2026-12-15: the chat (step 4), built, checked on this Mac.** `src/tomobear/dashboard/chat.py`
+with `POST /api/chat` (the answer streamed as JSON lines), `POST /api/chat/<id>/stop`,
+`GET /api/chat/<id>/events?after=n` to take a stream up again, `/api/chats` and
+`/api/chat/providers` (each client's sign-in: Claude Code's `auth status`, Codex's
+`account/read`, the plan without the email); `static/chat.js` the panel.
+`scripts/assistant --codex --app-server` (new) sets Codex up as a headless run
+(the library and the guard's rules a headless run's, the sign-in checked) and starts
+`codex app-server --strict-config -c model=... -c developer_instructions=...`;
+`config/read` showed both settings taken, and the thread the model and effort.
+Claude Code runs as `scripts/assistant -p ... --output-format stream-json
+--include-partial-messages [--resume]`, one process per question. Against
+`outputs/dev-ts01-registry` of the main clone, in the app's browser:
+
+- Claude Code (Enterprise): "why is no tomogram shown for TS_01" answered in 37 s,
+  naming the two unlabelled tomograms in artifacts.json and the lines of
+  `cli.py` that refuse them; the follow-up in the same session ("which of the two
+  was written later") in 4 s; Stop after 9 s ended it ("stopped"), with no claude
+  process left behind; the next question in the same session in 4.6 s.
+- Codex (Plus): the same question in 57 s, naming the figures 'XY slab' and 'XZ
+  slab' and the same two files; the follow-up in 5.6 s; Stop after 7 s; `echo echo
+  probe-ok | bash` refused by the guard, its message shown in the chat. 31 commands
+  in the first turn, each after a guard hook that let it through (the chat stops a
+  turn in which a command starts without one).
+- A reload reopens the last chat and lists both; the chat files 0600 in a 0700
+  folder; the server's log holds the requests, not the questions.
+- Tests: tests/test_dashboard_chat.py (21) against stand-ins for both clients (the
+  stream-json and the app-server protocol as measured), and 9 in test_assistant for
+  `--app-server`; 13 of 13 mutants caught, the last after the test got the case it
+  lacked (keys passed on, an API key ignored, no
+  trust written, foreign hooks trusted, an unguarded command let through, an
+  approval accepted, the backlog of early notifications dropped, no note, a
+  writable sandbox, no resume, a chat file readable by others, the Origin unchecked,
+  an unknown series named); in scripts/assistant, 3 of 3 (not headless, a prompt
+  taken, no model).
+
+**2026-12-16, Munich: the chat through the launcher (step 4 done there).** The test
+copy as above, `./scripts/open_dashboard` from the Mac, job 45087268 on cpusrv14
+(cpu_p), the link after 53 s; the page on `#ctf/TS_01` of gag-bin8 (project hiv).
+The first `/api/chat/providers` took 35.3 s on the node (both clients asked one
+after the other, Codex's app-server started cold); both signed in, Claude Code
+Enterprise, Codex ChatGPT Plus. The same question to each: "How good is the CTF fit
+of this series, and is there a QC warning on it? Name the figure and the file each
+number comes from."
+
+- Claude Code: answered in 60 s (6 commands), naming 'Defocus per tilt' and 'How far
+  the CTF fit reached', each with its file (`TS_01_ctffind5_estimation_qc.json`,
+  column 7 of `TS_01_ctffind5_ctffind.txt`) and the correction QC's warning
+  (fitted at 2.7 Å/pixel, applied at 5.4); the follow-up in the same session in
+  4.7 s; Stop after 8.5 s, no claude process left on the node.
+- Codex: answered in 115 s (15 commands), the same figures and files; the follow-up
+  in the same thread in 3.1 s; Stop after 10.3 s; the next question (`echo echo
+  probe-ok | bash`) refused by the guard under app-server, its message shown, in
+  7.8 s.
+- Both found the same two tilts (1st and 9th in the file) at 29.4 Å, the edge of
+  the 30 Å search, each on its own.
+- The chat files 0600 in a 0700 folder; the job's log holds the requests, the
+  token as `token=<hidden>`, no question or answer.
+
+Two faults seen there and fixed after the run: after Stop, Claude Code reports the
+interrupted call as "The user doesn't want to proceed with this tool use", which the
+chat showed as a note (now left out once Stop is pressed; the stand-in now answers
+SIGINT the same way, and the test fails on the old code). And text that came after
+a note was added to the answer block above the note; the page now starts a new
+block after a note or an error. The page fix was checked on the same server, with
+the chat reopened from its history; the chat.py fix only in the tests, the server
+having been started before it.
+
+Not run: one client failing on the cluster (tests only), and the chat on MAX.
+Codex's questions are answered no for now; answering them from the page would be
+the next step, and needs the person's yes in the page.

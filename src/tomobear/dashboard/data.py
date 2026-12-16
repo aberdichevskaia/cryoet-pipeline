@@ -509,6 +509,11 @@ class ResultsProject:
             manifests[manifest.tilt_series_id] = manifest
         return manifests
 
+    def series_names(self) -> list[str]:
+        """The series of the project, by their manifests: no registry read."""
+
+        return list(self._manifests()) if (self.project / "manifests").is_dir() else []
+
     def _resolve(self, registry: ArtifactRegistry, manifest: TiltSeriesManifest
                  ) -> SeriesArtifacts:
         from tomobear.cli import _report_artifacts

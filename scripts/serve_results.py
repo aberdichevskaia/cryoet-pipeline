@@ -62,13 +62,16 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 
+from tomobear.dashboard.chat import ChatService, ChatStore, ClaudeCode, Codex, view_note
 from tomobear.dashboard.data import ResultsProject
 from tomobear.dashboard.mra import ClassificationRuns
 from tomobear.dashboard.records import (
     SERVICE,
     host_keys,
     read_record,
+    record_key,
     record_path,
+    records_dir,
     write_record,
 )
 from tomobear.dashboard.server import LOCAL_ONLY, ResultsServer, tunnel_lines
@@ -260,7 +263,26 @@ def arguments() -> argparse.ArgumentParser:
                         "scripts/open_dashboard on a laptop to find it")
     parser.add_argument("--handshake", type=Path, default=None,
                         help="write that record to this file instead")
+    parser.add_argument("--no-chat", action="store_true",
+                        help="no chat with the assistant on the page (Claude Code and Codex, "
+                        "each under your own sign-in; docs/dashboard.md)")
     return parser
+
+
+def chat_service(folder: Path, variant: str | None, mra: Path, lane: Path | None,
+                 project: ResultsProject, classification: ClassificationRuns) -> ChatService:
+    """The page's chat: scripts/assistant's Claude Code and Codex, the chats kept in
+    outputs/.dashboard/chats/<record key>/, readable by the owner only."""
+
+    lane_file = lane.absolute() if lane is not None else None
+
+    def describe(view: str) -> tuple[str, str]:
+        return view_note(view, root=ROOT, lane=lane_file, project=folder.absolute(),
+                         series=project.series_names(), runs=classification.run_names(),
+                         fsc=classification.fsc_names(), runs_folder=mra.absolute())
+
+    store = ChatStore(records_dir(ROOT) / "chats" / record_key(folder, variant, mra))
+    return ChatService(store, {"claude": ClaudeCode(ROOT), "codex": Codex(ROOT)}, describe)
 
 
 def now() -> str:
@@ -311,9 +333,12 @@ def main(argv: list[str] | None = None) -> int:
     project = ResultsProject(folder, cache_dir=cache, variant=variant)
     token = secrets.token_urlsafe(24)
     classification = ClassificationRuns(mra, cache_dir=cache)
+    chat = None if args.no_chat else chat_service(folder, variant, mra, args.lane, project,
+                                                  classification)
     server = ResultsServer((args.host, args.port), project, token, assets=args.assets,
                            classification=classification,
-                           status=LaneStatus(ROOT, args.lane if args.lane else None))
+                           status=LaneStatus(ROOT, args.lane if args.lane else None),
+                           chat=chat)
     server.read.clear()
     node = socket.gethostname()
     user = getpass.getuser()
@@ -353,6 +378,9 @@ def main(argv: list[str] | None = None) -> int:
         pass
     finally:
         server.server_close()
+        codex = chat.clients.get("codex") if chat is not None else None
+        if isinstance(codex, Codex):
+            codex.close()
         if record is not None and handshake is not None:
             # Only while the record is still this server's: a new server for the
             # lane, started while this one ends, has written its own there.

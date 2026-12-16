@@ -145,6 +145,12 @@ class ClassificationRuns:
     def has_run(self, name: str) -> bool:
         return name in self._run_names()
 
+    def run_names(self) -> list[str]:
+        return list(self._run_names())
+
+    def fsc_names(self) -> list[str]:
+        return self._fsc_names()
+
     def listing(self) -> dict[str, Any]:
         runs = []
         for name in self._run_names():

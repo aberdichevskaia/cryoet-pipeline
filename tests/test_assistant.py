@@ -1741,6 +1741,46 @@ def test_a_codex_session_is_never_headless_whatever_the_shell_says(codex, monkey
     assert args[0] == "--no-daemon" and 'model_reasoning_effort="medium"' in args
 
 
+def test_the_app_server_is_set_up_as_a_headless_run(codex):
+    # The results page's chat starts it (src/tomobear/dashboard/chat.py) and starts
+    # its threads itself.
+    result = _launch("--codex", "--app-server", "--effort", "medium", cwd=ROOT)
+    assert result.returncode == 0, result.stderr
+    fields, args = _noted(codex["calls"])
+    assert fields["cwd"] == str(ROOT) and fields["TOMOBEAR_ASSISTANT_HEADLESS"] == "1"
+    assert fields["CODEX_HOME"] == str(codex["home"])
+    assert fields["TOMOBEAR_ASSISTANT_REPO"] == str(ROOT)
+    assert args[:4] == ["app-server", "--strict-config", "-c", 'model="gpt-6.1-sol"']
+    assert 'model_reasoning_effort="medium"' in args
+    assert _instructions(args).endswith(_text(CODEX_DIR / "instructions.md"))
+    # app-server takes none of these.
+    for option in ("-m", "-s", "-a", "-C", "--dangerously-bypass-hook-trust", "--no-daemon"):
+        assert option not in args
+    assert (codex["home"] / "hooks.json").read_text() == (CODEX_DIR / "hooks.json").read_text()
+
+
+def test_the_app_server_is_not_started_without_a_sign_in(codex, monkeypatch):
+    monkeypatch.setenv("CODEX_STUB_SIGNED_IN", "0")
+    result = _launch("--codex", "--app-server", cwd=ROOT)
+    assert result.returncode == 1 and "scripts/assistant --codex --login" in result.stderr
+    assert not codex["calls"].exists()
+
+
+@pytest.mark.parametrize("args", [
+    ["--codex", "--app-server", "where do we stand?"],
+    ["--codex", "--app-server", "-p", "where do we stand?"],
+    ["--codex", "--app-server", "--resume", "0199-session"],
+    ["--codex", "--app-server", "--login"],
+    ["--codex", "--app-server", "--json"],
+    ["--codex", "--app-server", "--permission-mode", "acceptEdits"],
+    ["--app-server"],
+])
+def test_the_app_server_takes_nothing_a_session_would(codex, args):
+    result = _launch(*args, cwd=ROOT)
+    assert result.returncode == 2 and "--app-server" in result.stderr
+    assert not codex["calls"].exists()
+
+
 def test_an_unknown_client_is_refused(codex, monkeypatch):
     monkeypatch.setenv("TOMOBEAR_ASSISTANT_BACKEND", "chatgpt")
     result = _launch(cwd=ROOT)

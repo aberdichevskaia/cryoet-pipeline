@@ -16,7 +16,34 @@
   </nav>
   <p id="status" role="status"></p>
   <p id="connection" class="connection" role="status" hidden></p>
+  <button type="button" id="chat-toggle" class="chat-toggle">Ask the assistant</button>
 </header>
+<aside id="chat" class="chat" aria-label="Chat with the assistant" hidden>
+  <div class="chat-top">
+    <h2>Assistant</h2>
+    <button type="button" id="chat-close" aria-label="Close the chat">×</button>
+  </div>
+  <div class="chat-providers" role="group" aria-label="Which assistant">
+    <button type="button" id="chat-claude">Claude Code</button>
+    <button type="button" id="chat-codex">Codex</button>
+    <button type="button" id="chat-recheck" title="Ask again whether you are signed in">↻</button>
+  </div>
+  <div id="chat-provider-note" class="chat-provider-note"></div>
+  <div class="chat-chats">
+    <select id="chat-history" aria-label="Earlier chats"><option value="">New chat</option></select>
+    <button type="button" id="chat-new">New chat</button>
+  </div>
+  <div id="chat-messages" class="chat-messages" aria-live="polite"></div>
+  <p id="chat-about" class="chat-about"></p>
+  <div class="chat-form">
+    <textarea id="chat-input" rows="3" placeholder="Ask about what you see here. Cmd or Ctrl + Enter sends."></textarea>
+    <div class="chat-buttons">
+      <button type="button" id="chat-send">Send</button>
+      <button type="button" id="chat-stop" hidden>Stop</button>
+    </div>
+    <p class="note">Runs on the cluster under your own sign-in and reads only: the assistant's rules and guard, as in <code>scripts/assistant</code>.</p>
+  </div>
+</aside>
 
 <section id="lane" class="lane" hidden>
   <p class="lane-line"><span class="title">Lane</span> <span id="lane-summary" class="numbers"></span></p>
@@ -198,5 +225,6 @@
 <script src="/static/app.js"></script>
 <script src="/static/mra.js"></script>
 <script src="/static/ctf.js"></script>
+<script src="/static/chat.js"></script>
 </body>
 </html>

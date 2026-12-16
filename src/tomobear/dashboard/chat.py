@@ -1,0 +1,885 @@
+"""The results page's chat with the terminal assistant: step 4 of docs/dashboard.md.
+
+A person asks about what the page shows, in Claude Code or in Codex, as they would
+in a terminal with scripts/assistant. Each runs under the person's own account and
+spends that person's subscription: they sign in once, in a terminal on the cluster,
+in the client's own flow (`claude auth login`, `scripts/assistant --codex --login`).
+This module never sees a credential, and removes the API keys a shell may hold from
+the clients' environment (CLEARED_VARIABLES): in `claude -p` a key in the
+environment wins over the sign-in, and the chat is meant to spend the subscription.
+
+Both clients run with the assistant's setup from scripts/assistant, never as plain
+`claude` or `codex`: its instructions, skills, permission rules and guard
+(assistant/guard.py), no MCP servers and none of the person's claude.ai connectors.
+
+* Claude Code: one `scripts/assistant -p` per question, with
+  `--output-format stream-json --include-partial-messages`, and `--resume` with the
+  session's ID for the next one. A headless run: what the assistant's rules would
+  ask the person about is refused, so the chat only reads. Stopped by a signal.
+* Codex: one `scripts/assistant --codex --app-server` for the server's life, spoken
+  to over stdio (JSON-RPC): a thread per chat, in a read-only sandbox, `turn/start`
+  per question, `turn/interrupt` to stop. Codex runs no hook a person has not
+  trusted, and app-server, unlike `codex` and `codex exec`, takes no
+  --dangerously-bypass-hook-trust: so before every turn the guard's hooks, those of
+  the home's hooks.json, which scripts/assistant has just copied from this clone,
+  are marked trusted the way Codex's own /hooks does it (Munich and this Mac,
+  15 December 2026: untrusted, the guard did not run and `echo ... | bash`, which it
+  refuses, ran). Every command must then have passed a guard hook first; one that
+  starts without stops the turn. Codex's questions to the person (run outside the
+  sandbox, change a file, more permissions) are answered no, and the chat says so.
+
+The server adds a note to each question saying what the page shows (view_note):
+the lane, the series or run, the figures on screen and where they come from, so
+the answer can name the figure and its source. The person's own words go on as
+they wrote them. Each chat is kept as JSON in the clone's outputs/.dashboard,
+readable by its owner only, like the server's record.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import secrets
+import shutil
+import signal
+import subprocess
+import threading
+import time
+from collections import deque
+from collections.abc import Callable, Iterable, Sequence
+from pathlib import Path
+from typing import Any, Protocol
+
+CLEARED_VARIABLES = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY",
+                     "CODEX_API_KEY")
+"""Removed from both clients' environment: each spends the person's sign-in."""
+
+PROVIDERS = ("claude", "codex")
+LABELS = {"claude": "Claude Code", "codex": "Codex"}
+SIGN_IN = {
+    "claude": "In a terminal on the cluster, run `claude auth login` and sign in with "
+              "your Claude account (Pro, Max, Team or Enterprise), then reload this page.",
+    "codex": "In a terminal on the cluster, in the clone, run `scripts/assistant --codex "
+             "--login` and sign in with your ChatGPT account, then reload this page.",
+}
+
+GUARD_COMMAND = 'python3 "$TOMOBEAR_ASSISTANT_REPO/assistant/guard.py"'
+"""The one command the assistant's hooks.json runs (assistant/codex/hooks.json)."""
+
+MAX_QUESTION_CHARS = 20_000
+CHAT_ID = re.compile(r"^[0-9]{8}-[0-9]{6}-[0-9a-f]{6}$")
+NAME = re.compile(r"^[A-Za-z0-9_.+-]{1,200}$")
+STATUS_EVERY_SECONDS = 30.0
+REQUEST_SECONDS = 120.0
+STOP_GRACE_SECONDS = 5.0
+
+
+class ChatError(RuntimeError):
+    """Said to the person in the chat, as it is."""
+
+
+def client_environment(base: dict[str, str] | None = None,
+                       home: Path | None = None) -> dict[str, str]:
+    """The server's environment without API keys, with ~/.local/bin last on PATH: both
+    clients' installers put their program there, and a Slurm job started from a
+    non-interactive shell may not have it on PATH."""
+
+    environment = {key: value for key, value in (base or os.environ).items()
+                   if key not in CLEARED_VARIABLES}
+    local = (home or Path.home()) / ".local" / "bin"
+    parts = [part for part in environment.get("PATH", "").split(os.pathsep) if part]
+    if local.is_dir() and str(local) not in parts:
+        parts.append(str(local))
+    environment["PATH"] = os.pathsep.join(parts)
+    return environment
+
+
+def _now() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%S%z")
+
+
+def _first_lines(text: Any, limit: int = 400) -> str:
+    text = text if isinstance(text, str) else json.dumps(text)
+    text = text.strip()
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+# ---- chats -----------------------------------------------------------------------------
+
+
+class Chat:
+    """One conversation with one client: its events, as the page draws them."""
+
+    def __init__(self, chat_id: str, provider: str, *, title: str = "",
+                 session: str | None = None, created: str | None = None,
+                 events: list[dict[str, Any]] | None = None) -> None:
+        self.id = chat_id
+        self.provider = provider
+        self.title = title
+        self.session = session
+        """Claude Code's session ID or Codex's thread ID, once the first turn has one."""
+        self.created = created or _now()
+        self.events: list[dict[str, Any]] = events or []
+        self.running = False
+        self.stopping = False
+        self.changed = threading.Condition()
+
+    def emit(self, kind: str, **fields: Any) -> dict[str, Any]:
+        with self.changed:
+            event = {"n": len(self.events), "type": kind, **fields}
+            self.events.append(event)
+            self.changed.notify_all()
+            return event
+
+    def after(self, n: int, timeout: float) -> tuple[list[dict[str, Any]], bool]:
+        """The events from number n on, waited for while a turn runs; and whether one runs."""
+
+        with self.changed:
+            if len(self.events) <= n and self.running:
+                self.changed.wait(timeout)
+            return self.events[n:], self.running
+
+    def summary(self) -> dict[str, Any]:
+        return {"id": self.id, "provider": self.provider, "title": self.title,
+                "created": self.created, "running": self.running,
+                "questions": sum(1 for event in self.events if event["type"] == "question")}
+
+    def document(self) -> dict[str, Any]:
+        with self.changed:
+            return {**self.summary(), "session": self.session, "events": list(self.events)}
+
+    def stored(self) -> dict[str, Any]:
+        """As kept on disk: a turn's text pieces joined into one event each."""
+
+        events: list[dict[str, Any]] = []
+        with self.changed:
+            for event in self.events:
+                if event["type"] == "text" and events and events[-1]["type"] == "text":
+                    events[-1] = {**events[-1], "text": events[-1]["text"] + event["text"]}
+                else:
+                    events.append(dict(event))
+        for number, event in enumerate(events):
+            event["n"] = number
+        return {"format": 1, "id": self.id, "provider": self.provider, "title": self.title,
+                "session": self.session, "created": self.created, "events": events}
+
+
+class ChatStore:
+    """The chats of one server, each a JSON file readable by its owner only."""
+
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+        self._chats: dict[str, Chat] = {}
+        self._guard = threading.Lock()
+
+    def create(self, provider: str) -> Chat:
+        chat_id = f"{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}"
+        chat = Chat(chat_id, provider)
+        with self._guard:
+            self._chats[chat_id] = chat
+        return chat
+
+    def get(self, chat_id: str) -> Chat:
+        if not CHAT_ID.match(chat_id):
+            raise KeyError(f"no chat {chat_id}")
+        with self._guard:
+            chat = self._chats.get(chat_id)
+            if chat is not None:
+                return chat
+            path = self.folder / f"{chat_id}.json"
+            try:
+                data = json.loads(path.read_text())
+            except (OSError, ValueError):
+                raise KeyError(f"no chat {chat_id}") from None
+            if data.get("provider") not in PROVIDERS:
+                raise KeyError(f"no chat {chat_id}")
+            chat = Chat(chat_id, data["provider"], title=data.get("title", ""),
+                        session=data.get("session"), created=data.get("created"),
+                        events=list(data.get("events", [])))
+            self._chats[chat_id] = chat
+            return chat
+
+    def listing(self) -> list[dict[str, Any]]:
+        names = ({path.stem for path in self.folder.glob("*.json")}
+                 if self.folder.is_dir() else set())
+        with self._guard:
+            names |= set(self._chats)
+        chats = []
+        for name in sorted(names, reverse=True):
+            try:
+                chats.append(self.get(name).summary())
+            except KeyError:
+                continue
+        return chats
+
+    def save(self, chat: Chat) -> None:
+        self.folder.mkdir(parents=True, exist_ok=True)
+        os.chmod(self.folder, 0o700)
+        path = self.folder / f"{chat.id}.json"
+        partial = path.with_name(f".{path.name}.{os.getpid()}.partial")
+        descriptor = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(descriptor, "w") as stream:
+            json.dump(chat.stored(), stream, indent=1)
+            stream.write("\n")
+        os.replace(partial, path)
+
+
+# ---- the clients ------------------------------------------------------------------------
+
+
+class Client(Protocol):
+    name: str
+
+    def status(self) -> dict[str, Any]: ...
+
+    def run(self, chat: Chat, prompt: str, store: ChatStore) -> str: ...
+
+    def stop(self, chat: Chat) -> None: ...
+
+
+def _tool_detail(name: str, arguments: dict[str, Any]) -> str:
+    for key in ("command", "skill", "file_path", "pattern", "path", "url", "description"):
+        value = arguments.get(key)
+        if isinstance(value, str) and value:
+            return _first_lines(value, 300)
+    return ""
+
+
+class ClaudeCode:
+    """`scripts/assistant -p` per question, streamed as JSON lines."""
+
+    name = "claude"
+
+    def __init__(self, root: Path, *, launcher: Sequence[str] | None = None,
+                 environment: Callable[[], dict[str, str]] = client_environment) -> None:
+        self.root = root
+        self.launcher = list(launcher or [str(root / "scripts" / "assistant")])
+        self.environment = environment
+        self._processes: dict[str, subprocess.Popen[str]] = {}
+        self._guard = threading.Lock()
+
+    def status(self) -> dict[str, Any]:
+        environment = self.environment()
+        program = shutil.which("claude", path=environment.get("PATH"))
+        if program is None:
+            return {"signed_in": False, "detail": "Claude Code (claude) is not installed "
+                                                  "for this account here."}
+        try:
+            done = subprocess.run([program, "auth", "status", "--json"], env=environment,
+                                  capture_output=True, text=True, timeout=60,
+                                  stdin=subprocess.DEVNULL, cwd=self.root)
+            data = json.loads(done.stdout)
+        except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+            return {"signed_in": False, "detail": f"`claude auth status` failed: {exc}"}
+        if not data.get("loggedIn"):
+            return {"signed_in": False, "detail": "Claude Code is not signed in here."}
+        if data.get("authMethod") != "claude.ai":
+            # A Console login or an API key bills the API, which this chat is not for.
+            return {"signed_in": False,
+                    "detail": f"Claude Code is signed in with {data.get('authMethod')}, not a "
+                              "Claude subscription; this chat runs on a subscription only."}
+        plan = data.get("subscriptionType")
+        return {"signed_in": True, "detail": f"signed in, {plan} plan" if plan else "signed in",
+                "plan": plan}
+
+    def run(self, chat: Chat, prompt: str, store: ChatStore) -> str:
+        arguments = [*self.launcher, "-p", prompt, "--output-format", "stream-json",
+                     "--verbose", "--include-partial-messages"]
+        if chat.session:
+            arguments += ["--resume", chat.session]
+        process = subprocess.Popen(arguments, cwd=self.root, env=self.environment(),
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, text=True, bufsize=1,
+                                   start_new_session=True)
+        with self._guard:
+            self._processes[chat.id] = process
+        errors: deque[str] = deque(maxlen=20)
+        reader = threading.Thread(target=lambda: errors.extend(
+            line.rstrip() for line in process.stderr or ()), daemon=True)
+        reader.start()
+        result: dict[str, Any] | None = None
+        try:
+            for line in process.stdout or ():
+                if not line.strip():
+                    continue
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                result = self._event(chat, event, store, process) or result
+            process.wait()
+            reader.join(5)
+        finally:
+            with self._guard:
+                self._processes.pop(chat.id, None)
+        if chat.stopping:
+            return "stopped"
+        if result is None:
+            raise ChatError("Claude Code ended without an answer"
+                            + (f": {' '.join(errors)}" if errors else
+                               f" (exit {process.returncode})"))
+        if result.get("is_error"):
+            raise ChatError(_first_lines(result.get("result") or result.get("subtype")))
+        return "done"
+
+    def _event(self, chat: Chat, event: dict[str, Any], store: ChatStore,
+               process: subprocess.Popen[str]) -> dict[str, Any] | None:
+        kind = event.get("type")
+        if kind == "system" and event.get("subtype") == "init":
+            source = event.get("apiKeySource")
+            if source not in (None, "none"):
+                # A key from settings (apiKeyHelper, say) would bill the API instead of
+                # the person's subscription: stop before the question goes anywhere.
+                self._signal(process)
+                raise ChatError(f"Claude Code would use an API key here ({source}), not your "
+                                "subscription; the chat stopped. Remove the key from Claude "
+                                "Code's settings, or ask in a terminal.")
+            if event.get("session_id") and event["session_id"] != chat.session:
+                chat.session = event["session_id"]
+                store.save(chat)
+        elif kind == "stream_event":
+            inner = event.get("event") or {}
+            delta = inner.get("delta") or {}
+            if inner.get("type") == "content_block_delta" and delta.get("type") == "text_delta":
+                chat.emit("text", text=delta.get("text", ""))
+        elif kind == "assistant":
+            for block in (event.get("message") or {}).get("content") or []:
+                if isinstance(block, dict) and block.get("type") == "tool_use":
+                    chat.emit("tool", name=block.get("name", ""),
+                              detail=_tool_detail(block.get("name", ""), block.get("input") or {}))
+        elif kind == "user" and not chat.stopping:
+            # After Stop, Claude Code reports the interrupted call as refused "by the
+            # user": the chat already says it stopped, so that note is left out.
+            content = (event.get("message") or {}).get("content")
+            for block in content if isinstance(content, list) else []:
+                if isinstance(block, dict) and block.get("type") == "tool_result" \
+                        and block.get("is_error"):
+                    chat.emit("note", text=_first_lines(block.get("content")))
+        elif kind == "result":
+            if event.get("session_id"):
+                chat.session = event["session_id"]
+            return event
+        return None
+
+    @staticmethod
+    def _signal(process: subprocess.Popen[str]) -> None:
+        for number in (signal.SIGINT, signal.SIGTERM, signal.SIGKILL):
+            try:
+                os.killpg(process.pid, number)
+            except (ProcessLookupError, PermissionError):
+                return
+            try:
+                process.wait(STOP_GRACE_SECONDS)
+                return
+            except subprocess.TimeoutExpired:
+                continue
+
+    def stop(self, chat: Chat) -> None:
+        with self._guard:
+            process = self._processes.get(chat.id)
+        if process is not None:
+            threading.Thread(target=self._signal, args=(process,), daemon=True).start()
+
+
+class _Turn:
+    def __init__(self, chat: Chat) -> None:
+        self.chat = chat
+        self.id: str | None = None
+        self.done = threading.Event()
+        self.status: str | None = None
+        self.error: str | None = None
+        self.guarded = 0
+        """preToolUse hooks that let a call through and whose call has not started yet."""
+        self.unguarded = False
+        self.backlog: list[dict[str, Any]] = []
+        """Notifications that came before turn/start answered with the turn's ID."""
+        self.lock = threading.Lock()
+        """Held while a notification is handled, so the backlog goes first, in order."""
+
+
+class Codex:
+    """`scripts/assistant --codex --app-server`, one for the server's life."""
+
+    name = "codex"
+
+    def __init__(self, root: Path, *, launcher: Sequence[str] | None = None,
+                 environment: Callable[[], dict[str, str]] = client_environment) -> None:
+        self.root = root
+        self.launcher = list(launcher or [str(root / "scripts" / "assistant"), "--codex",
+                                          "--app-server"])
+        self.environment = environment
+        self.process: subprocess.Popen[str] | None = None
+        self.home: Path | None = None
+        self._start_lock = threading.Lock()
+        self._write_lock = threading.Lock()
+        self._guard = threading.Lock()
+        self._next = 0
+        self._pending: dict[int, tuple[threading.Event, dict[str, Any]]] = {}
+        self._turns: dict[str, _Turn] = {}
+        self._loaded: set[str] = set()
+        self._errors: deque[str] = deque(maxlen=30)
+        self._stderr: threading.Thread | None = None
+
+    # -- the process --
+
+    def _alive(self) -> bool:
+        return self.process is not None and self.process.poll() is None
+
+    def _ensure(self) -> None:
+        with self._start_lock:
+            if self._alive():
+                return
+            self._loaded.clear()
+            self._errors.clear()
+            process = subprocess.Popen(self.launcher, cwd=self.root, env=self.environment(),
+                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                       stderr=subprocess.PIPE, text=True, bufsize=1,
+                                       start_new_session=True)
+            self.process = process
+            threading.Thread(target=self._read, args=(process,), daemon=True,
+                             name="codex-app-server").start()
+            self._stderr = threading.Thread(target=lambda: self._errors.extend(
+                line.rstrip() for line in process.stderr or ()), daemon=True)
+            self._stderr.start()
+            answer = self.request("initialize", {"clientInfo": {
+                "name": "tomobear-results", "title": "TomoBEAR results page", "version": "1"}})
+            self._send({"method": "initialized"})
+            home = answer.get("codexHome")
+            self.home = Path(home) if home else None
+
+    def _send(self, message: dict[str, Any]) -> None:
+        process = self.process
+        if process is None or process.stdin is None:
+            raise ChatError("Codex's app-server is not running")
+        with self._write_lock:
+            try:
+                process.stdin.write(json.dumps(message) + "\n")
+                process.stdin.flush()
+            except (BrokenPipeError, OSError, ValueError):
+                raise ChatError(self._ended()) from None
+
+    def _ended(self) -> str:
+        if self._stderr is not None and not self._alive():
+            self._stderr.join(2)  # what scripts/assistant said before it ended
+        said = " ".join(line for line in self._errors if line.strip())
+        return "Codex's app-server ended" + (f": {_first_lines(said, 800)}" if said else "")
+
+    def request(self, method: str, params: dict[str, Any],
+                timeout: float = REQUEST_SECONDS) -> dict[str, Any]:
+        with self._guard:
+            self._next += 1
+            number = self._next
+            waiting = (threading.Event(), {})
+            self._pending[number] = waiting
+        try:
+            self._send({"method": method, "id": number, "params": params})
+            if not waiting[0].wait(timeout):
+                raise ChatError(f"Codex did not answer {method} in {timeout:.0f} s")
+        finally:
+            with self._guard:
+                self._pending.pop(number, None)
+        reply = waiting[1]
+        if "ended" in reply:
+            raise ChatError(self._ended())
+        if "error" in reply:
+            error = reply["error"]
+            raise ChatError(f"Codex refused {method}: "
+                            f"{error.get('message', error) if isinstance(error, dict) else error}")
+        return reply.get("result") or {}
+
+    def _read(self, process: subprocess.Popen[str]) -> None:
+        for line in process.stdout or ():
+            try:
+                message = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(message, dict):
+                continue
+            if "method" not in message and "id" in message:
+                with self._guard:
+                    waiting = self._pending.get(message["id"])
+                if waiting is not None:
+                    waiting[1].update(message)
+                    waiting[0].set()
+            elif "id" in message:
+                self._answer(message)
+            else:
+                self._notified(message)
+        process.wait()
+        with self._guard:
+            pending = list(self._pending.values())
+            turns = list(self._turns.values())
+        for event, reply in pending:
+            reply["ended"] = True
+            event.set()
+        for turn in turns:
+            turn.error = turn.error or self._ended()
+            turn.done.set()
+
+    # -- what Codex asks: always no --
+
+    def _answer(self, message: dict[str, Any]) -> None:
+        method = message.get("method", "")
+        params = message.get("params") or {}
+        turn = self._turn_of(params)
+        said = None
+        if method == "item/commandExecution/requestApproval":
+            result: dict[str, Any] | None = {"decision": "decline"}
+            said = (f"Codex asked to run `{_first_lines(params.get('command') or '', 300)}`"
+                    + (f" ({params['reason']})" if params.get("reason") else "")
+                    + " outside its sandbox. The page's chat only reads, so it said no; in "
+                      "a terminal, scripts/assistant --codex asks you instead.")
+        elif method == "item/fileChange/requestApproval":
+            result = {"decision": "decline"}
+            said = ("Codex asked to change files. The page's chat only reads, so it said no; "
+                    "in a terminal, scripts/assistant --codex asks you instead.")
+        elif method == "item/permissions/requestApproval":
+            result = {"permissions": {}}
+            said = "Codex asked for more permissions; the page's chat gave none."
+        elif method == "mcpServer/elicitation/request":
+            result = {"action": "decline"}
+        elif method in ("execCommandApproval", "applyPatchApproval"):
+            result = {"decision": {"denied": {"rejection": "the results page's chat only reads"}}}
+        else:
+            result = None
+        if result is not None:
+            self._send({"id": message["id"], "result": result})
+        else:
+            self._send({"id": message["id"], "error": {
+                "code": -32601, "message": f"the results page does not answer {method}"}})
+        if said and turn is not None:
+            turn.chat.emit("note", text=said)
+
+    # -- notifications --
+
+    def _turn_of(self, params: dict[str, Any]) -> _Turn | None:
+        thread = params.get("threadId")
+        with self._guard:
+            return self._turns.get(thread) if isinstance(thread, str) else None
+
+    def _notified(self, message: dict[str, Any]) -> None:
+        params = message.get("params") or {}
+        turn = self._turn_of(params)
+        if turn is None:
+            return
+        turn_id = params.get("turnId") or (params.get("turn") or {}).get("id")
+        with turn.lock:
+            if turn.id is None:
+                turn.backlog.append(message)
+            elif not turn_id or turn_id == turn.id:
+                self._on(turn, message.get("method", ""), params)
+
+    def _on(self, turn: _Turn, method: str, params: dict[str, Any]) -> None:
+        chat = turn.chat
+        if method == "item/agentMessage/delta":
+            chat.emit("text", text=params.get("delta", ""))
+        elif method == "hook/completed":
+            run = params.get("run") or {}
+            if run.get("eventName") == "preToolUse":
+                if run.get("status") == "completed":
+                    turn.guarded += 1
+                elif run.get("status") == "blocked":
+                    entries = [entry.get("text", "") for entry in run.get("entries") or []]
+                    chat.emit("note", text=_first_lines(" ".join(entries) or "the guard "
+                                                        "refused a command"))
+        elif method == "item/started":
+            item = params.get("item") or {}
+            if item.get("type") in ("commandExecution", "fileChange"):
+                if turn.guarded > 0:
+                    turn.guarded -= 1
+                elif not turn.unguarded:
+                    turn.unguarded = True
+                    turn.error = ("A command started without the assistant's guard "
+                                  "(assistant/guard.py) looking at it first, so the chat "
+                                  "stopped the turn.")
+                    threading.Thread(target=self._interrupt, args=(turn,), daemon=True).start()
+                if item.get("type") == "commandExecution":
+                    chat.emit("tool", name="shell",
+                              detail=_first_lines(item.get("command", ""), 300))
+                else:
+                    chat.emit("tool", name="patch", detail=", ".join(
+                        str(change.get("path", "")) for change in item.get("changes") or []))
+        elif method == "error":
+            error = params.get("error") or {}
+            if not params.get("willRetry"):
+                turn.error = turn.error or _first_lines(error.get("message") or error)
+        elif method == "turn/completed":
+            body = params.get("turn") or {}
+            turn.status = body.get("status")
+            if body.get("status") == "failed" and body.get("error"):
+                failure = body["error"]
+                turn.error = turn.error or _first_lines(
+                    failure.get("message") if isinstance(failure, dict) else failure)
+            turn.done.set()
+
+    # -- what the chat calls --
+
+    def status(self) -> dict[str, Any]:
+        try:
+            self._ensure()
+            account = self.request("account/read", {"refreshToken": False}, timeout=60)
+        except ChatError as exc:
+            return {"signed_in": False, "detail": str(exc)}
+        except OSError as exc:
+            return {"signed_in": False, "detail": f"cannot start Codex: {exc}"}
+        found = account.get("account") or {}
+        if found.get("type") != "chatgpt":
+            return {"signed_in": False, "detail": "Codex is not signed in with a ChatGPT "
+                                                  "account here" + (f" ({found.get('type')})"
+                                                                    if found else "")}
+        plan = found.get("planType")
+        return {"signed_in": True, "detail": f"signed in, ChatGPT {plan}" if plan else
+                "signed in", "plan": plan}
+
+    def guard(self) -> int:
+        """Mark the guard's hooks trusted, as Codex's /hooks would; raise unless every
+        hook of the home's hooks.json is the guard's and is trusted. Returns how many."""
+
+        expected = expected_hooks(self.root)
+        own: list[dict[str, Any]] = []
+        for attempt in range(2):
+            listed = self.request("hooks/list", {"cwds": [str(self.root)]}).get("data") or []
+            hooks = [hook for entry in listed for hook in entry.get("hooks") or []]
+            own = [hook for hook in hooks if self._own(hook)]
+            if len(own) != expected or any(hook.get("command") != GUARD_COMMAND for hook in own):
+                raise ChatError(f"the assistant's Codex home holds {len(own)} hooks where the "
+                                f"clone's assistant/codex/hooks.json has {expected}, or other "
+                                "commands; the chat runs Codex only behind the guard")
+            waiting = [hook for hook in own if hook.get("trustStatus") != "trusted"
+                       or not hook.get("enabled", True)]
+            if not waiting:
+                return len(own)
+            if attempt == 0:
+                self.request("config/batchWrite", {"edits": [{
+                    "keyPath": "hooks.state", "mergeStrategy": "upsert",
+                    "value": {hook["key"]: {"trusted_hash": hook["currentHash"], "enabled": True}
+                              for hook in waiting}}], "reloadUserConfig": True})
+        raise ChatError("Codex would not run the assistant's guard here (its hooks stay "
+                        "untrusted); the chat runs Codex only behind the guard")
+
+    def _own(self, hook: dict[str, Any]) -> bool:
+        if self.home is None or not hook.get("sourcePath"):
+            return False
+        try:
+            return Path(hook["sourcePath"]).resolve() == (self.home / "hooks.json").resolve()
+        except OSError:
+            return False
+
+    def run(self, chat: Chat, prompt: str, store: ChatStore) -> str:
+        self._ensure()
+        self.guard()
+        thread_id = chat.session
+        thread_options = {"cwd": str(self.root), "sandbox": "read-only",
+                          "approvalPolicy": "on-request"}
+        if thread_id is None:
+            thread_id = self.request("thread/start", thread_options)["thread"]["id"]
+            chat.session = thread_id
+            store.save(chat)
+            self._loaded.add(thread_id)
+        elif thread_id not in self._loaded:
+            self.request("thread/resume", {"threadId": thread_id, **thread_options})
+            self._loaded.add(thread_id)
+        turn = _Turn(chat)
+        with self._guard:
+            self._turns[thread_id] = turn
+        try:
+            started = self.request("turn/start", {
+                "threadId": thread_id, "input": [{"type": "text", "text": prompt}]})
+            with turn.lock:
+                turn.id = (started.get("turn") or {}).get("id") or ""
+                for message in turn.backlog:
+                    params = message.get("params") or {}
+                    turn_id = params.get("turnId") or (params.get("turn") or {}).get("id")
+                    if not turn_id or turn_id == turn.id:
+                        self._on(turn, message.get("method", ""), params)
+                turn.backlog = []
+            if chat.stopping:
+                self._interrupt(turn)
+            turn.done.wait()
+        finally:
+            with self._guard:
+                self._turns.pop(thread_id, None)
+        if turn.error and not (chat.stopping and turn.status == "interrupted"):
+            raise ChatError(turn.error)
+        return "stopped" if turn.status == "interrupted" else "done"
+
+    def _interrupt(self, turn: _Turn) -> None:
+        if turn.id is None or turn.chat.session is None:
+            return
+        try:
+            self.request("turn/interrupt", {"threadId": turn.chat.session, "turnId": turn.id},
+                         timeout=30)
+        except ChatError:
+            pass
+
+    def stop(self, chat: Chat) -> None:
+        with self._guard:
+            turn = self._turns.get(chat.session or "")
+        if turn is not None:
+            threading.Thread(target=self._interrupt, args=(turn,), daemon=True).start()
+
+    def close(self) -> None:
+        if self._alive() and self.process is not None:
+            self.process.terminate()
+
+
+def expected_hooks(root: Path) -> int:
+    """How many hook handlers the clone's assistant/codex/hooks.json declares."""
+
+    data = json.loads((root / "assistant" / "codex" / "hooks.json").read_text())
+    return sum(len(group.get("hooks") or []) for groups in (data.get("hooks") or {}).values()
+               for group in groups)
+
+
+# ---- what the page shows, said to the assistant ------------------------------------------
+
+
+def _shown(path: Path, root: Path) -> str:
+    try:
+        return str(path.resolve().relative_to(root.resolve()))
+    except ValueError:
+        return str(path)
+
+
+def view_note(view: str, *, root: Path, lane: Path | None, project: Path,
+              series: Iterable[str], runs: Iterable[str] = (), fsc: Iterable[str] = (),
+              runs_folder: Path | None = None) -> tuple[str, str]:
+    """What the page shows, as (a label for the page, a note for the assistant).
+
+    Only names and paths the server knows: the assistant reads the numbers itself,
+    with its own tools, and so can say where each comes from."""
+
+    kind, _, name = view.partition("/")
+    where = (f"the results page of lane {_shown(lane, root)} (project folder "
+             f"{_shown(project, root)})" if lane is not None
+             else f"the results page of project folder {_shown(project, root)}")
+    on_screen = None
+    label = "the project"
+    if NAME.match(name or ""):
+        if kind == "series" and name in series:
+            label = f"tomogram and picks of {name}"
+            on_screen = (f"series {name}: its tomogram as XY and XZ slabs with the picks as "
+                         "circles (figures 'XY slab' and 'XZ slab'), the histogram of the "
+                         "picks' scores with a threshold ('Scores'), and the chosen pick's "
+                         f"tile ('Pick'), all drawn from the tomogram and picks registered "
+                         f"for {name} in the project's artifacts.json")
+        elif kind == "ctf" and name in series:
+            label = f"CTF of {name}"
+            on_screen = (f"the CTF tab of series {name}: the figures 'Defocus per tilt' and "
+                         "'How far the CTF fit reached', the fit's diagnostic image of one "
+                         "tilt, and its numbers and QC warnings, drawn from the CTF fit "
+                         f"registered for {name} in the project's artifacts.json, as the "
+                         "PDF report's CTF page")
+        elif kind == "mra" and name in runs:
+            folder = _shown(runs_folder / name, root) if runs_folder else name
+            label = f"classification run {name}"
+            on_screen = (f"classification run {name} (folder {folder}): the figure 'Class "
+                         "sizes' per iteration, the class averages as z sections, and the "
+                         "classes in 3D")
+        elif kind == "fsc" and name in fsc:
+            label = f"FSC {name}"
+            folder = f" in {_shown(runs_folder, root)}" if runs_folder else ""
+            on_screen = (f"the FSC {name}{folder}: the figure 'Fourier shell correlation "
+                         "between the two halves' and the resolutions it reads")
+    note = (f"[Added by the results page, not typed by the person: they are looking at "
+            f"{where}"
+            + (f"; on screen: {on_screen}" if on_screen else "")
+            + ". Answer about that unless they say otherwise, and name the figure and the "
+              "file each fact comes from.]")
+    return label, note
+
+
+# ---- the chat as the server runs it ------------------------------------------------------
+
+
+class ChatService:
+    def __init__(self, store: ChatStore, clients: dict[str, Client],
+                 describe: Callable[[str], tuple[str, str]]) -> None:
+        self.store = store
+        self.clients = clients
+        self.describe = describe
+        self._status: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._status_lock = threading.Lock()
+
+    def providers(self, fresh: bool = False) -> list[dict[str, Any]]:
+        answers = []
+        for name in PROVIDERS:
+            client = self.clients.get(name)
+            if client is None:
+                answers.append({"name": name, "label": LABELS[name], "signed_in": False,
+                                "detail": "not offered by this server"})
+                continue
+            with self._status_lock:
+                known = self._status.get(name)
+            if fresh or known is None or time.monotonic() - known[0] > STATUS_EVERY_SECONDS:
+                try:
+                    answer = client.status()
+                except Exception as exc:  # noqa: BLE001 - one client's failure leaves the other
+                    answer = {"signed_in": False, "detail": f"{type(exc).__name__}: {exc}"}
+                known = (time.monotonic(), answer)
+                with self._status_lock:
+                    self._status[name] = known
+            answers.append({"name": name, "label": LABELS[name], "sign_in": SIGN_IN[name],
+                            **known[1]})
+        return answers
+
+    def ask(self, chat_id: str | None, provider: str, text: str, view: str
+            ) -> tuple[Chat, int]:
+        """Start a turn in a thread; the chat and the number of its question's event."""
+
+        if provider not in self.clients:
+            raise ChatError(f"no client {provider} here")
+        text = text.strip()
+        if not text:
+            raise ChatError("the question is empty")
+        if len(text) > MAX_QUESTION_CHARS:
+            raise ChatError(f"the question is longer than {MAX_QUESTION_CHARS} characters")
+        chat = self.store.get(chat_id) if chat_id else self.store.create(provider)
+        if chat.provider != provider:
+            raise ChatError(f"this chat is with {LABELS[chat.provider]}; start a new chat "
+                            f"for {LABELS[provider]}")
+        label, note = self.describe(view)
+        with chat.changed:
+            if chat.running:
+                raise ChatError("this chat is still answering; stop it first")
+            chat.running = True
+            chat.stopping = False
+        if not chat.title:
+            chat.title = _first_lines(text.splitlines()[0], 80)
+        question = chat.emit("question", text=text, about=label, time=_now())
+        threading.Thread(target=self._turn, args=(chat, f"{note}\n\n{text}"), daemon=True,
+                         name=f"chat-{chat.id}").start()
+        return chat, question["n"]
+
+    def _turn(self, chat: Chat, prompt: str) -> None:
+        began = time.monotonic()
+        state = "failed"
+        try:
+            state = self.clients[chat.provider].run(chat, prompt, self.store)
+        except ChatError as exc:
+            chat.emit("error", text=str(exc))
+        except Exception as exc:  # noqa: BLE001 - said in the chat, the server goes on
+            chat.emit("error", text=f"{type(exc).__name__}: {exc}")
+        finally:
+            if chat.stopping and state != "done":
+                state = "stopped"
+            # Under the chat's lock, so that a page reading the stream sees the end
+            # before it sees the turn no longer running.
+            with chat.changed:
+                chat.running = False
+                chat.stopping = False
+                chat.emit("end", state=state, seconds=round(time.monotonic() - began, 1))
+            try:
+                self.store.save(chat)
+            except OSError as exc:
+                chat.emit("error", text=f"the chat could not be saved: {exc}")
+
+    def stop(self, chat_id: str) -> Chat:
+        chat = self.store.get(chat_id)
+        with chat.changed:
+            if not chat.running:
+                return chat
+            chat.stopping = True
+        self.clients[chat.provider].stop(chat)
+        return chat
