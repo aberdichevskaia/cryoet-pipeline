@@ -5,6 +5,7 @@
         --sbatch-arg=--partition=cpu_p --sbatch-arg=--qos=cpu_normal
     python scripts/dashboard_server.py stop --lane configs/lanes/gag-bin8.toml
     python scripts/dashboard_server.py list
+    python scripts/dashboard_server.py status --job 45091171
 
 Run on the login node, from the clone's root, by the launcher over ssh; a person can
 run it too. What it says as it goes is on stderr; the one line a program reads is on
@@ -31,6 +32,8 @@ without a job (a server started by hand outside Slurm) is answered marked
 unverified: the launcher's request through the tunnel decides.
 
 stop cancels the lane's server job; list shows every record and its job's state.
+status answers whether a server's job still runs, and how it ended if not (sacct's
+state, its log): the launcher asks when a tunnel it had will not open again.
 Nothing here touches the project or any pipeline job.
 """
 
@@ -264,6 +267,20 @@ def listing(_: argparse.Namespace) -> dict[str, Any]:
     return {"state": "listed", "servers": found}
 
 
+def status(args: argparse.Namespace) -> dict[str, Any]:
+    """A server's job as Slurm has it: running, or ended and how; says nothing on
+    stderr, as the launcher asks it each time a tunnel does not open again."""
+
+    job = args.job
+    state = job_state(job)
+    if state is not None:
+        return {"state": state["state"].lower(), "job_id": job, "node": state["node"],
+                "job_end": state["end"]}
+    log = job_log(job)
+    return {"state": "ended", "job_id": job, "reason": f"job {job} ended: {ended(job)}",
+            "log": str(log), "log_tail": log_tail(log, 5)}
+
+
 def arguments() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -281,13 +298,16 @@ def arguments() -> argparse.ArgumentParser:
     ensure_parser.add_argument("--wait", type=float, default=300.0,
                                help="seconds to wait for the job to listen (default 300)")
     commands.add_parser("list")
+    commands.add_parser("status").add_argument("--job", required=True,
+                                               help="the server's Slurm job")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = arguments().parse_args(argv)
     try:
-        answer = {"ensure": ensure, "stop": stop, "list": listing}[args.command](args)
+        answer = {"ensure": ensure, "stop": stop, "list": listing,
+                  "status": status}[args.command](args)
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
         answer = {"state": "failed", "reason": str(error)}
     except SystemExit as refused:  # a lane config that does not read

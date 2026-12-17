@@ -28,7 +28,10 @@ in Munich.
 - Ctrl-C closes the tunnel; the server job keeps running, and the same command
   opens it again, with a new tunnel and the same token. A dropped tunnel is
   reopened on the same port while the command runs; the open page says it lost the
-  server and carries on when it is back.
+  server and carries on when it is back. When the tunnel will not open again, the
+  command asks the login node about the server's job, and once Slurm says it ended
+  (its time limit, `--stop`, a failure) it stops and says how, with its log; the
+  same command then starts a new server.
 - `--stop` cancels this lane's server job and nothing else; `--list` shows the
   servers recorded in the clone. Pipeline jobs are never touched.
 - When it stops, it says why: the sign-in (exit 255 and ssh's own words), the
@@ -495,9 +498,9 @@ project pages before and after them):
 
 **2026-12-15: one command from the Mac** (quick start above). Pieces:
 `scripts/open_dashboard` (the Mac's side, standard library only, Python 3.9 on),
-`scripts/dashboard_server.py` (the cluster's side: ensure, stop, list; it answers
-with one `TOMOBEAR-DASHBOARD <json>` line and prints its progress prefixed, so the
-Mac shows that and not the site's banner), `scripts/serve_results.sbatch`, and
+`scripts/dashboard_server.py` (the cluster's side: ensure, stop, list, status; it
+answers with one `TOMOBEAR-DASHBOARD <json>` line and prints its progress prefixed,
+so the Mac shows that and not the site's banner), `scripts/serve_results.sbatch`, and
 `dashboard/records.py` (where a server is recorded). `serve_results.py` now
 listens before it reads the project: it writes its record and prints the link at
 once, reads in a thread, and `/api/project` waits for the reading while
@@ -851,3 +854,29 @@ Tests: tests/test_dashboard_chat.py 33, test_assistant 4 new (601 with the
 dashboard's other files); 19 of 19 mutants caught, one after a test got the
 Deny case it lacked; a line another mutant showed dead (`answered=1` for
 `--app-server`, which is no longer headless) removed.
+
+**2026-12-17: the launcher stops when the server's job has ended.** On 16 December
+job 45091171 reached its 2 hours (`TIMEOUT 0:0 02:00:04` in sacct), and the
+launcher went on opening the tunnel every 30 s for hours, the node answering
+`Access denied by pam_slurm_adopt: you have no active jobs on this node` each time.
+Now, when the tunnel will not open again, the launcher asks the login node about
+the job (`dashboard_server.py status --job <id>`: squeue's state, or sacct's and the
+end of its log once the job left the queue). Ended: it stops and says how, with
+the log's path, and its last lines unless Slurm's state says enough (`TIMEOUT`,
+`CANCELLED`); the same command then starts a new server. Running, or not to be
+asked (the network, a server outside Slurm): it tries again as before and says
+which. The question has a hard limit of 60 s: on 17 December from 13:28, ssh to
+hpc-submit02 connected and then hung for minutes (cause not known: the login node
+or the network; a plain `ssh true` answered again before 13:57), which
+`ConnectTimeout` does not stop, and the first check in Munich sat in that question
+until it was stopped by hand.
+
+Checked in Munich from this Mac, with a separate server (lane `dashboard-waiting`,
+`--time=00:04:00`, job 45113119 on cpusrv84) beside Anna's own, and without the
+shared ssh connection, so that the check's closing `ssh -O exit` could not close
+hers: the server listened at 58 s, the job reached its limit, the tunnel dropped at
+288 s, and at 319 s the launcher stopped with "the server's job 45113119 ended:
+TIMEOUT 0:0 00:04:15, its time limit". Tests: tests/test_dashboard_launch.py 32
+(7 new, with a stand-in node that turns the tunnel away as pam_slurm_adopt does and
+a login node that hangs); 14 of 14 mutants caught, one of them only after the
+stand-in's hang was bounded (without the limit the test hung instead of failing).

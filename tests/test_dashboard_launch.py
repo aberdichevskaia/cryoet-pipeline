@@ -365,6 +365,27 @@ def test_stop_cancels_only_the_lanes_server_job(
     assert (slurm / "45021657").exists()
 
 
+def test_status_says_whether_a_servers_job_runs_and_how_it_ended(
+        tmp_path: Path, slurm: Path, capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(dashboard_server, "job_log", lambda job: tmp_path / f"slurm-{job}.log")
+    (tmp_path / "slurm-45091171.log").write_text("".join(f"line {n}\n" for n in range(9)))
+    (slurm / "45091171").write_text("RUNNING|None|cpusrv05|2026-12-16T17:46:29")
+    assert dashboard_server.main(["status", "--job", "45091171"]) == 0
+    out = capsys.readouterr()
+    answer = parse_machine_line(out.out)
+    assert answer == {"state": "running", "job_id": "45091171", "node": "cpusrv05",
+                      "job_end": "2026-12-16T17:46:29"}
+    assert out.err == ""  # asked at every try of the tunnel: it says nothing as it goes
+
+    (slurm / "45091171").unlink()
+    assert dashboard_server.main(["status", "--job", "45091171"]) == 0
+    answer = parse_machine_line(capsys.readouterr().out)
+    assert answer is not None and answer["state"] == "ended"
+    assert answer["reason"] == "job 45091171 ended: FAILED 1:0 00:00:03"
+    assert answer["log_tail"] == [f"line {n}" for n in range(4, 9)]
+
+
 # ---- the launcher ---------------------------------------------------------------------------
 
 
@@ -376,6 +397,11 @@ with open(os.environ['FAKE_SSH_LOG'], 'a') as log:
 if '-O' in args:
     sys.exit(0)
 if '-N' in args:
+    if os.path.exists(os.environ['FAKE_SSH_GONE']):  # as Munich's nodes after the job
+        print('Access denied by pam_slurm_adopt: you have no active jobs on this node',
+              file=sys.stderr)
+        print('Connection closed by UNKNOWN port 65535', file=sys.stderr)
+        sys.exit(255)
     _, local, _, remote = args[args.index('-L') + 1].split(':')
     listener = socket.socket()
     listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -415,7 +441,16 @@ print('=' * 20, file=sys.stderr)
 print('# Do NOT run jobs on Submit/Login Nodes', file=sys.stderr)
 print('tomobear-dashboard: submitted the server as job 777', file=sys.stderr)
 print('Last login: today')
-with open(os.environ['FAKE_SSH_ANSWER']) as answer:
+answer_file = os.environ['FAKE_SSH_ANSWER']
+if 'dashboard_server.py status' in args[-1]:
+    answer_file = os.environ['FAKE_SSH_STATUS']
+    if open(answer_file).read().startswith('hang'):  # as hpc-submit02 on 17 December
+        threading.Event().wait(60)  # bounded, so a launcher without a limit fails
+    if open(answer_file).read().startswith('exit 255'):
+        print('ssh: connect to host hpc-submit02.scidom.de port 22: Operation timed out',
+              file=sys.stderr)
+        sys.exit(255)
+with open(answer_file) as answer:
     print('TOMOBEAR-DASHBOARD ' + answer.read().strip())
 """
 
@@ -443,10 +478,12 @@ def laptop(tmp_path: Path) -> Iterator[dict]:
     answer.write_text(json.dumps(record))
     env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
            "HOME": str(home), "FAKE_SSH_LOG": str(tmp_path / "ssh.log"),
-           "FAKE_SSH_ANSWER": str(answer), "PYTHONUNBUFFERED": "1"}
+           "FAKE_SSH_ANSWER": str(answer), "FAKE_SSH_GONE": str(tmp_path / "gone"),
+           "FAKE_SSH_STATUS": str(tmp_path / "status.json"), "PYTHONUNBUFFERED": "1"}
     try:
         yield {"server": server, "env": env, "answer": answer, "record": record,
-               "home": home, "log": tmp_path / "ssh.log"}
+               "home": home, "log": tmp_path / "ssh.log", "gone": tmp_path / "gone",
+               "status": tmp_path / "status.json"}
     finally:
         server.shutdown()
         server.server_close()
@@ -558,6 +595,74 @@ def test_the_tunnel_is_opened_again_on_the_same_port_when_it_drops(laptop: dict)
     assert len(_tunnels(laptop)) == 2 and len(ports) == 1
 
 
+def _node_gone(laptop: dict, status: str) -> None:
+    """The server's node turns the tunnel away, as Munich's does once the job ended,
+    and the login node answers status as given; then the open tunnel drops."""
+
+    laptop["status"].write_text(status)
+    laptop["gone"].write_text("")
+    first = subprocess.run(["pgrep", "-f", "laptop-bin/ssh -N"], capture_output=True,
+                           text=True).stdout.split()
+    assert len(first) == 1
+    os.kill(int(first[0]), signal.SIGKILL)
+
+
+def _asked(laptop: dict) -> list[list[str]]:
+    return [one for one in map(json.loads, laptop["log"].read_text().splitlines())
+            if "dashboard_server.py status" in one[-1]]
+
+
+@pytest.mark.parametrize(("sacct", "tail", "said", "unsaid"), [
+    ("TIMEOUT 0:0 02:00:04", "error: slurm_get_node_energy: Connection refused",
+     "TIMEOUT 0:0 02:00:04, its time limit", "slurm_get_node_energy"),
+    ("OUT_OF_MEMORY 0:125 00:40:12", "MemoryError", "    MemoryError", "its time limit"),
+])
+def test_the_command_stops_and_says_how_when_the_servers_job_has_ended(
+        laptop: dict, sacct: str, tail: str, said: str, unsaid: str) -> None:
+    # 16 December 2026 in Munich: job 45091171 reached its 2 hours, and the launcher
+    # went on opening the tunnel every 30 s for hours, the node saying pam_slurm_adopt.
+    process = _launch(laptop)
+    try:
+        _read_until(process, r"http://127\.0\.0\.1:\d+/\?token=")
+        _node_gone(laptop, json.dumps({
+            "state": "ended", "job_id": "777", "reason": f"job 777 ended: {sacct}",
+            "log": "/lustre/clone/slurm-tomobear-dashboard-777.log", "log_tail": [tail]}))
+        out, _ = process.communicate(timeout=60)
+    finally:
+        if process.poll() is None:
+            _stop(process)
+    assert process.returncode == 1
+    assert f"stopped: the server's job 777 ended: {sacct}" in out
+    assert said in out and unsaid not in out
+    assert "its log: /lustre/clone/slurm-tomobear-dashboard-777.log" in out
+    assert "the same command starts a new one" in out
+    assert len(_tunnels(laptop)) == 2  # the first, and one try after it dropped
+    asked = _asked(laptop)
+    assert len(asked) == 1 and "--job 777" in asked[0][-1]
+    assert "ConnectTimeout=30" in asked[0]
+
+
+@pytest.mark.parametrize(("status", "job", "said"), [
+    ('{"state": "running", "job_id": "777"}', "777", "job 777 is running"),
+    ("exit 255", "777", "the login node could not be asked about job 777"),
+    ('{"state": "running"}', None, "the server runs outside Slurm"),
+])
+def test_the_tunnel_is_tried_again_while_the_job_runs_or_cannot_be_asked(
+        laptop: dict, status: str, job: str | None, said: str) -> None:
+    laptop["answer"].write_text(json.dumps({**laptop["record"], "job_id": job}))
+    process = _launch(laptop)
+    try:
+        _read_until(process, r"http://127\.0\.0\.1:\d+/\?token=")
+        _node_gone(laptop, status)
+        lines = _read_until(process, "not yet")
+    finally:
+        out = _stop(process)
+    assert said in lines[-1] and "trying again" in lines[-1]
+    assert "pam_slurm_adopt" in lines[-1]
+    assert process.returncode == 0 and "stopped:" not in out
+    assert len(_asked(laptop)) == (0 if job is None else 1)
+
+
 def test_a_server_that_does_not_answer_is_a_failure_with_the_reason(laptop: dict) -> None:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
@@ -636,6 +741,27 @@ def _launcher_module():  # noqa: ANN202
     launcher = importlib.util.module_from_spec(spec)
     loader.exec_module(launcher)
     return launcher
+
+
+def test_a_login_node_that_hangs_is_not_waited_for_past_the_limit(
+        laptop: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    launcher = _launcher_module()
+    for key in ("PATH", "FAKE_SSH_LOG", "FAKE_SSH_ANSWER", "FAKE_SSH_STATUS"):
+        monkeypatch.setenv(key, laptop["env"][key])
+    monkeypatch.setattr(launcher, "STATUS_LIMIT", 2.0)
+    laptop["status"].write_text("hang")
+    chosen = {"ssh": "hpc-submit02.scidom.de", "repo": "/lustre/clone",
+              "lane": "configs/lanes/gag-bin8.toml"}
+    began = time.monotonic()
+    state, said = launcher.job_now(chosen, "", {"job_id": "777"})
+    assert time.monotonic() - began < 10
+    assert state == "unknown"
+    assert said == ("the login node could not be asked about job 777 (ssh "
+                    "hpc-submit02.scidom.de gave no answer within 2 s)")
+
+    laptop["status"].write_text('{"state": "running", "job_id": "777"}')
+    assert launcher.on_cluster(chosen, "", "status", job="777", limit=30.0) == {
+        "state": "running", "job_id": "777"}  # an answer in time is taken
 
 
 def test_the_control_socket_leaves_room_for_the_name_ssh_binds_first(tmp_path: Path) -> None:
