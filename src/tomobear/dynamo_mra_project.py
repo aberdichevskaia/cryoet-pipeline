@@ -40,7 +40,8 @@ iteration setup makes it (`dynamo_mra.mra_iteration`). What the port does not
 model is refused when the plan is read, iteration by iteration: a dim that divides
 the box (Dynamo bins then instead of interpolating), a symmetry other than 'cN' and
 helical 'h' (`read_symmetry`), symmetrizing without the coverage (`symmetrize_with_fmask 0`) or
-from a starting coverage that is not full, CC modes other than `use_CC 1`,
+from a starting coverage that Dynamo would divide by (`coverage_divides`; a seed's own,
+0 only past Nyquist, divides nothing and is read), CC modes other than `use_CC 1`,
 `localnc 1`, thresholding, a shift area other than a sphere. Each class's Fourier
 coverage is written beside its average (`fmask_average_ref_K_ite_N.em`), as Dynamo
 writes it, and a symmetrized iteration reads the one before's back.
@@ -61,6 +62,8 @@ import numpy as np
 from tomobear.backends.dynamo_search import (
     NO_SYMMETRY,
     SearchSettings,
+    coverage_divides,
+    resize_mask,
     search_particles,
     symmetry_name,
 )
@@ -235,14 +238,27 @@ def plan_from_dynamo(project: Path, *, iterations: int | None = None) -> MraPlan
                          "on its own: outside what the port models")
     searches = [_card_settings(card, box, index) for index, card in enumerate(cards, 1)]
     symmetry = [symmetry_name(card.get("sym", NO_SYMMETRY)) for card in cards]
-    if any(name != NO_SYMMETRY for name in symmetry):
+    if symmetry[0] != NO_SYMMETRY:
         # Iteration 1 symmetrizes each seed with its starting coverage, which the port
-        # takes as full; Dynamo's setup writes it so unless the user gave one.
+        # takes as full (later iterations take their averages'). Dynamo's own setup
+        # writes it full, and so does dynamo_mra_setup.m for a map or noise seed; for a
+        # subset or blob seed that script writes the average's own, 0 past Nyquist. Taken
+        # as full only where Dynamo then divides nothing (`coverage_divides`, at the box
+        # iteration 1 searches at), which leaves the seed as a full coverage would.
+        opening = searches[0]
+        small = opening.dim if opening.dim not in (0, box) else 0
         for path in sorted(settings.glob("fmask_initial_ref_*.em")):
-            if not np.all(read_em(path) == 1):
-                raise ValueError(f"{project}: {path.name} is not a full Fourier coverage; a "
-                                 "symmetrized project starting from a partial one is outside "
-                                 "what the port models")
+            coverage = read_em(path).astype(float)
+            if np.all(coverage == 1):
+                continue
+            if small:
+                coverage = resize_mask(coverage, small, antialias=opening.antialias)
+            if coverage_divides(coverage, symmetry[0]):
+                raise ValueError(
+                    f"{project}: {path.name}, the seed's starting coverage, turned by "
+                    f"{symmetry[0]}, varies inside the sphere, so Dynamo divides iteration "
+                    "1's reference by it; the port starts from a full coverage: outside "
+                    "what it models")
     return MraPlan(
         source=project, particles=particles, table=table, references=references,
         reference_notes=notes, soft_mask=soft_mask, settings=searches,

@@ -194,7 +194,8 @@ def mra_iteration(
     takes it), with its
     channel's Fourier coverage from `fmasks` (the previous iteration's average's
     `ClassAverage.fmask`, resized as the mask is; None, or a channel left out, is a full
-    coverage, as a project's starting templates have), as the iteration setup does
+    coverage, as a project's starting templates have, or one Dynamo divides nothing by,
+    `coverage_divides`), as the iteration setup does
     (`symmetrize`); and the reference of the classification CCs, without a coverage, as
     `recomputeCC` does. The class averages are not symmetrized: Dynamo's MRA plugin
     leaves them as they are.

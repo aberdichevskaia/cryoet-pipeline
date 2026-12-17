@@ -1251,9 +1251,6 @@ def symmetrize(volume, operator: str | int, *, fmask=None) -> np.ndarray:
         raise ValueError(f"a {np.shape(fmask)} Fourier mask for a {np.shape(volume)} map")
     if symmetry.kind == "c":
         symmetric = dynamo_csym(volume, symmetry.order)
-        if fmask is None:
-            return symmetric.astype(float)
-        weights, copies = dynamo_csym(fmask, symmetry.order), symmetry.order
     else:
         size = np.shape(volume)[0]
         repetitions = helical_repetitions(size, symmetry.rise, symmetry.repetitions)
@@ -1261,14 +1258,46 @@ def symmetrize(volume, operator: str | int, *, fmask=None) -> np.ndarray:
         if made == 0:
             raise ValueError(f"symmetry {operator!r}: on a {size} px box Dynamo would average "
                              "no copies; the rise is too long for it")
-        if fmask is None:
-            return symmetric.astype(float)
-        weights, copies = dynamo_hsym(fmask, symmetry.dphi, 0.0, repetitions)
-    size = weights.shape[0]
-    inside = weights[_inner_sphere(size, math.floor(size / 2 - 2 + 0.5))]
-    if inside.astype(float).std(ddof=1) < 1e-5:
+    if fmask is None:
+        return symmetric.astype(float)
+    weights, copies = _turned_coverage(fmask, symmetry)
+    if not _varies(weights):
         return symmetric.astype(float)
     return fweight_divide(symmetric, weights, 1 / copies / 2)
+
+
+def _turned_coverage(fmask, symmetry: Symmetry) -> tuple[np.ndarray, int]:
+    """A coverage as `symmetrize` symmetrizes it, and the copies it averaged: for 'cN'
+    turned and averaged as the map is; for 'h' by `dynamo_hsym` with the map's
+    repetitions and a rise of 0."""
+
+    if symmetry.kind == "c":
+        return dynamo_csym(fmask, symmetry.order), symmetry.order
+    size = np.shape(fmask)[0]
+    repetitions = helical_repetitions(size, symmetry.rise, symmetry.repetitions)
+    return dynamo_hsym(fmask, symmetry.dphi, 0.0, repetitions)
+
+
+def _varies(weights: np.ndarray) -> bool:
+    """`dynamo_sym`'s test: the symmetrized coverage's sample std inside the sphere of
+    radius N/2 - 2 is 1e-5 or more."""
+
+    size = weights.shape[0]
+    inside = weights[_inner_sphere(size, math.floor(size / 2 - 2 + 0.5))]
+    return bool(inside.astype(float).std(ddof=1) >= 1e-5)
+
+
+def coverage_divides(fmask, operator: str | int) -> bool:
+    """Whether `symmetrize` with this Fourier coverage divides the map's spectrum by it,
+    as `dynamo_sym` does when the symmetrized coverage varies inside the sphere of
+    radius N/2 - 2. When it does not, the map comes out as with a full coverage, bit for
+    bit: a coverage that is 0 only past Nyquist, as `dynamo_average` gives a well
+    covered average, divides nothing. 'c1' divides nothing either."""
+
+    symmetry = read_symmetry(operator)
+    if not symmetry.symmetric:
+        return False
+    return _varies(_turned_coverage(np.asarray(fmask), symmetry)[0])
 
 
 @lru_cache(maxsize=8)

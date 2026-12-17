@@ -1402,6 +1402,26 @@ def test_a_helical_coverage_is_turned_without_the_rise_and_divides_where_it_vari
         core.symmetrize(volume, "h[10,20]")
 
 
+@pytest.mark.parametrize("operator", ["c4", "c3", "h[90,2,5]"])
+def test_a_coverage_divides_only_when_dynamo_s_test_says_it_varies(operator):
+    """`coverage_divides` is the test `symmetrize` applies: where it says no, the map
+    comes out as with a full coverage, bit for bit; where it says yes, not."""
+    volume = _symmetry_map(size=24)
+    plain = core.symmetrize(volume, operator)
+    z, y, x = np.indices(volume.shape) - 12
+    # dynamo_average's coverage of a well covered average: 0 only past Nyquist.
+    nyquist = (x ** 2 + y ** 2 + z ** 2 <= 12 ** 2).astype(float)
+    corner = np.ones_like(volume)
+    corner[0, 0, 0] = 0
+    wedge = (np.abs(z) <= np.abs(x) * np.tan(np.radians(60))).astype(float)
+    for coverage in (np.ones_like(volume), nyquist, corner):
+        assert not core.coverage_divides(coverage, operator)
+        np.testing.assert_array_equal(core.symmetrize(volume, operator, fmask=coverage), plain)
+    assert core.coverage_divides(wedge, operator)
+    assert not np.allclose(core.symmetrize(volume, operator, fmask=wedge), plain)
+    assert not core.coverage_divides(wedge, "c1")
+
+
 def _symmetry_map(size=16, seed=4):
     # A quarter turn about the centre, size / 2, maps the grid onto itself.
     return np.random.default_rng(seed).normal(size=(size,) * 3)

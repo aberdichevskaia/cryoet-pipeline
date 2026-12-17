@@ -204,12 +204,20 @@ projects on a phantom export of 600 particles of 24 px, two subset seeds with
 `axis_offset = [-0.45 -0.45]` and a subset and a blob seed with `[0.6 -0.3 0.8]`, and
 `scripts/compare_mra_setup.py` found the port's starting tables the same in all 600
 rows and its seeds the same bit for bit. Without the offset, or with it negated, all
-600 rows differed and the seeds correlated 0.81 to 0.99 with Dynamo's. The projects
-compared were set up in C1. Set up in c4 and c3, their tables and seeds were the same
-files, but `plan_from_dynamo` does not read them: Dynamo's setup gives a subset or
-blob seed its own Fourier coverage, 0 past Nyquist, where the port starts from a full
-one. Symmetrized with that coverage, those seeds came out as with a full one, bit for
-bit (the turned coverage does not vary inside the sphere, so nothing is divided).
+600 rows differed and the seeds correlated 0.81 to 0.99 with Dynamo's.
+
+A symmetrized project of `dynamo_mra_setup.m` with subset or blob seeds is read since
+2026-12-17 (`plan_from_dynamo`): the script gives such a seed the coverage of its own
+average, 0 past Nyquist, where Dynamo's own setup writes a full one and the port starts
+from a full one. Iteration 1 symmetrizes the seed with it, and `dynamo_sym` divides by a
+coverage only when, turned, it varies inside the sphere of radius N/2 − 2
+(`coverage_divides`, the test `symmetrize` applies); 0 past Nyquist is outside it. A
+starting coverage Dynamo would divide by is still refused. On the projects above, set
+up again in c4 and c3 (the same tables and seeds, file for file), Dynamo's
+`dynamo_sym` gave each seed the same map with its coverage and without, bit for bit,
+and the port's, from a full coverage, was within 5e-8 of the largest value; and
+`compare_mra_setup.py` read both projects and found them the port's plans, the
+symmetry of each of their five iterations included.
 
 Helical symmetry (2026-12-17) is Dynamo's `h[dphi,rise]` or `h[dphi,rise,repetitions]`
 (`dynamo_hsym`, read as `dynamo_zaux_parse_sym` reads it: brackets or not, commas or

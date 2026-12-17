@@ -292,14 +292,25 @@ def test_a_projects_symmetry_is_read_per_iteration(tmp_path: Path) -> None:
     card.write_text(card.read_text().replace("sym=C4;", "sym=c2;"))
     plan = plan_from_dynamo(project)
     assert plan.symmetry == ["c4", "c2"] and plan.symmetry_at(2) == "c2"
-    # Dynamo's setup writes each seed's starting coverage full; a partial one is not ported.
+    # Dynamo's setup writes each seed's starting coverage full; dynamo_mra_setup.m writes
+    # a subset or blob seed's own, 0 past Nyquist. The port starts from a full one, which
+    # is Dynamo's computation as long as Dynamo divides nothing by it (coverage_divides).
     full = np.ones((BOX,) * 3, dtype=np.float32)
     write_em(project / "settings" / "fmask_initial_ref_001.em", full)
     assert plan_from_dynamo(project).symmetry == ["c4", "c2"]
-    full[0, 0, 0] = 0
-    write_em(project / "settings" / "fmask_initial_ref_002.em", full)
-    with pytest.raises(ValueError, match="fmask_initial_ref_002.em is not a full"):
+    z, y, x = np.indices(full.shape) - BOX // 2
+    nyquist = (x ** 2 + y ** 2 + z ** 2 <= (BOX // 2) ** 2).astype(np.float32)
+    write_em(project / "settings" / "fmask_initial_ref_002.em", nyquist)
+    assert plan_from_dynamo(project).symmetry == ["c4", "c2"]
+    wedge = (np.abs(z) <= np.abs(x) * np.tan(np.radians(60))).astype(np.float32)
+    write_em(project / "settings" / "fmask_initial_ref_002.em", wedge)
+    with pytest.raises(ValueError, match=r"fmask_initial_ref_002.em, the seed's starting "
+                       r"coverage, turned by c4, varies inside the sphere"):
         plan_from_dynamo(project)
+    # Symmetric from iteration 2 only, the starting coverage is never used.
+    card = project / "cards" / "ite_0001" / "card_ite_ite_0001.card"
+    card.write_text(card.read_text().replace("sym=C4;", "sym=c1;"))
+    assert plan_from_dynamo(project).symmetry == ["c1", "c2"]
     assert plan_from_dynamo(_project(tmp_path / "c1 partial")[0]).symmetry is None
 
 
