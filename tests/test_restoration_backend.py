@@ -62,18 +62,18 @@ class FakeIsoNet2:
         cwd: Path,
         env: Mapping[str, str],
     ) -> subprocess.CompletedProcess[str]:
-        del cwd
+        # isonet.py opens every path it is given from the folder it runs in.
         assert "PATH" in env
         words = list(command)
         self.commands.append(words)
-        table = _read_star(Path(words[2]))
+        table = _read_star(cwd / words[2])
         self.stars.append(table)
         for row in table:
             for column in _VOLUME_COLUMNS:
                 if row[column] != "None":
-                    with mrcfile.open(row[column], permissive=True) as mrc:
+                    with mrcfile.open(cwd / row[column], permissive=True) as mrc:
                         self.inputs[Path(row[column]).stem] = np.array(mrc.data)
-        output_dir = Path(_option(words, "--output_dir"))
+        output_dir = cwd / _option(words, "--output_dir")
         output_dir.mkdir(parents=True, exist_ok=True)
         if words[1] == "refine":
             name = (
@@ -83,6 +83,10 @@ class FakeIsoNet2:
             (output_dir / name).write_bytes(b"weights")
             return subprocess.CompletedProcess(words, 0, stdout="trained", stderr="")
         assert words[1] == "predict"
+        if not (cwd / words[3]).is_file():
+            return subprocess.CompletedProcess(
+                words, 1, stdout="", stderr=f"FileNotFoundError: {words[3]}"
+            )
         row = table[0]
         sources = [
             Path(row[column])
@@ -440,7 +444,9 @@ def test_train_then_restore_from_the_command_line(
     executable.touch()
     monkeypatch.setattr(cli, "IsoNet2Trainer", lambda: IsoNet2Trainer(fake))
     monkeypatch.setattr(cli, "_restoration_backend", lambda name: IsoNet2RestorationBackend(fake))
-    out = tmp_path / "outputs"
+    # A project named relative to the clone, as on max (PROJECT=outputs/chlamy).
+    monkeypatch.chdir(tmp_path)
+    out = Path("outputs")
 
     trained = CliRunner().invoke(
         cli.app,

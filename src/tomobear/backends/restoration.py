@@ -383,10 +383,12 @@ class IsoNet2RestorationBackend:
                 ],
                 temporary_star,
             )
+            # predict runs in temporary_root, so a path relative to the project's
+            # folder would not open there (max, PROJECT=outputs/chlamy).
             command = predict_command(
                 executable,
                 temporary_star,
-                model.path,
+                model.path.resolve(),
                 isonet_output_dir,
                 is_ctf_flipped=is_flipped,
                 gpu_ids=gpu_ids,
