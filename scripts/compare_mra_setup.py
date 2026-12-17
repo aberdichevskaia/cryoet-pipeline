@@ -37,8 +37,9 @@ the setup of today can make it again:
   is not compared, the port does not bin.
 
 Projects with an axis offset are not compared: the port does not move the particles
-to the symmetry axis. Their symmetry is compared since 2026-12-16 ('cN'; the port's
-setup symmetrizes as Dynamo's iterations do; a project set up with 'dN' is refused).
+to the symmetry axis. Their symmetry is compared since 2026-12-16 ('cN', and 'h' since
+2026-12-17; the port's setup symmetrizes as Dynamo's iterations do; a project set up
+with 'dN' is refused).
 On max (2026-11-02, before the older setups were read so and before the seeds were
 averaged as the MEX turns), of 41 projects 39 were compared: the tables, masks,
 seeds' particles and map seeds of all matched, the searches of all but the older

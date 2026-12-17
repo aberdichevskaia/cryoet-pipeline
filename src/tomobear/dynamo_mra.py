@@ -32,7 +32,8 @@ of the average's std from Dynamo's own, where the plugin's way is 2 std off).
 
 Scope, refused rather than guessed: the search kernel's own scope (`use_CC = 1`,
 `localnc = 1`; a smaller `dim` by interpolation, as `mra_iteration` makes it, not
-by binning), Cn symmetry only (`symmetry_order`), no thresholding, `fmin` counting
+by binning), Dynamo's 'cN' and helical 'h' symmetries only (`read_symmetry`), no
+thresholding, `fmin` counting
 particles (no `fminFraction`), no compensation smoothing, references updated from the
 weighted average. Dynamo can also stop
 early when every reference saturates; that check is not ported.
@@ -96,7 +97,7 @@ from tomobear.backends.dynamo_search import (
     resize_mask,
     search_particles,
     symmetrize,
-    symmetry_order,
+    symmetry_name,
 )
 
 __all__ = [
@@ -187,8 +188,10 @@ def mra_iteration(
     box, as the plugin's `dpkproject.recomputeCC` does; the classes are still averaged
     under `mask`. A project without MRA has one channel and assigns nothing by it.
 
-    `symmetry`, the round's Dynamo `sym` ('cN'; 'c1' leaves everything as it was),
-    symmetrizes each reference before it is prepared, after any resizing, with its
+    `symmetry`, the round's Dynamo `sym` ('cN' or helical 'h[dphi,rise]', `read_symmetry`;
+    'c1' leaves everything as it was), symmetrizes each reference before it is
+    prepared, after any resizing (a helical rise in px of the resized box, as Dynamo
+    takes it), with its
     channel's Fourier coverage from `fmasks` (the previous iteration's average's
     `ClassAverage.fmask`, resized as the mask is; None, or a channel left out, is a full
     coverage, as a project's starting templates have), as the iteration setup does
@@ -206,7 +209,7 @@ def mra_iteration(
         raise ValueError("every live channel needs a reference and starting poses")
     if assembly == "project" and len(references) != 1:
         raise ValueError(f"a project without MRA has one channel, not {len(references)}")
-    order = symmetry_order(symmetry)
+    symmetric = symmetry_name(symmetry) != NO_SYMMETRY
     box = np.asarray(mask).shape[0]
     small = settings.dim if settings.dim not in (0, box) else 0
     if small:
@@ -222,7 +225,7 @@ def mra_iteration(
     for k in computed:
         reference = (resize_box(references[k], small, antialias=settings.antialias)
                      if small else references[k])
-        if order > 1:
+        if symmetric:
             coverage = None if fmasks is None else fmasks.get(k)
             if coverage is not None and small:
                 coverage = resize_mask(coverage, small, antialias=settings.antialias)
@@ -249,7 +252,7 @@ def mra_iteration(
     if (classification_mask is not None and assembly == "mra"
             and not np.array_equal(np.asarray(classification_mask), np.asarray(mask))):
         for k in computed:
-            classifying = symmetrize(references[k], symmetry) if order > 1 else references[k]
+            classifying = symmetrize(references[k], symmetry) if symmetric else references[k]
             scores = classification_ccs(particles, classifying, searches[k].angles,
                                         searches[k].shifts, tilt_ranges, classification_mask,
                                         workers=workers)

@@ -550,9 +550,11 @@ def main() -> int:
                        "measured from, the box centre (default; Dynamo's area_search_modus 1) "
                        "or the shift the iteration starts from (modus 2)")
     setup.add_argument("--symmetry", default=None,
-                       help="cN, one or one per round: each reference symmetrized about an "
-                            "N-fold z axis before it is searched with, as Dynamo's sym; "
-                            "default c1, none. Dynamo's dN is not ported")
+                       help="cN or h[dphi,rise], one or one per round: each reference "
+                            "symmetrized about an N-fold z axis or along a helix about z "
+                            "(rise in px of the particles' box, searched at it) before it "
+                            "is searched with, as Dynamo's sym; default c1, none. Dynamo's "
+                            "dN is not ported")
     setup.add_argument("--data-folder", default="particles")
     setup.add_argument("--symmetry-expansion", type=int, default=None, metavar="N",
                        help="not Dynamo's: read every particle N times, turned by k * 360 / N "

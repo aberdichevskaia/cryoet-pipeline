@@ -72,9 +72,10 @@
 # with GLOBAL_FULL_BOX). CONE_STEPS=0 keeps each particle's axis.
 # CLASSIFICATION_MASK (a file in the particles' box; Dynamo's mask_classification)
 # chooses each particle's class by its correlations under that mask, computed again
-# after the search; the searches and the averages keep the mask. SYMMETRY (cN, one or
-# one per round; Dynamo's sym, c1 unless given) symmetrizes each reference about the
-# box's z axis before it is searched with; Dynamo's dN is not taken. EARLY_STOP=fsc ends a round once no class's
+# after the search; the searches and the averages keep the mask. SYMMETRY (cN or
+# h[dphi,rise], one or one per round; Dynamo's sym, c1 unless given) symmetrizes each
+# reference about the box's z axis before it is searched with, a helical round at the
+# particles' box (GLOBAL_FULL_BOX); Dynamo's dN is not taken. EARLY_STOP=fsc ends a round once no class's
 # even/odd FSC at 0.5 reaches a finer shell than its best for STOP_PATIENCE iterations
 # in a row (1 unless given) and goes on with the next round; unset, every iteration is
 # computed (src/tomobear/mra_stop.py). SYMMETRY_EXPANSION=4 (not Dynamo's) reads every particle four

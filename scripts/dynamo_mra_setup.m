@@ -31,9 +31,12 @@
 % classification_mask_file (default the mask), a mask in the particles' box under
 % which each particle's CC is computed again after the search and its class chosen
 % by it (Dynamo's file_mask_classification, table column 11), and symmetry
-% (default 'c1'), imposed about the box's z axis in every round: 'cN' only, as
-% Dynamo 1.1.511's 'dN' keeps the z axis's N-fold and imposes no 2-fold across it
-% (measured 2026-12-16, scripts/dynamo_symmetry_check.py).
+% (default 'c1'), imposed about the box's z axis in every round: 'cN', or helical
+% 'h[dphi,rise]' / 'h[dphi,rise,repetitions]' with global_full_box when there are
+% global rounds (Dynamo takes the rise in px of the box it symmetrizes, so a smaller
+% search box would make one rise two); not 'dN', as Dynamo 1.1.511's 'dN' keeps the z
+% axis's N-fold and imposes no 2-fold across it (measured 2026-12-16,
+% scripts/dynamo_symmetry_check.py).
 %
 % Dynamo imposes symmetry about the z axis through voxel N/2 (zero-based), and
 % the export centres particles on (N - 1) / 2: the RyR1 template's and the
@@ -154,7 +157,7 @@ if ~iscellstr(seeds) || ~(one_map || (nref >= 2 && all(ismember(seeds, {'subset'
 if ~ischar(reference_file) || one_map == isempty(reference_file), error('dynamo_mra_setup: give reference_file, a file name, with seeds = {''map''}, and only then'); end
 if ~ischar(schedule) || ~any(strcmp(schedule, {'fixed', 'coarse_to_fine'})), error('dynamo_mra_setup: schedule must be ''fixed'' or ''coarse_to_fine'''); end
 if ~ischar(lowpass_steps) || ~any(strcmp(lowpass_steps, {'fourier', 'angstrom'})), error('dynamo_mra_setup: lowpass_steps must be ''fourier'' or ''angstrom'''); end
-if ~ischar(symmetry) || isempty(regexp(symmetry, '^c[0-9]+$', 'once')), error('dynamo_mra_setup: symmetry must be like ''c1'' or ''c4''; Dynamo''s dN does not impose dihedral symmetry (its dynamo_dsym turns by 120 deg; scripts/dynamo_symmetry_check.py)'); end
+if ~ischar(symmetry) || isempty(regexp(symmetry, '^(c[0-9]+|h\[?[-+0-9.eE, ]+\]?)$', 'once')), error('dynamo_mra_setup: symmetry must be like ''c1'', ''c4'' or ''h[-60,8]''; Dynamo''s dN does not impose dihedral symmetry (its dynamo_dsym turns by 120 deg; scripts/dynamo_symmetry_check.py)'); end
 if ~ischar(mask_file), error('dynamo_mra_setup: mask_file must be a file name'); end
 if ~ischar(classification_mask_file), error('dynamo_mra_setup: classification_mask_file must be a file name'); end
 if ~isempty(classification_mask_file) && one_map, error('dynamo_mra_setup: classification_mask_file chooses between channels; seeds = {''map''} has one'); end
@@ -164,6 +167,7 @@ if ~isscalar(global_rounds) || ~any(global_rounds == 0:(1 + 4 * strcmp(schedule,
 if ~isempty(global_step) && (~isscalar(global_step) || ~(global_step > 0 && global_step <= 180)), error('dynamo_mra_setup: global_step must be an angle in degrees, above 0 and at most 180, or left out for each round''s own step'); end
 if ~isscalar(global_full_box) || ~(islogical(global_full_box) || isnumeric(global_full_box)) || ~any(global_full_box == [0 1]), error('dynamo_mra_setup: global_full_box must be true or false'); end
 if global_full_box && global_rounds == 0, error('dynamo_mra_setup: global_full_box changes only global rounds; give global_rounds too'); end
+if symmetry(1) == 'h' && global_rounds > 0 && ~global_full_box, error('dynamo_mra_setup: a helical symmetry needs global_full_box: Dynamo takes the rise in px of the box it symmetrizes, and a global round searches at a smaller one'); end
 if ~isnumeric(cone_steps) || isempty(cone_steps) || ~all(cone_steps(:) > 0), error('dynamo_mra_setup: cone_steps must be a positive number of steps, or one per round, e.g. [5 5 3 3 3]'); end
 if ~ischar(data_folder) || isempty(data_folder), error('dynamo_mra_setup: data_folder must be a folder name such as particles_em'); end
 if ~isnumeric(gpus) || any(gpus(:) < 0 | gpus(:) ~= round(gpus(:))), error('dynamo_mra_setup: gpus must list GPU numbers as the job sees them, e.g. 0'); end

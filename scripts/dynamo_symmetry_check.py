@@ -16,6 +16,12 @@ installed Dynamo on the same maps and sets the two side by side:
   wedge about y and a missing cone about z: the last two vary after the turns, so
   Dynamo divides the spectrum by them;
 - `dynamo_ellipsoid(10, box)`, the sphere the coverage's spread is read in;
+- `dynamo_sym` with helical operators (2026-12-17): Dynamo's default repetitions, a
+  rise that is not whole, an even number of repetitions, more repetitions than
+  `dynamo_hsym` takes for the map (its coverage takes them all), no turn, numbers
+  given by spaces; three of them with the three coverages; `dynamo_hsym`'s count of
+  copies for each; its cylinder, `dynamo_cylinder([N/2 - 1, N/2 - 2], N)`; and a
+  fourth number, which the port refuses, against the same operator without it;
 - `dynamo_sym` with d2 and d3, to record why the port refuses 'dN': each map's
   correlation with itself turned by 180 deg about every axis perpendicular to z, every
   5 deg of azimuth, inside the sphere.
@@ -25,7 +31,12 @@ value on float32 maps and to 1e-5 on float64 ones, for every operator with and w
 coverage; the wedge and cone coverages change Dynamo's map by more than 1e-3 of it (so
 the division was there to reproduce); the spheres are the same voxel for voxel; and
 neither Dynamo 'dN' map has a 2-fold perpendicular to z (correlation under 0.9 at every
-azimuth) while a D2 average made with `dynamo_rot` has one (over 0.999).
+azimuth) while a D2 average made with `dynamo_rot` has one (over 0.999). For the
+helical operators, decided before their first run: the same tolerances for every
+operator with and without coverage; the wedge and cone coverages change Dynamo's map
+by more than 1e-3; the copies counted as `helical_copies` counts them; the cylinder
+the same voxel for voxel; and the fourth number leaving Dynamo's map unchanged, bit
+for bit.
 
     python scripts/dynamo_symmetry_check.py --work <scratch folder> \\
         [--dynamo ~/Downloads/dynamo-v-1.1.511_MCR-9.8.0_MACI64_withMCR]
@@ -48,6 +59,10 @@ from tomobear.backends.dynamo_search import (
     _inner_sphere,
     _xyz,
     dynamo_rot,
+    helical_copies,
+    helical_cylinder,
+    helical_repetitions,
+    read_symmetry,
     resample,
     symmetrize,
     wedge,
@@ -60,6 +75,9 @@ COVERED = (3, 4)
 SINGLE, DOUBLE, DIVIDED = 1e-6, 1e-5, 1e-3
 NO_TWOFOLD, TWOFOLD = 0.9, 0.999
 TURN = [30.0, 20.0, 10.0]
+HELICAL = ("h[-60,4]", "h[30,2.5,5]", "h[45,3,4]", "h[20,1.5,40]", "h[0,3]", "h 60 5 6")
+HELICAL_COVERED = ("h[-60,4]", "h[30,2.5,5]", "h[20,1.5,40]")
+FOURTH, WITHOUT_FOURTH = "h[-60,4,5,6]", "h[-60,4,5]"
 
 
 def volume() -> np.ndarray:
@@ -125,6 +143,21 @@ def main(argv: list[str] | None = None) -> int:
         script.append(f"f = dread('fmask_{name}.em');")
         for order in COVERED:
             script.append(f"dwrite(dynamo_sym(v, 'c{order}', 'fmask', f), 'c{order}_{name}.em');")
+    script += [f"dwrite(single(dynamo_cylinder([{BOX // 2 - 1}, {BOX // 2 - 2}], {BOX})), "
+               "'cylinder.em');", "fid = fopen('copies.txt', 'w');"]
+    for index, operator in enumerate(HELICAL):
+        helix = read_symmetry(operator)
+        repetitions = helical_repetitions(BOX, helix.rise, helix.repetitions)
+        script += [f"dwrite(dynamo_sym(v, '{operator}'), 'h{index}.em');",
+                   f"o = dynamo_hsym(v, 'phi', {helix.dphi!r}, 'dz', {helix.rise!r}, 'reps', "
+                   f"{repetitions}); fprintf(fid, '%d\\n', o.reps);"]
+        if operator in HELICAL_COVERED:
+            for name in covered:
+                script += [f"f = dread('fmask_{name}.em');",
+                           f"dwrite(dynamo_sym(v, '{operator}', 'fmask', f), "
+                           f"'h{index}_{name}.em');"]
+    script += ["fclose(fid);", f"dwrite(dynamo_sym(v, '{FOURTH}'), 'fourth.em');",
+               f"dwrite(dynamo_sym(v, '{WITHOUT_FOURTH}'), 'without_fourth.em');"]
     script += ["dwrite(dynamo_sym(v, 'd2'), 'd2.em');", "dwrite(dynamo_sym(v, 'd3'), 'd3.em');",
                "disp('CHECK DONE');", "catch e", "disp(getReport(e, 'extended'));", "end"]
     output = run_dynamo(dynamo, work, "\n".join(script) + "\n")
@@ -162,6 +195,49 @@ def main(argv: list[str] | None = None) -> int:
                     failures.append(f"c{order} with the {name} coverage: Dynamo's map changed "
                                     f"by {change:.1e}, nothing divided")
 
+    print("\nhelical:")
+    counted = [int(line) for line in (work / "copies.txt").read_text().split()]
+    for index, operator in enumerate(HELICAL):
+        helix = read_symmetry(operator)
+        copies = helical_copies(BOX, helix.rise, helix.repetitions)
+        label = helix.name
+        compare(label, read_em(work / f"h{index}.em").astype(float),
+                symmetrize(v, operator), symmetrize(v.astype(float), operator))
+        print(f"  {'':<14} {counted[index]} copies averaged by dynamo_hsym, {copies} counted "
+              "by the port")
+        if counted[index] != copies:
+            failures.append(f"{label}: dynamo_hsym averaged {counted[index]} copies, the port "
+                            f"counts {copies}")
+        if operator not in HELICAL_COVERED:
+            continue
+        for name, coverage in covered.items():
+            theirs = read_em(work / f"h{index}_{name}.em").astype(float)
+            compare(f"{label}, {name}", theirs, symmetrize(v, operator, fmask=coverage),
+                    symmetrize(v.astype(float), operator, fmask=coverage.astype(float)))
+            if name != "full":
+                plain = read_em(work / f"h{index}.em").astype(float)
+                change = float(np.abs(theirs - plain).max()) / scale
+                print(f"  {'':<14} the coverage changed Dynamo's map by {change:.1e}")
+                if change <= DIVIDED:
+                    failures.append(f"{label} with the {name} coverage: Dynamo's map changed "
+                                    f"by {change:.1e}, nothing divided")
+    cylinder = read_em(work / "cylinder.em") > 0.5
+    differ = int(np.sum(cylinder != (helical_cylinder(BOX) > 0.5)))
+    print(f"  dynamo_cylinder: {differ} voxels differ from the port's")
+    if differ:
+        failures.append(f"the helical cylinder differs from dynamo_cylinder's in {differ} voxels")
+    fourth = float(np.abs(read_em(work / "fourth.em").astype(float)
+                          - read_em(work / "without_fourth.em").astype(float)).max())
+    print(f"  {FOURTH} against {WITHOUT_FOURTH} in Dynamo: largest difference {fourth:.1e}")
+    if fourth != 0:
+        failures.append(f"Dynamo's {FOURTH} differs from {WITHOUT_FOURTH} by {fourth:.1e}: the "
+                        "fourth number does something; the port's refusal says it does not")
+    try:
+        read_symmetry(FOURTH)
+        failures.append(f"the port took {FOURTH}")
+    except ValueError:
+        pass
+
     ellipsoid = read_em(work / "ellipsoid.em") > 0.5
     differ = int(np.sum(ellipsoid != _inner_sphere(BOX, 10)))
     print(f"\ndynamo_ellipsoid(10, {BOX}): {differ} voxels differ from the port's sphere")
@@ -192,8 +268,9 @@ def main(argv: list[str] | None = None) -> int:
     if failures:
         print("FAILED:\n  " + "\n  ".join(failures))
         return 1
-    print("PASSED: symmetrize is Dynamo's dynamo_sym for cN, with and without a coverage; "
-          "Dynamo's dN imposes no dihedral 2-fold")
+    print("PASSED: symmetrize is Dynamo's dynamo_sym for cN and helical h, with and without a "
+          "coverage; Dynamo's dN imposes no dihedral 2-fold; a fourth helical number does "
+          "nothing in Dynamo")
     return 0
 
 

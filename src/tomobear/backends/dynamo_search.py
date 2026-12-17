@@ -64,6 +64,7 @@ from __future__ import annotations
 import math
 import multiprocessing
 import os
+import re
 from collections import deque
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
@@ -990,41 +991,205 @@ def prepare_reference(template, mask, settings: SearchSettings = DEFAULT_SETTING
 
 NO_SYMMETRY = "c1"
 
+_TAKEN = ("the port takes Dynamo's 'cN', like 'c4' ('c1' for none), and its helical "
+          "'h[dphi,rise]' or 'h[dphi,rise,repetitions]'")
+_HELICAL_NUMBER = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?")
 
-def symmetry_order(operator: str | int) -> int:
-    """The order N of a symmetry operator the port takes, read as Dynamo's
-    `dynamo_zaux_parse_sym` reads it: 'cN' or N alone, case and spaces aside; 'c1',
-    'none' and 'n' are 1, no symmetry.
+
+def _number(value: float) -> str:
+    """A number as an operator's name writes it: a whole one without its point, any
+    other as Python's shortest repr, which MATLAB's str2num reads back to the same
+    double."""
+
+    value = float(value)
+    return str(int(value)) if value.is_integer() and abs(value) < 1e15 else repr(value)
+
+
+@dataclass(frozen=True)
+class Symmetry:
+    """A symmetry operator the port takes, as `dynamo_zaux_parse_sym` reads it.
+
+    'c': `order` turns about z (`dynamo_csym`); order 1 is none. 'h', helical
+    (`dynamo_hsym`): copy i of the map turned by i * `dphi` deg about z and moved by
+    i * `rise` px along it, i from -k to k; `repetitions` is Dynamo's third number, 0
+    when not given, for `dynamo_sym`'s default for the box (`helical_repetitions`).
+    """
+
+    kind: str
+    order: int = 1
+    dphi: float = 0.0
+    rise: float = 0.0
+    repetitions: int = 0
+
+    @property
+    def symmetric(self) -> bool:
+        return self.kind == "h" or self.order > 1
+
+    @property
+    def name(self) -> str:
+        """'cN', 'c1' for none; 'h[dphi,rise]' or 'h[dphi,rise,repetitions]', which
+        Dynamo reads back as the same operator."""
+
+        if self.kind == "c":
+            return f"c{self.order}"
+        numbers = [self.dphi, self.rise] + ([self.repetitions] if self.repetitions else [])
+        return "h[" + ",".join(_number(one) for one in numbers) + "]"
+
+
+def read_symmetry(operator: str | int) -> Symmetry:
+    """A symmetry operator read as Dynamo's `dynamo_zaux_parse_sym` reads it: 'cN' or
+    N alone, case and spaces aside, 'c1', 'none' and 'n' for no symmetry; 'h' and two
+    or three numbers, in brackets or not, by commas or spaces ('h[-60,8]', 'h 60 5 6';
+    an empty third, 'h[60,5,,]', is 0), the helical rise in px of the box symmetrized.
 
     Refused: Dynamo's 'dN', whose `dynamo_dsym` averages the map with itself turned by
     [0, 90, 90], a 120 deg turn about a body diagonal and not a 2-fold, before the Cn:
     measured 2026-12-16 on Dynamo 1.1.511, its 'd2' and 'd3' maps keep their z axis's
     C2 and C3 (correlation 1.000 and 0.997 inside the sphere) and no 2-fold
     perpendicular to it (at best 0.30 and 0.43 over every azimuth; a D2 average, 1.000).
-    Not ported either: helical 'h...', icosahedral 'i', 'cbo' and multisymmetry files.
+    A helical operator with a fourth number, which Dynamo reads as a C order for the
+    helix and then drops: `dynamo_sym` sets it to 1 whatever it is, and `dynamo_hsym`
+    never reads its own. A rise of 0 or less, which `dynamo_sym` says it must not be,
+    and a third number that is not a whole one. Not ported: icosahedral 'i', 'cbo' and
+    multisymmetry files.
     """
 
     if isinstance(operator, bool) or not isinstance(operator, (str, int, np.integer)):
-        raise ValueError(f"a symmetry is 'cN', like 'c4', not {operator!r}")
+        raise ValueError(f"a symmetry is 'cN', like 'c4', or 'h[dphi,rise]', not {operator!r}")
     text = (f"c{operator}" if isinstance(operator, (int, np.integer))
             else operator.strip().lower())
     if text in ("n", "none"):
-        return 1
+        return Symmetry("c")
     digits = text[1:] if text.startswith("c") else text
     if digits.isdigit() and int(digits) >= 1:
-        return int(digits)
+        return Symmetry("c", order=int(digits))
     if text.startswith("d") and text[1:].isdigit():
         raise ValueError(f"symmetry {operator!r}: Dynamo's dN is not ported, as it does not "
                          "impose dihedral symmetry (dynamo_dsym's second operation is a "
                          "120 deg turn, measured on 1.1.511); give 'cN' for the N-fold axis")
-    raise ValueError(f"symmetry {operator!r}: the port takes 'cN', like 'c4' ('c1' for none); "
-                     "helical, icosahedral, 'cbo' and multisymmetry operators are not ported")
+    if text.startswith("h"):
+        return _helical(operator, text[1:])
+    raise ValueError(f"symmetry {operator!r}: {_TAKEN}; icosahedral, 'cbo' and "
+                     "multisymmetry operators are not ported")
+
+
+def _helical(operator: str, rest: str) -> Symmetry:
+    body = rest.strip()
+    if body.startswith("[") and body.endswith("]"):
+        body = body[1:-1]
+    fields = body.replace(",,", ",0,").replace(",[],", ",0,").replace(",", " ").split()
+    if not fields or not all(_HELICAL_NUMBER.fullmatch(one) for one in fields):
+        raise ValueError(f"symmetry {operator!r}: a helical operator is 'h[dphi,rise]' or "
+                         "'h[dphi,rise,repetitions]', numbers only: the turn in deg and the "
+                         "rise in px per copy")
+    values = [float(one) for one in fields]
+    if len(values) == 4:
+        raise ValueError(f"symmetry {operator!r}: Dynamo reads a fourth number as a C order "
+                         "for the helix and then applies none (dynamo_sym sets it to 1, "
+                         "dynamo_hsym never reads it); give three, knowing that no C "
+                         "symmetry comes with them")
+    if len(values) not in (2, 3):
+        raise ValueError(f"symmetry {operator!r}: a helical operator has two or three numbers, "
+                         f"not {len(values)}: 'h[dphi,rise]' or 'h[dphi,rise,repetitions]'")
+    dphi, rise = values[:2]
+    repetitions = values[2] if len(values) == 3 else 0.0
+    if not rise > 0:
+        raise ValueError(f"symmetry {operator!r}: the rise is in px and above 0, as Dynamo "
+                         "asks of it")
+    if repetitions < 0 or not repetitions.is_integer():
+        raise ValueError(f"symmetry {operator!r}: the repetitions are a whole number, 0 for "
+                         "Dynamo's default for the box")
+    return Symmetry("h", dphi=dphi, rise=rise, repetitions=int(repetitions))
+
+
+def symmetry_order(operator: str | int) -> int:
+    """The order N of a 'cN' operator (`read_symmetry`); 1 for none."""
+
+    symmetry = read_symmetry(operator)
+    if symmetry.kind != "c":
+        raise ValueError(f"symmetry {operator!r} is helical; it has no order")
+    return symmetry.order
 
 
 def symmetry_name(operator: str | int) -> str:
-    """The operator as the port writes it: 'cN', 'c1' for none."""
+    """The operator as the port writes it (`Symmetry.name`): 'cN', 'c1' for none, or
+    'h[dphi,rise]' / 'h[dphi,rise,repetitions]'."""
 
-    return f"c{symmetry_order(operator)}"
+    return read_symmetry(operator).name
+
+
+def helical_repetitions(size: int, rise: float, repetitions: int = 0) -> int:
+    """The repetitions `dynamo_sym` asks `dynamo_hsym` for: the operator's own, or for 0
+    its default for a box of `size`, 2 floor((size / rise - 2) / 2) + 1."""
+
+    return repetitions if repetitions else 2 * math.floor((size / rise - 2) / 2) + 1
+
+
+def helical_copies(size: int, rise: float, repetitions: int = 0) -> int:
+    """How many copies `dynamo_sym` averages for 'h[dphi,rise,repetitions]' on a box of
+    `size`: `dynamo_hsym` caps the repetitions at 2 floor(size / rise) and averages the
+    copies -k .. k, k = floor(repetitions / 2), so an even number gets one more."""
+
+    asked = min(2 * math.floor(size / rise), helical_repetitions(size, rise, repetitions))
+    return max(0, 2 * math.floor(asked / 2) + 1)
+
+
+@lru_cache(maxsize=8)
+def helical_cylinder(size: int) -> np.ndarray:
+    """`dynamo_hsym`'s default mask, `dynamo_cylinder([floor(N/2) - 1, floor(N/2) - 2],
+    N)`: within floor(N/2) - 1 px of the z axis, as sqrt(x^2/r^2 + y^2/r^2) <= 1 is
+    computed, and within floor(N/2) - 2 px of the centre slice, the centre N/2 + 1
+    counted from 1."""
+
+    radius, half_height = size // 2 - 1, size // 2 - 2
+    r = np.arange(1, size + 1, dtype=float) - (size / 2 + 1)
+    across = r ** 2 / radius ** 2
+    inside = np.sqrt(across[None, :, None] + across[None, None, :]) <= 1
+    cylinder = np.broadcast_to(inside, (size, size, size)).astype(float)
+    cylinder[np.abs(r) > half_height] = 0.0
+    cylinder.flags.writeable = False
+    return cylinder
+
+
+def dynamo_hsym(volume, dphi: float, rise: float, repetitions: int) -> tuple[np.ndarray, int]:
+    """`dynamo_hsym(volume, 'phi', dphi, 'dz', rise, 'reps', repetitions)`, its default
+    'addition' method, and the number of copies it averaged.
+
+    Copy i, i from -k to k (k = floor(min(repetitions, 2 floor(N / rise)) / 2); no cap
+    for a rise of 0), is `dynamo_shift_rot(volume, [0, 0, i rise], [0, 0, i dphi],
+    [max(1, floor(i rise)), N], NaN)` as `resample` makes it with the MEX's double
+    coordinates, times the cylinder (`helical_cylinder`) shifted and turned the same
+    way, 0 out of scope. Where that cylinder falls below 0.99 the copy counts for
+    nothing: each voxel is the sum of the copies that count there over their number,
+    0 where none does. In the map's own precision, float32 kept as MATLAB keeps a
+    single.
+    """
+
+    v = np.asarray(volume)
+    dtype = np.float32 if v.dtype == np.float32 else np.float64
+    v = v.astype(dtype)
+    size = v.shape[0]
+    most = math.inf if rise == 0 else 2 * math.floor(size / rise)
+    half = math.floor(min(most, repetitions) / 2)
+    cylinder = helical_cylinder(size)
+    rows = np.arange(size)[:, None, None]
+    total = np.zeros(v.shape, dtype=dtype)
+    left_out = np.zeros(v.shape)
+    for step in range(-half, half + 1):
+        turn, shift = [0.0, 0.0, step * dphi], [0.0, 0.0, step * rise]
+        moved = resample(v, turn, shift, sphere=True, coordinates_in_double=True)[0]
+        weight = resample(cylinder, turn, shift, sphere=True, coordinates_in_double=True)[0]
+        weight[np.broadcast_to(rows < max(1, math.floor(step * rise)) - 1, v.shape)] = 0.0
+        dropped = weight < 0.99
+        product = moved.astype(dtype) * weight.astype(dtype)
+        product[dropped] = 0
+        total = total + product
+        left_out += dropped
+    copies = max(0, 2 * half + 1)
+    counted = copies - left_out
+    result = np.zeros(v.shape, dtype=dtype)
+    np.divide(total, counted.astype(dtype), out=result, where=counted != 0)
+    return result, copies
 
 
 def dynamo_rot(volume, angles) -> np.ndarray:
@@ -1063,33 +1228,47 @@ def _inner_sphere(size: int, radius: float) -> np.ndarray:
 
 
 def symmetrize(volume, operator: str | int, *, fmask=None) -> np.ndarray:
-    """`dynamo_sym(volume, operator, 'fmask', fmask)` for the operators `symmetry_order`
+    """`dynamo_sym(volume, operator, 'fmask', fmask)` for the operators `read_symmetry`
     takes; Dynamo's 'c1' leaves the map as it is.
 
-    With `fmask`, the map's Fourier coverage (centred, as `fweight_divide` reads it), its
-    copies turned and averaged as the map's are; when that varies inside the sphere of
-    radius N/2 - 2 (sample std 1e-5 or more), the symmetrized map's spectrum is divided
-    by it where it reaches half of one copy, 1 / (2 N), and zeroed elsewhere: each
-    component the average of the copies that hold it. A full coverage divides nothing.
-    An MRA's starting reference gets this with the coverage of the average it is
-    (`+dpkproject/preprocessReferences.m`, `symmetrize_with_fmask` on); the
-    classification CCs' reference, without (`dpkproject.recomputeCC`).
+    With `fmask`, the map's Fourier coverage (centred, as `fweight_divide` reads it)
+    symmetrized as well: for 'cN' turned and averaged as the map is; for 'h' by
+    `dynamo_hsym` with the map's repetitions and a rise of 0, turned only, as a shift
+    leaves a coverage where it is. When that varies inside the sphere of radius N/2 - 2
+    (sample std 1e-5 or more), the symmetrized map's spectrum is divided by it where it
+    reaches half of one copy, 1 / (2 copies), and zeroed elsewhere: each component the
+    average of the copies that hold it. A full coverage divides nothing. An MRA's
+    starting reference gets this with the coverage of the average it is
+    (`+dpkproject/preprocessReferences.m`, `symmetrize_with_fmask` on), at the box it is
+    searched at, the helical rise taken in px of that box; the classification CCs'
+    reference, without (`dpkproject.recomputeCC`), at the particles' box.
     """
 
-    order = symmetry_order(operator)
-    if order == 1:
+    symmetry = read_symmetry(operator)
+    if not symmetry.symmetric:
         return np.asarray(volume, dtype=float)
-    symmetric = dynamo_csym(volume, order)
-    if fmask is None:
-        return symmetric.astype(float)
-    weights = dynamo_csym(fmask, order)
-    if weights.shape != symmetric.shape:
-        raise ValueError(f"a {weights.shape} Fourier mask for a {symmetric.shape} map")
+    if fmask is not None and np.shape(fmask) != np.shape(volume):
+        raise ValueError(f"a {np.shape(fmask)} Fourier mask for a {np.shape(volume)} map")
+    if symmetry.kind == "c":
+        symmetric = dynamo_csym(volume, symmetry.order)
+        if fmask is None:
+            return symmetric.astype(float)
+        weights, copies = dynamo_csym(fmask, symmetry.order), symmetry.order
+    else:
+        size = np.shape(volume)[0]
+        repetitions = helical_repetitions(size, symmetry.rise, symmetry.repetitions)
+        symmetric, made = dynamo_hsym(volume, symmetry.dphi, symmetry.rise, repetitions)
+        if made == 0:
+            raise ValueError(f"symmetry {operator!r}: on a {size} px box Dynamo would average "
+                             "no copies; the rise is too long for it")
+        if fmask is None:
+            return symmetric.astype(float)
+        weights, copies = dynamo_hsym(fmask, symmetry.dphi, 0.0, repetitions)
     size = weights.shape[0]
     inside = weights[_inner_sphere(size, math.floor(size / 2 - 2 + 0.5))]
     if inside.astype(float).std(ddof=1) < 1e-5:
         return symmetric.astype(float)
-    return fweight_divide(symmetric, weights, 1 / order / 2)
+    return fweight_divide(symmetric, weights, 1 / copies / 2)
 
 
 @lru_cache(maxsize=8)

@@ -318,7 +318,9 @@ def _wedge_coverage(box=BOX):
     return (np.abs(z) <= np.abs(x) * np.tan(np.radians(60))).astype(float)
 
 
-def test_a_symmetric_round_searches_each_reference_symmetrized_with_its_coverage():
+@pytest.mark.parametrize("operator", ["c4", "h[-40,3,3]"])
+def test_a_symmetric_round_searches_each_reference_symmetrized_with_its_coverage(
+        operator):
     rng = np.random.default_rng(5)
     reference = _granular_phantom(BOX, seed=7).numpy().astype(float)
     angles = random_angles(rng, 3)
@@ -336,25 +338,26 @@ def test_a_symmetric_round_searches_each_reference_symmetrized_with_its_coverage
     binary = (mask > 0.5).astype(float)
     plain = searched(FAST)
     np.testing.assert_array_equal(plain, mra.prepare_reference(reference, binary, FAST))
-    symmetric = searched(FAST, symmetry="c4")
+    symmetric = searched(FAST, symmetry=operator)
     np.testing.assert_array_equal(
-        symmetric, mra.prepare_reference(core.symmetrize(reference, "c4"), binary, FAST))
-    covered = searched(FAST, symmetry="c4", fmasks={1: coverage})
+        symmetric, mra.prepare_reference(core.symmetrize(reference, operator), binary, FAST))
+    covered = searched(FAST, symmetry=operator, fmasks={1: coverage})
     np.testing.assert_array_equal(
         covered,
-        mra.prepare_reference(core.symmetrize(reference, "c4", fmask=coverage), binary, FAST))
+        mra.prepare_reference(core.symmetrize(reference, operator, fmask=coverage), binary, FAST))
     assert not np.allclose(symmetric, plain) and not np.allclose(covered, symmetric)
     # A c1 round reads no coverage; a channel left out of `fmasks` has a full one.
     np.testing.assert_array_equal(searched(FAST, fmasks={1: coverage}), plain)
-    np.testing.assert_array_equal(searched(FAST, symmetry="c4", fmasks={2: coverage}),
+    np.testing.assert_array_equal(searched(FAST, symmetry=operator, fmasks={2: coverage}),
                                   symmetric)
-    # At a smaller box the reference and its coverage are both resized first.
+    # At a smaller box the reference and its coverage are both resized first, and a
+    # helical rise is taken in px of that box, as Dynamo takes it.
     half = replace(FAST, dim=16)
     small = core.resize_box(reference, 16)
     np.testing.assert_array_equal(
-        searched(half, symmetry="c4", fmasks={1: coverage}),
+        searched(half, symmetry=operator, fmasks={1: coverage}),
         mra.prepare_reference(
-            core.symmetrize(small, "c4", fmask=core.resize_mask(coverage, 16)),
+            core.symmetrize(small, operator, fmask=core.resize_mask(coverage, 16)),
             core.resize_mask(mask, 16), core.downsized(half, BOX)))
 
 

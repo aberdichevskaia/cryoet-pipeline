@@ -1323,12 +1323,83 @@ def test_symmetry_operators_are_read_as_dynamo_reads_cn(operator, order):
     assert core.symmetry_name(operator) == f"c{order}"
 
 
+@pytest.mark.parametrize("operator, name", [
+    ("h[-60,8]", "h[-60,8]"), ("H 60 5 6", "h[60,5,6]"), ("h60,5", "h[60,5]"),
+    ("h[60,5,,]", "h[60,5]"), ("h[ -22.5 , 2.5 , 9 ]", "h[-22.5,2.5,9]"), ("h[60,5,0]", "h[60,5]"),
+    ("h[0.1,1e-1]", "h[0.1,0.1]")])
+def test_helical_operators_are_read_as_dynamo_reads_them(operator, name):
+    assert core.symmetry_name(operator) == name
+    assert core.symmetry_name(name) == name
+    with pytest.raises(ValueError, match="helical"):
+        core.symmetry_order(operator)
+
+
 @pytest.mark.parametrize("operator, match", [
-    ("d2", "120 deg"), ("D3", "dihedral"), ("h1", "helical"), ("i", "icosahedral"),
-    ("c0", "'cN'"), (True, "'cN'"), (2.5, "'cN'")])
+    ("d2", "120 deg"), ("D3", "dihedral"), ("i", "icosahedral"), ("cbo", "'cbo'"),
+    ("c0", "'cN'"), (True, "'cN'"), (2.5, "'cN'"), ("h1", "two or three"),
+    ("h[60,5,6,4]", "fourth number"), ("h[60,0]", "above 0"), ("h[60,-2]", "above 0"),
+    ("h[60,5,4.5]", "whole number"), ("h[60,5*2]", "numbers only"), ("h[nan,5]", "numbers only"),
+    ("h", "numbers only")])
 def test_symmetry_operators_the_port_does_not_take_are_refused(operator, match):
     with pytest.raises(ValueError, match=match):
-        core.symmetry_order(operator)
+        core.symmetry_name(operator)
+
+
+@pytest.mark.parametrize("size, rise, repetitions, copies", [
+    (32, 5, 0, 5), (32, 8, 0, 3), (32, 5, 4, 5), (32, 5, 40, 13), (24, 1.5, 40, 33),
+    (24, 3, 0, 7), (32, 12, 0, 1), (32, 20, 0, 0)])
+def test_helical_copies_are_dynamo_hsym_s_count(size, rise, repetitions, copies):
+    # Default 2 floor((N / rise - 2) / 2) + 1; an even number gets one more; capped at
+    # 2 floor(N / rise) + 1. 33 of 40 on 24 px measured against Dynamo 1.1.511.
+    assert core.helical_copies(size, rise, repetitions) == copies
+
+
+def test_a_helical_map_is_the_mean_of_its_turned_and_moved_copies_inside_the_cylinder():
+    # Quarter turns and whole-voxel rises move the grid onto itself, so each copy is a
+    # turn of the map by dynamo_rot and a roll along z, and inside the cylinder, away
+    # from its ends, every copy counts with weight 1.
+    volume = _symmetry_map(size=24)
+    symmetric = core.symmetrize(volume, "h[90,2,5]")
+    copies = [np.roll(core.dynamo_rot(volume, [0, 0, 90 * i]), 2 * i, axis=0)
+              for i in range(-2, 3)]
+    x, y, z = core._xyz(24).astype(float)
+    core_region = (x * x + y * y < 64) & (np.abs(z) < 6)
+    np.testing.assert_allclose(symmetric[core_region], np.mean(copies, axis=0)[core_region],
+                               atol=1e-12)
+    # Outside the cylinder no copy counts.
+    assert not core.helical_cylinder(24)[0, 0, 0] and symmetric[0, 0, 0] == 0
+    np.testing.assert_array_equal(core.helical_cylinder(24)[:, 12, 12] > 0,
+                                  np.abs(np.arange(24) - 12) <= 10)
+
+
+def test_dynamo_hsym_keeps_a_single_precision_map_single_and_counts_its_copies():
+    volume = _symmetry_map().astype(np.float32)
+    single, copies = core.dynamo_hsym(volume, 30.0, 2.0, 4)
+    assert single.dtype == np.float32 and copies == 5
+    double, _ = core.dynamo_hsym(volume.astype(float), 30.0, 2.0, 4)
+    assert double.dtype == np.float64
+    np.testing.assert_allclose(single, double, atol=1e-6)
+
+
+def test_a_helical_coverage_is_turned_without_the_rise_and_divides_where_it_varies():
+    volume = _symmetry_map(size=24)
+    plain = core.symmetrize(volume, "h[90,2,5]")
+    full = np.ones_like(volume)
+    np.testing.assert_array_equal(core.symmetrize(volume, "h[90,2,5]", fmask=full), plain)
+    z, y, x = np.indices(volume.shape) - 12
+    wedge = (np.abs(z) <= np.abs(x) * np.tan(np.radians(60))).astype(float)
+    filled = core.symmetrize(volume, "h[90,2,5]", fmask=wedge)
+    assert not np.allclose(filled, plain)
+    weights, copies = core.dynamo_hsym(wedge, 90.0, 0.0, 5)
+    assert copies == 5
+    spectrum = np.fft.fftshift(np.fft.fftn(filled))
+    empty = weights < 1 / 10
+    assert empty.any()
+    np.testing.assert_allclose(spectrum[empty], 0, atol=1e-9)
+    with pytest.raises(ValueError, match="Fourier mask"):
+        core.symmetrize(volume, "h[90,2,5]", fmask=np.ones((22,) * 3))
+    with pytest.raises(ValueError, match="no copies"):
+        core.symmetrize(volume, "h[10,20]")
 
 
 def _symmetry_map(size=16, seed=4):

@@ -38,8 +38,8 @@ CPU (numpy, float64, the replayed port) or on a torch device.
 Dynamo's CPU downsampling (a card's `dim` below the box) is modelled as the
 iteration setup makes it (`dynamo_mra.mra_iteration`). What the port does not
 model is refused when the plan is read, iteration by iteration: a dim that divides
-the box (Dynamo bins then instead of interpolating), a symmetry other than Cn
-(`symmetry_order`), symmetrizing without the coverage (`symmetrize_with_fmask 0`) or
+the box (Dynamo bins then instead of interpolating), a symmetry other than 'cN' and
+helical 'h' (`read_symmetry`), symmetrizing without the coverage (`symmetrize_with_fmask 0`) or
 from a starting coverage that is not full, CC modes other than `use_CC 1`,
 `localnc 1`, thresholding, a shift area other than a sphere. Each class's Fourier
 coverage is written beside its average (`fmask_average_ref_K_ite_N.em`), as Dynamo
@@ -117,8 +117,8 @@ class MraPlan:
     (Dynamo's file_mask_classification; `dynamo_mra.mra_iteration`). None: the search's
     own CC, under the alignment mask."""
     symmetry: list[str] | None = None
-    """Per iteration, its round's symmetry as `symmetry_name` writes it ('c4'; Dynamo's
-    sym), when some iteration has one. None: C1 throughout."""
+    """Per iteration, its round's symmetry as `symmetry_name` writes it ('c4', 'h[-60,8]';
+    Dynamo's sym), when some iteration has one. None: C1 throughout."""
 
     def __post_init__(self) -> None:
         if self.symmetry is not None and len(self.symmetry) != len(self.settings):

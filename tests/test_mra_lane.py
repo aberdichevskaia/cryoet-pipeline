@@ -221,6 +221,13 @@ def test_a_symmetry_is_the_lanes_to_set_round_by_round():
     assert stepped.options(13.44)["symmetry"] == ["c1", "c1", "c4", "c4", "c4"]
     assert any(one.startswith("sym          c1 c1 c4 c4 c4 by round")
                for one in stepped.describe(52, 13.44, 2384))
+    # A helix, its rise in px of the particles' box: the global rounds searched there.
+    helix = lane_mra(_ryr1({"symmetry": "h[-40, 3]", "global_full_box": True}))
+    assert helix.options(13.44)["symmetry"] == ["h[-40,3]"]
+    assert any(one.startswith("sym          h[-40,3] in every round")
+               for one in helix.describe(52, 13.44, 2384))
+    local = lane_mra(_ryr1({"symmetry": ["c1", "c1", "h[-40,3]", "h[-40,3]", "h[-40,3]"]}))
+    assert local.options(13.44)["symmetry"][2:] == ["h[-40,3]"] * 3
     # C1 throughout is no symmetry: nothing said.
     assert not any(one.startswith("sym ") for one in
                    lane_mra(_ryr1({"symmetry": "c1"})).describe(52, 13.44, 2384))
@@ -306,6 +313,9 @@ def test_early_stop_is_off_unless_the_lane_asks_for_it():
     ({"cone_steps": -1}, "0 or more"),
     ({"symmetry": "d2"}, "(Dynamo's dN and its other operators are not ported); got d2"),
     ({"symmetry": ["c4", "c4"]}, "symmetry is one value or one per round (5 for"),
+    ({"symmetry": "h[-40,3]"}, "set global_full_box = true, or global_rounds = 0"),
+    ({"symmetry": ["c1", "h[-40,3]", "c1", "c1", "c1"]}, "set global_full_box = true"),
+    ({"symmetry": "h[-40,3,3,6]"}, "or helical 'h[dphi,rise]'"),
     ({"symmetry_expansion": 4, "global_rounds": 0, "symmetry_axis_offset_px": [1.0]},
      "two numbers"),
 ])

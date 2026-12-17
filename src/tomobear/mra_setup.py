@@ -29,7 +29,8 @@ What it keeps of Dynamo's setup, and what not:
 - Each round's search is the setup's arithmetic, its angles kept to 1e-6 deg: three
   4.9 deg steps are 14.7 deg, as Dynamo's card held them, not 14.700000000000001.
 
-Symmetry is Dynamo's 'cN' (`symmetry`; its 'dN' is refused, `symmetry_order` says why).
+Symmetry is Dynamo's 'cN' and helical 'h[dphi,rise]' (`symmetry`; its 'dN' is refused,
+`read_symmetry` says why).
 The axis offset that moved particles onto Dynamo's symmetry axis and Dynamo's GPU
 options are left out: the port does not model them.
 """
@@ -49,6 +50,8 @@ from tomobear.backends.dynamo_search import (
     NO_SYMMETRY,
     SearchSettings,
     average_class,
+    helical_copies,
+    read_symmetry,
     symmetry_name,
 )
 from tomobear.dynamo_mra_project import (
@@ -442,7 +445,7 @@ def _shift_centres(value: str | Sequence[str] | None, count: int) -> list[str]:
 def _symmetries(value: str | Sequence[str] | None, count: int) -> list[str]:
     """Each round's symmetry as `symmetry_name` writes it, 'c1' where not given."""
 
-    given = _each_round("symmetry", value, count, "'cN', like 'c4'", str)
+    given = _each_round("symmetry", value, count, "'cN', like 'c4', or 'h[dphi,rise]'", str)
     if given is None:
         return [NO_SYMMETRY] * count
     try:
@@ -984,10 +987,14 @@ def make_plan(
     `shift_centre` ('box', the box centre, as before, or 'previous', the shift the search
     starts from: Dynamo's area_search_modus 1 and 2) do, so like them they are no
     variables: each iteration's record holds them. So is `symmetry` (2026-12-16; 'cN',
-    'c1' for none, one or one per round: Dynamo's sym, `symmetry_name`): each channel's
+    'c1' for none, or helical 'h[dphi,rise]' since 2026-12-17, one or one per round:
+    Dynamo's sym, `symmetry_name`): each channel's
     reference symmetrized before each search with its average's Fourier coverage, and
     before the classification CCs without it (`dynamo_mra.mra_iteration`); the class
-    averages are left as they are, as Dynamo's MRA plugin leaves them.
+    averages are left as they are, as Dynamo's MRA plugin leaves them. A helical round
+    is searched at the particles' box: Dynamo takes the rise in px of the box it
+    symmetrizes, the round's search box for the search and the particles' for the
+    classification CCs, so at a smaller search box one rise would be two.
 
     `symmetry_expansion` (not Dynamo's, docs/symmetry_expansion.md) reads every particle
     n times, turned about the reference's n-fold axis (`RegistryParticles.expanded`), and
@@ -1118,6 +1125,22 @@ def make_plan(
                                                         for round_ in searches):
         raise ValueError("antialias changes only rounds searched at a smaller box than the "
                          f"particles' {box} px, and none is")
+    for number, (round_, name) in enumerate(zip(searches, symmetries, strict=True), 1):
+        helix = read_symmetry(name)
+        if helix.kind != "h":
+            continue
+        if round_.dim != box:
+            raise ValueError(
+                f"round {number} is helical ({name}) and searched at a {round_.dim} px box: "
+                f"Dynamo takes the rise in px of the box it symmetrizes, {round_.dim} px for "
+                f"the search and {box} px for the classification, so give global_full_box, "
+                f"or search_box of {box} in every helical round")
+        copies = helical_copies(box, helix.rise, helix.repetitions)
+        if copies < 2:
+            raise ValueError(
+                f"round {number}'s {name} averages {copies} cop{'y' if copies == 1 else 'ies'} "
+                f"on the {box} px box (Dynamo's default is 2 floor(({box} / rise - 2) / 2) + "
+                "1): a shorter rise, or more repetitions")
     if symmetry_expansion is not None:
         problems = symmetry_expansion.reach_problems(searches)
         if problems:

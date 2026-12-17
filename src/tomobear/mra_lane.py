@@ -26,7 +26,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from tomobear.backends.dynamo_search import NO_SYMMETRY, symmetry_name
+from tomobear.backends.dynamo_search import NO_SYMMETRY, read_symmetry, symmetry_name
 from tomobear.mra_setup import (
     HIGHPASS,
     ITERATIONS,
@@ -75,8 +75,8 @@ _PER_ROUND_CHECKS: tuple[tuple[str, Callable[[Any], bool], str], ...] = (
     ("search_box_px", lambda one: one >= 4 and one % 2 == 0, "each an even box of 4 px or more"),
     ("shift_limit_px", lambda one: one > 0, "each above 0 px"),
     ("shift_centre", lambda one: True, "each 'box' or 'previous'"),
-    ("symmetry", _takes_symmetry, "each 'cN', like 'c4' (Dynamo's dN and its other "
-                                  "operators are not ported)"),
+    ("symmetry", _takes_symmetry, "each 'cN', like 'c4', or helical 'h[dphi,rise]' "
+                                  "(Dynamo's dN and its other operators are not ported)"),
 )
 """The keys of 2026-12-15 (and symmetry, 2026-12-16) that take one value or one per round,
 and what each value must be; the rest of their checks needs the particles' box
@@ -156,9 +156,12 @@ class MraSettings(BaseModel):
     (Dynamo's area_search_modus 1 and 2)."""
     symmetry: str | list[str] | None = None
     """Each round's symmetry, one or one per round: 'cN' for an N-fold axis along the
-    reference's z, as Dynamo's sym; default 'c1', none. Each reference is symmetrized
-    before it is searched with, and the class averages are left as they are. Dynamo's
-    'dN' is not taken: it does not impose dihedral symmetry (measured on 1.1.511)."""
+    reference's z, or 'h[dphi,rise]' / 'h[dphi,rise,repetitions]' for a helix along it
+    (copies turned by dphi deg and moved by rise px of the particles' box), as Dynamo's
+    sym; default 'c1', none. Each reference is symmetrized before it is searched with,
+    and the class averages are left as they are. A helical round is searched at the
+    particles' box (global_full_box). Dynamo's 'dN' is not taken: it does not impose
+    dihedral symmetry (measured on 1.1.511)."""
     mask_radius_px: float | None = Field(default=None, gt=0)
     mask_edge_px: float | None = Field(default=None, ge=0)
     mask_file: str | None = None
@@ -305,6 +308,16 @@ class MraSettings(BaseModel):
             raise ValueError("symmetry_expansion searches near each copy's pose, and a global "
                              "round would carry the copies onto each other's turns: set "
                              "global_rounds = 0 (the rule gives 2)")
+        given = ([] if self.symmetry is None else
+                 self.symmetry if isinstance(self.symmetry, list) else [self.symmetry])
+        by_round = given * count if len(given) == 1 else given
+        global_count = (self.global_rounds if self.global_rounds is not None
+                        else GLOBAL_ROUNDS if schedule == "coarse_to_fine" else 0)
+        if (any(read_symmetry(one).kind == "h" for one in by_round[:global_count])
+                and not self.global_full_box and self.search_box_px is None):
+            raise ValueError("a helical symmetry takes its rise in px of the box Dynamo "
+                             "symmetrizes, and a global round searches at a smaller one than "
+                             "the particles': set global_full_box = true, or global_rounds = 0")
         return self
 
 

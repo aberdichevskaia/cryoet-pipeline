@@ -14,17 +14,23 @@ classes, the class averages and their coverages with Dynamo's:
 - `sym_mra`: two channels (MRA) from the two phantom maps of
   scripts/dynamo_classification_mask_check.py, with its classification mask; round 1 c3
   at the full box, round 2 c2 at dim 16 of 24, one iteration each;
-- `sym_map`: one channel without MRA (a map seed), c4, two iterations.
+- `sym_map`: one channel without MRA (a map seed), c4, two iterations;
+- `helix_mra` (2026-12-17): as `sym_mra`, round 1 'h[-40,3,3]' (three copies) at the
+  full box, round 2 'h[25,2.5]' (Dynamo's default repetitions) at dim 16 of 24, where
+  Dynamo takes the rise in px of the 16 px box for the search (five copies) and of the
+  24 px box for the classification CCs (seven);
+- `helix_map`: as `sym_map`, 'h[-40,3,3]'.
 
 Every particle stands nearly upright (tilt within a few degrees of 0, turned at random
 about z), so their missing wedges, turned about z, leave the averages a missing cone
 about z: a coverage that varies inside the sphere after the turns, by which Dynamo
 divides the symmetrized reference's spectrum from iteration 2 on.
 
-Decided before the run: PASSED when port_acceptance passes every iteration of both
-projects, and in iteration 2 of each, every channel's starting coverage, turned and
+Decided before the run: PASSED when port_acceptance passes every iteration of the
+projects run, and in iteration 2 of each, every channel's starting coverage, turned and
 averaged as `symmetrize` turns it, varies inside the sphere (sample std of 1e-5 or
-more), so that the division was there to reproduce.
+more), so that the division was there to reproduce. The helical projects were added
+with the same rule, before their first run.
 
     python scripts/dynamo_symmetry_project_check.py --work <scratch folder> \\
         [--dynamo ~/Downloads/dynamo-v-1.1.511_MCR-9.8.0_MACI64_withMCR] [--cores 4]
@@ -45,7 +51,14 @@ import numpy as np
 from dynamo_classification_cc_check import BOX, run_dynamo, turned
 from dynamo_classification_mask_check import COUNT, NOISE, maps, masks, table_text
 
-from tomobear.backends.dynamo_search import _inner_sphere, dynamo_csym, symmetry_order, wedge
+from tomobear.backends.dynamo_search import (
+    _inner_sphere,
+    dynamo_csym,
+    dynamo_hsym,
+    helical_repetitions,
+    read_symmetry,
+    wedge,
+)
 from tomobear.reports.dynamo_project import read_em, write_em
 
 TILT_SPREAD = 4.0
@@ -55,6 +68,9 @@ PROJECTS = {
     "sym_mra": {"nref": 2, "rounds": [{"ite": 1, "sym": "c3", "dim": BOX},
                                       {"ite": 1, "sym": "c2", "dim": 16}]},
     "sym_map": {"nref": 1, "rounds": [{"ite": 2, "sym": "c4", "dim": BOX}]},
+    "helix_mra": {"nref": 2, "rounds": [{"ite": 1, "sym": "h[-40,3,3]", "dim": BOX},
+                                        {"ite": 1, "sym": "h[25,2.5]", "dim": 16}]},
+    "helix_map": {"nref": 1, "rounds": [{"ite": 2, "sym": "h[-40,3,3]", "dim": BOX}]},
 }
 VARIES = 1e-5
 
@@ -131,7 +147,12 @@ def coverage_spread(work: Path, name: str, channel: int, symmetry: str) -> float
             / f"fmask_starting_reference_ref_{channel:03d}_ite_0002.em")
     if not path.exists():
         return None
-    weights = dynamo_csym(read_em(path), symmetry_order(symmetry))
+    coverage, operator = read_em(path), read_symmetry(symmetry)
+    if operator.kind == "c":
+        weights = dynamo_csym(coverage, operator.order)
+    else:
+        repetitions = helical_repetitions(len(coverage), operator.rise, operator.repetitions)
+        weights = dynamo_hsym(coverage, operator.dphi, 0.0, repetitions)[0]
     inside = _inner_sphere(BOX, BOX // 2 - 2)
     return float(weights[inside].astype(float).std(ddof=1))
 
@@ -144,7 +165,7 @@ def main(argv: list[str] | None = None) -> int:
                                                 "dynamo-v-1.1.511_MCR-9.8.0_MACI64_withMCR"))
     parser.add_argument("--cores", type=int, default=4)
     parser.add_argument("--projects", nargs="+", choices=sorted(PROJECTS), default=list(PROJECTS),
-                        help="Only these projects (default: both).")
+                        help="Only these projects (default: all).")
     args = parser.parse_args(argv)
     work, dynamo = Path(args.work).resolve(), Path(args.dynamo).expanduser().resolve()
     if work.exists():

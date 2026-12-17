@@ -597,3 +597,23 @@ def test_a_symmetry_reaches_each_iterations_card_and_a_run_of_another_is_another
     with pytest.raises(ValueError, match=r"another plan .*\(iteration 1's sym\)"):
         run_mra_project(first(_plan(export, symmetry="c2")), out, log=lambda _: None,
                         resume=True)
+
+
+def test_a_helical_round_is_searched_at_the_particles_box_and_averages_copies(
+        tmp_path: Path) -> None:
+    # Dynamo takes the rise in px of the box it symmetrizes: the search box for the
+    # search, the particles' for the classification CCs. A global round searched at a
+    # smaller box would make one rise two, so it is refused.
+    export = _export(tmp_path)
+    plan = _plan(export, symmetry="H[-40, 3, 3]")
+    assert plan.symmetry == ["h[-40,3,3]"] * len(plan.settings)
+    assert {card["sym"] for card in plan.cards} == {"h[-40,3,3]"}
+    with pytest.raises(ValueError, match=r"round 1 is helical \(h\[-40,3,3\]\) and searched at"):
+        _plan(export, symmetry="h[-40,3,3]", global_rounds=1)
+    full = _plan(export, symmetry="h[-40,3,3]", global_rounds=1, global_full_box=True)
+    assert full.cards[0]["sym"] == "h[-40,3,3]"
+    # A rise too long for the box: Dynamo's default would average no copy at all.
+    with pytest.raises(ValueError, match=r"averages 0 copies on the 16 px box"):
+        _plan(export, symmetry="h[-40,30]")
+    with pytest.raises(ValueError, match="fourth number"):
+        _plan(export, symmetry="h[-40,3,3,6]")

@@ -71,7 +71,7 @@ is refused, like any key nothing reads.
 | `mask_radius_px`, `mask_edge_px` | the particle's radius + 3 px, 2 px | the sphere that aligns, classifies and averages |
 | `mask_file` | none | a mask of any shape in the particles' box, instead of the sphere |
 | `classification_mask_file` | the mask | a second mask in the particles' box: after each search, every particle's CC with every channel is computed again under it, and its class chosen by that CC; searches and averages keep the mask. Dynamo's `mask_classification` (table column 11). Not with `seeds = ["map"]` |
-| `symmetry` | none | `"cN"`, like `"c4"`, one or one per round: each channel's reference symmetrized about the box's z axis, through its centre, before it is searched with, with its average's Fourier coverage; the classification CCs' reference too, without it; the class averages are not. Dynamo's `sym`; its `dN` is refused (below) |
+| `symmetry` | none | `"cN"`, like `"c4"`, or helical `"h[dphi,rise]"` / `"h[dphi,rise,repetitions]"` (deg and px of the particles' box per copy; needs `global_full_box = true` when there are global rounds), one or one per round: each channel's reference symmetrized about the box's z axis, through its centre, before it is searched with, with its average's Fourier coverage; the classification CCs' reference too, without it; the class averages are not. Dynamo's `sym`; its `dN` is refused (below) |
 | `decoy_label` | none | the label of decoy stacks of the same series, classified after the particles |
 | `from_run` | none | an earlier run of the project, whose classes are run again (below) |
 | `from_classes` | none | its classes, by number, as its report shows them |
@@ -184,16 +184,35 @@ map with itself turned by [0, 90, 90], a 120° turn about a body diagonal and no
 2-fold, before the Cn. Measured with Dynamo 1.1.511: its `d2` and `d3` maps keep the
 z axis's C2 and C3 (correlation 1.000 and 0.995 inside the sphere) and have no 2-fold
 perpendicular to it (at best 0.28 and 0.34 over every azimuth, where a D2 average
-gives 1.000). Not ported either: helical and icosahedral operators, `cbo`, and
-`dynamo_mra_setup.m`'s `axis_offset`, which shifted the particles so that an axis off
+gives 1.000). Not ported either: icosahedral operators, `cbo`, multisymmetry files,
+and `dynamo_mra_setup.m`'s `axis_offset`, which shifted the particles so that an axis off
 the box centre (RyR1's C4, at the centre + (−0.45, −0.45) px) came onto it: the
 port's axis is the box centre's. `symmetry_axis_offset_px` places
 `symmetry_expansion`'s axis only.
 
+Helical symmetry (2026-12-17) is Dynamo's `h[dphi,rise]` or `h[dphi,rise,repetitions]`
+(`dynamo_hsym`, read as `dynamo_zaux_parse_sym` reads it: brackets or not, commas or
+spaces). Copy i, i from −k to k, is the map turned by i × dphi about z and moved by
+i × rise px along it, as `dynamo_shift_rot` makes it, times `dynamo_hsym`'s cylinder
+(radius N/2 − 1, half height N/2 − 2) moved the same way; where that falls below 0.99
+the copy counts for nothing, and each voxel is the mean of the copies that count
+there, 0 outside the cylinder. Dynamo's default repetitions are 2 floor((N / rise −
+2) / 2) + 1; it caps them at 2 floor(N / rise), and averages 2 floor(repetitions / 2)
++ 1 copies, so an even number gets one more. The coverage goes through the same with
+a rise of 0 and the same repetitions, uncapped, and the spectrum is divided where it
+reaches 1 / (2 copies). Dynamo takes the rise in px of the box it symmetrizes: the
+search box of the round for the search, the particles' box for the classification
+CCs, so at a smaller search box one rise is two. The port replays that in a Dynamo
+project, and refuses it in a plan of its own: a helical round is searched at the
+particles' box (`global_full_box = true` in a lane with global rounds). A fourth
+number, which Dynamo reads as a C order for the helix and then drops (`dynamo_sym`
+sets it to 1, `dynamo_hsym` never reads its own), is refused, as are a rise of 0 or
+less and repetitions that are not whole.
+
 Measured with the installed Dynamo 1.1.511 on the Mac. `scripts/dynamo_symmetry_check.py`
 set the port's maps beside Dynamo's: `dynamo_rot` bit for bit; c2 to c7 to 6e-8 of
 the map; with wedge and cone coverages to 9.4e-8, where the coverage had changed
-Dynamo's map by 0.25 to 0.55 of its std, so the division had to be right. In
+Dynamo's map by 0.25 to 0.55 of its largest value, so the division had to be right. In
 `scripts/dynamo_symmetry_project_check.py` Dynamo computed two phantom projects of 80
 nearly upright particles, whose coverages vary when turned (std 0.13 to 0.18 inside
 the sphere): two channels with a classification mask, c3 at the full box and then c2
@@ -203,8 +222,20 @@ prepared to 4e-7 of their std, the searches to 0.008° and the CCs to 5e-6, the 
 classes for all 80, and every class's coverage voxel for voxel. On the way it found
 that a project without MRA writes the coverage of its average at a merged weight of
 1 / (N + 1) for N particles (`dynamo_average`), not at the 0.1 it compensates at,
-which the port had (376 and 408 voxels apart); fixed the same day. Nothing of it has
-run on a cluster.
+which the port had (376 and 408 voxels apart); fixed the same day. The helical
+operators were set beside Dynamo's the same way on 2026-12-17: six of them in
+`dynamo_symmetry_check.py` (Dynamo's default repetitions, a rise of 2.5 px, an even
+number of repetitions, 40 asked on 24 px of which `dynamo_hsym` took 33, no turn,
+numbers by spaces) to 8e-8 of the map, three with the three coverages, which changed
+Dynamo's map by 0.18 to 0.75 of its largest value; the copies counted as Dynamo
+counted them, its cylinder voxel for voxel, and a fourth number left Dynamo's map
+unchanged bit for bit. In `dynamo_symmetry_project_check.py` two more projects of the
+same particles: two channels with the classification mask, `h[-40,3,3]` at the full
+box and then `h[25,2.5]` at a dim of 16 of 24 (five copies for the search, seven for
+the classification CCs), and one channel without MRA in `h[-40,3,3]` for two
+iterations, coverages varying by std 0.16 to 0.18. Replayed: references to 3.5e-7 of
+their std, searches to 0.010°, the same classes for all 80 in both iterations, every
+coverage voxel for voxel. Nothing of it has run on a cluster.
 
 **Early stop** (2026-12-08, `early_stop = "fsc"`, off by default) ends a round
 when its classes stop gaining, so its remaining iterations are not computed and the
