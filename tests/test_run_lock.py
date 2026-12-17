@@ -341,13 +341,20 @@ def test_a_new_run_is_set_up_without_dynamo_and_a_second_job_of_it_is_refused(
         " --schedule coarse_to_fine --mask-file masks/m.mrc --global-rounds 2 "
         "--cone-steps 5 5 3 3 3 --global-full-box"))]
 
-    # Dynamo's own variables are refused for a new run.
-    for variable, value in (("GPUS", "0"), ("SYMMETRY", "c4"), ("AXIS_OFFSET", "-0.45 -0.45")):
-        refused = _job(repo, "3", EXPORT=str(export), NAME="mra_u", SEEDS="noise noise",
-                       **{variable: value})
-        _, err = refused.communicate(timeout=60)
-        assert refused.returncode == 1 and variable in err
+    # Dynamo's GPU setting is refused for a new run.
+    refused = _job(repo, "3", EXPORT=str(export), NAME="mra_u", SEEDS="noise noise", GPUS="0")
+    _, err = refused.communicate(timeout=60)
+    assert refused.returncode == 1 and "GPUS" in err
     assert len(_calls(repo)) == 1
+    # Its symmetry and the setup's axis offset are the port's (2026-12-16 and 12-17).
+    symmetric = _job(repo, "5", EXPORT=str(export), NAME="mra_v", SEEDS="noise noise",
+                     SYMMETRY="c4", AXIS_OFFSET="-0.45 -0.45")
+    _, err = symmetric.communicate(timeout=60)
+    assert symmetric.returncode == 0, err
+    assert _calls(repo)[-1] == (
+        f"port 5 env=active --export {export} --seeds noise noise --symmetry c4 "
+        "--axis-offset -0.45 -0.45 --name mra_v --device cuda --dtype float32 --per-gpu 1 "
+        "--workers 1")
 
     # The run is there (its plan.json): it carries on, whatever Dynamo files of its name
     # turned up since.

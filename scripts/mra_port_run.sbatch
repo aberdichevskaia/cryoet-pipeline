@@ -89,9 +89,11 @@
 # into a 53.76 A round (2.6 times from bin8's 52 px). A run begun before 2026-11-05 in Dynamo's layout,
 # $EXPORT/${NAME}_port with its settings/setup.json, is carried on in that layout
 # under that name.
-# GPUS, Dynamo's own GPU setting, is refused here: the port
-# searches on every GPU the job has; so is AXIS_OFFSET, which the port does not
-# model. A NAME that Dynamo has a project of in EXPORT, or a setup
+# AXIS_OFFSET="DX DY" (or "DX DY DZ") px, as dynamo_mra_setup.m takes it, moves every
+# particle so that an axis found at the box centre + (DX, DY) on their average at the
+# starting poses (scripts/rotational_symmetry.py reports it) lands on the box's z axis,
+# which SYMMETRY turns about. GPUS, Dynamo's own GPU setting, is refused here: the port
+# searches on every GPU the job has. A NAME that Dynamo has a project of in EXPORT, or a setup
 # under way (its ${NAME}_seeds and the rest), is refused for a new run: that
 # project's port run is made and carried on with PROJECT, below.
 #
@@ -186,7 +188,7 @@ if [[ -n "${SOURCE:-}" || -n "${EXPORT:-}" || -n "${SPLIT:-}" ]]; then
                 SYMMETRY_EXPANSION SYMMETRY_AXIS_OFFSET ROUNDS ITERATIONS_PER_ROUND \
                 REFINE_LEVELS EARLY_STOP STOP_PATIENCE ANGULAR_STEP LOWPASS HIGHPASS \
                 INPLANE_RANGE INPLANE_STEP REFINE_FACTOR SEARCH_BOX SHIFT_CENTRE \
-                CLASSIFICATION_MASK SYMMETRY; do
+                CLASSIFICATION_MASK SYMMETRY AXIS_OFFSET; do
             if [[ -n "${!variable:-}" ]]; then
                 echo "REFUSED: $variable is set, but a lane's MRA takes its settings from" \
                      "[mra] in $CONFIG; unset it" >&2
@@ -199,11 +201,6 @@ if [[ -n "${SOURCE:-}" || -n "${EXPORT:-}" || -n "${SPLIT:-}" ]]; then
     if [[ -n "${GPUS:-}" ]]; then
         echo "GPUS is Dynamo's own GPU setting; the port searches on every GPU of the job" \
              "(--gres=gpu:a40:N)" >&2
-        exit 1
-    fi
-    if [[ -n "${AXIS_OFFSET:-}" ]]; then
-        echo "AXIS_OFFSET is Dynamo's setup's; the port symmetrizes about the box's z axis" \
-             "and does not move the particles to it" >&2
         exit 1
     fi
     if [[ -n "${SPLIT:-}" ]]; then
@@ -314,6 +311,10 @@ if [[ -n "${SOURCE:-}${EXPORT:-}${SPLIT:-}" ]]; then
     if [[ -n "${SYMMETRY_AXIS_OFFSET:-}" ]]; then
         read -r -a offset <<< "$SYMMETRY_AXIS_OFFSET"
         from+=(--symmetry-axis-offset "${offset[@]}")
+    fi
+    if [[ -n "${AXIS_OFFSET:-}" ]]; then
+        read -r -a offset <<< "$AXIS_OFFSET"
+        from+=(--axis-offset "${offset[@]}")
     fi
     case "${GLOBAL_FULL_BOX:-}" in
         "" | 0 | false) ;;

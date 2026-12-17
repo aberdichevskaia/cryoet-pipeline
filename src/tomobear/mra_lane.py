@@ -187,7 +187,10 @@ class MraSettings(BaseModel):
     only, so global_rounds = 0."""
     symmetry_axis_offset_px: list[float] | None = None
     """[ox, oy]: the axis runs through the box centre + (ox, oy, 0) px, as
-    scripts/rotational_symmetry.py reports it; default through the centre."""
+    scripts/rotational_symmetry.py reports it; default through the centre. With
+    symmetry_expansion the copies turn about it; with symmetry every particle is moved so
+    that it lands on the box's z axis, which Dynamo's operators turn about
+    (dynamo_mra_setup.m's axis_offset)."""
     early_stop: Literal["off", "fsc"] | None = None
     """'fsc': a round ends once no class's even/odd FSC at 0.5 reaches a finer shell than
     its best for stop_patience iterations in a row, and the next round goes on
@@ -295,14 +298,6 @@ class MraSettings(BaseModel):
                 raise ValueError(f"angular_step_deg is one step or one per round ({count} "
                                  f"for {schedule}), each above 0 and at most 180 deg; got "
                                  f"{angles}")
-        offset = self.symmetry_axis_offset_px
-        if offset is not None:
-            if self.symmetry_expansion is None:
-                raise ValueError("symmetry_axis_offset_px places the axis of "
-                                 "symmetry_expansion; give that too")
-            if len(offset) != 2 or not all(math.isfinite(value) for value in offset):
-                raise ValueError(f"symmetry_axis_offset_px is two numbers of px, [ox, oy]; "
-                                 f"got {offset}")
         if self.symmetry_expansion is not None and schedule == "coarse_to_fine" \
                 and self.global_rounds != 0:
             raise ValueError("symmetry_expansion searches near each copy's pose, and a global "
@@ -311,6 +306,19 @@ class MraSettings(BaseModel):
         given = ([] if self.symmetry is None else
                  self.symmetry if isinstance(self.symmetry, list) else [self.symmetry])
         by_round = given * count if len(given) == 1 else given
+        offset = self.symmetry_axis_offset_px
+        if offset is not None:
+            symmetric = any(symmetry_name(one) != NO_SYMMETRY for one in by_round)
+            if self.symmetry_expansion is None and not symmetric:
+                raise ValueError("symmetry_axis_offset_px says where the axis of symmetry or "
+                                 "symmetry_expansion runs; give one of them too")
+            if self.symmetry_expansion is not None and symmetric:
+                raise ValueError("symmetry_axis_offset_px with both symmetry_expansion and "
+                                 "symmetry: the copies would turn about the offset axis and "
+                                 "the references about the box's; give one of them")
+            if len(offset) != 2 or not all(math.isfinite(value) for value in offset):
+                raise ValueError(f"symmetry_axis_offset_px is two numbers of px, [ox, oy]; "
+                                 f"got {offset}")
         global_count = (self.global_rounds if self.global_rounds is not None
                         else GLOBAL_ROUNDS if schedule == "coarse_to_fine" else 0)
         if (any(read_symmetry(one).kind == "h" for one in by_round[:global_count])
@@ -449,6 +457,10 @@ class LaneMra:
         expansion = self.expansion
         if expansion is not None:
             options["symmetry_expansion"] = expansion
+        elif values["symmetry_axis_offset"] is not None:
+            # With symmetry, dynamo_mra_setup.m's axis_offset: the particles moved so that
+            # the axis lands on the box's z axis, which Dynamo's operators turn about.
+            options["axis_offset"] = [float(one) for one in values["symmetry_axis_offset"]]
         return options
 
     @property
@@ -696,6 +708,12 @@ class LaneMra:
                               + (" in every round" if len(symmetries) == 1 else " by round")
                               + ": each reference symmetrized before it is searched with; "
                               "the class averages are not", "symmetry"))
+            offset = values["symmetry_axis_offset"].value
+            if offset is not None and self.expansion is None:
+                lines.append(line("axis", f"through the centre + ({offset[0]:g}, "
+                                  f"{offset[1]:g}) px: every particle moved so that it lands "
+                                  "on the box's z axis, as dynamo_mra_setup.m's axis_offset",
+                                  "symmetry_axis_offset"))
         expansion = self.expansion
         if expansion is not None:
             text = expansion.describe()

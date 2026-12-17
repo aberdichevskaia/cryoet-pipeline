@@ -252,3 +252,27 @@ def test_a_symmetry_is_asked_for_by_flag(tmp_path: Path) -> None:
     lane = _run("--config", str(tmp_path / "lane.toml"), "--source", str(tmp_path), "--series",
                 "a", "--name", "n", "--symmetry", "c2")
     assert lane.returncode == 2 and "leave out --symmetry" in lane.stderr
+
+
+def test_an_axis_offset_is_asked_for_by_flag(tmp_path: Path) -> None:
+    # dynamo_mra_setup.m's axis_offset (2026-12-17): the particles moved onto the axis.
+    export = _export(tmp_path)
+    base = ("--export", str(export), "--seeds", "noise noise", "--mask-radius", "5",
+            "--schedule", "coarse_to_fine", "--rounds", "2", "--iterations", "1",
+            "--device", "numpy", "--symmetry", "c4")
+    result = _run(*base, "--name", "mra_a", "--axis-offset", "-0.45", "-0.45")
+    assert result.returncode == 0, result.stderr
+    asked = json.loads((export / "mra_a" / "plan.json").read_text())
+    assert asked["setup"]["variables"]["axis_offset_px"] == [-0.45, -0.45, 0.0]
+    assert "axis: every particle moved so that the axis through the centre + " \
+        "(-0.45, -0.45, 0) px" in result.stdout
+    for extra, words in ((["--axis-offset", "1"], "takes DX DY or DX DY DZ"),
+                         (["--axis-offset", "1", "2", "--symmetry-expansion", "4"],
+                          "leave out --axis-offset")):
+        refused = _run(*base, "--name", "mra_b", *extra)
+        assert refused.returncode == 2 and words in refused.stderr
+    project = _run(str(export / "mra_t"), "--axis-offset", "1", "2", "--device", "numpy")
+    assert project.returncode == 2 and "--axis-offset sets up a new run" in project.stderr
+    lane = _run("--config", str(tmp_path / "lane.toml"), "--source", str(tmp_path), "--series",
+                "a", "--name", "n", "--axis-offset", "1", "2")
+    assert lane.returncode == 2 and "leave out --axis-offset" in lane.stderr

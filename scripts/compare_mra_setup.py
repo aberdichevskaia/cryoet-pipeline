@@ -36,10 +36,11 @@ the setup of today can make it again:
   global_full_box where that left the full box, as for RyR1's 52 px; another dim
   is not compared, the port does not bin.
 
-Projects with an axis offset are not compared: the port does not move the particles
-to the symmetry axis. Their symmetry is compared since 2026-12-16 ('cN', and 'h' since
-2026-12-17; the port's setup symmetrizes as Dynamo's iterations do; a project set up
-with 'dN' is refused).
+Projects with an axis offset are compared since 2026-12-17: the port's setup moves the
+particles onto the symmetry axis as dynamo_mra_setup.m does (`mra_setup.onto_axis`).
+Their symmetry is compared since 2026-12-16 ('cN', and 'h' since 2026-12-17; the
+port's setup symmetrizes as Dynamo's iterations do; a project set up with 'dN' is
+refused).
 On max (2026-11-02, before the older setups were read so and before the seeds were
 averaged as the MEX turns), of 41 projects 39 were compared: the tables, masks,
 seeds' particles and map seeds of all matched, the searches of all but the older
@@ -179,6 +180,8 @@ def _options(variables: dict[str, Any], export: Path) -> dict[str, Any]:
     options["classification_mask_file"] = path("classification_mask_file")
     if str(variables.get("symmetry", "c1")) != "c1":
         options["symmetry"] = str(variables["symmetry"])
+    if any(variables.get("axis_offset", [])):
+        options["axis_offset"] = [float(one) for one in variables["axis_offset"]]
     return options
 
 
@@ -303,9 +306,6 @@ def main() -> int:
         shown = {name: value for name, value in variables.items()
                  if name not in ("project", "cores")}
         print(f"  variables      {shown}")
-        if any(variables.get("axis_offset", [])):
-            print("  not compared: an axis offset, which the port does not model")
-            continue
         try:
             options = _options(variables, export)
             if variables.get("gpus") and options.get("global_rounds"):

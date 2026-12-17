@@ -30,9 +30,10 @@ What it keeps of Dynamo's setup, and what not:
   4.9 deg steps are 14.7 deg, as Dynamo's card held them, not 14.700000000000001.
 
 Symmetry is Dynamo's 'cN' and helical 'h[dphi,rise]' (`symmetry`; its 'dN' is refused,
-`read_symmetry` says why).
-The axis offset that moved particles onto Dynamo's symmetry axis and Dynamo's GPU
-options are left out: the port does not model them.
+`read_symmetry` says why). The setup's `axis_offset`, which moves the particles so that
+an axis found off the box centre lands on the one Dynamo turns about, is the plan's too
+since 2026-12-17 (`onto_axis`). Dynamo's GPU options are left out: the port does not
+model them.
 """
 
 from __future__ import annotations
@@ -40,7 +41,7 @@ from __future__ import annotations
 import json
 import math
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -50,6 +51,7 @@ from tomobear.backends.dynamo_search import (
     NO_SYMMETRY,
     SearchSettings,
     average_class,
+    euler_matrix,
     helical_copies,
     read_symmetry,
     symmetry_name,
@@ -452,6 +454,37 @@ def _symmetries(value: str | Sequence[str] | None, count: int) -> list[str]:
         return [symmetry_name(one) for one in given]
     except ValueError as error:
         raise ValueError(f"symmetry, one or one per round: {error}") from None
+
+
+def _axis_offset(value: Sequence[float] | None) -> tuple[float, float, float] | None:
+    """dynamo_mra_setup.m's axis_offset: [dx dy] or [dx dy dz] px, z 0 when left out;
+    None when not given or 0 everywhere, as the setup then moves nothing."""
+
+    if value is None:
+        return None
+    try:
+        numbers = [float(one) for one in value]
+    except (TypeError, ValueError):
+        raise ValueError(f"axis_offset is [dx, dy] or [dx, dy, dz] in px, got {value!r}") from None
+    if len(numbers) not in (2, 3) or not all(math.isfinite(one) for one in numbers):
+        raise ValueError(f"axis_offset is [dx, dy] or [dx, dy, dz] in px, as "
+                         f"scripts/rotational_symmetry.py prints it, got {value!r}")
+    offset = (numbers + [0.0])[:3]
+    return None if not any(offset) else (offset[0], offset[1], offset[2])
+
+
+def onto_axis(angles: np.ndarray, shifts: np.ndarray, axis_offset: Sequence[float]) -> np.ndarray:
+    """Each particle's shift once its reference's point at the centre + `axis_offset` px
+    is brought to the centre, as dynamo_mra_setup.m moves it (`axis_offset`): the shift
+    plus the offset turned into the particle's frame, s + M^T o, M = `euler_matrix` of its
+    angles (Dynamo's dynamo_euler2matrix). Averaged at the new shifts, the particles give
+    the map they gave moved by -o: an axis found at the centre + o lands on the one
+    Dynamo's symmetry operators turn about, the z axis through voxel N / 2."""
+
+    angles = np.asarray(angles, dtype=float).reshape(-1, 3)
+    offset = np.asarray(axis_offset, dtype=float)
+    turned = np.array([euler_matrix(one).T @ offset for one in angles]).reshape(-1, 3)
+    return np.asarray(np.asarray(shifts, dtype=float).reshape(-1, 3) + turned, dtype=float)
 
 
 def _shift_limits(value: float | Sequence[float], count: int, box: int) -> list[float]:
@@ -941,6 +974,7 @@ def make_plan(
     search_box: int | Sequence[int] | None = None,
     shift_centre: str | Sequence[str] | None = None,
     symmetry: str | Sequence[str] | None = None,
+    axis_offset: Sequence[float] | None = None,
     subset: int = SUBSET,
     symmetry_expansion: SymmetryExpansion | None = None,
     workers: int = 1,
@@ -996,6 +1030,17 @@ def make_plan(
     symmetrizes, the round's search box for the search and the particles' for the
     classification CCs, so at a smaller search box one rise would be two.
 
+    `axis_offset` ([dx, dy] or [dx, dy, dz] px, 2026-12-17; dynamo_mra_setup.m's) says
+    where the axis of the map the particles average to at their starting poses crosses
+    the box centre's plane, as scripts/rotational_symmetry.py reports it: every particle's
+    shift is moved (`onto_axis`) before the seeds and the table are made, so that the
+    axis lands on the one Dynamo's operators turn about, the z axis through voxel N / 2.
+    Particles of a registry or an export start at their picks with the template's
+    centre on (N - 1) / 2 (`dynamo_search.native_to_dynamo` keeps their pull map), half a
+    voxel from N / 2 along each axis: RyR1's C4 axis sat at the centre + (-0.45, -0.45)
+    px (2026-10-20). It enters the variables only when given, and not with
+    `symmetry_expansion`, which turns its copies about an axis of its own.
+
     `symmetry_expansion` (not Dynamo's, docs/symmetry_expansion.md) reads every particle
     n times, turned about the reference's n-fold axis (`RegistryParticles.expanded`), and
     symmetrises a 'map' seed over the same turns, since that is what the copies average
@@ -1036,8 +1081,23 @@ def make_plan(
     if symmetry_expansion is not None and global_rounds:
         raise ValueError("a global round would carry the copies of a symmetry expansion onto "
                          "each other's turns; expand for local searches only (global_rounds 0)")
+    offset = _axis_offset(axis_offset)
+    if offset is not None and symmetry_expansion is not None:
+        raise ValueError("symmetry_expansion turns its copies about an axis of its own (its "
+                         "axis_offset); give the offset there, not as axis_offset")
 
     particles = read()
+    if offset is not None:
+        # dynamo_mra_setup.m moves initial.tbl before it makes the seeds and the tables.
+        table = particles.table.copy()
+        table[:, SHIFTS] = onto_axis(table[:, ANGLES], table[:, SHIFTS], offset)
+        if isinstance(particles, RegistryParticles):
+            particles = replace(particles, table=table, _open={}, _by_tag={})
+        else:
+            particles = replace(particles, table=table)
+        log("axis: every particle moved so that the axis through the centre + "
+            f"({offset[0]:g}, {offset[1]:g}, {offset[2]:g}) px of their average lands on the "
+            "box's z axis, as dynamo_mra_setup.m's axis_offset moves them")
     expanded_from = None
     if symmetry_expansion is not None:
         if not isinstance(particles, RegistryParticles):
@@ -1248,6 +1308,8 @@ def make_plan(
     if symmetry_expansion is not None:
         setup["variables"]["symmetry_expansion"] = symmetry_expansion.record()
         setup["derived"]["particles_before_expansion"] = expanded_from
+    if offset is not None:
+        setup["variables"]["axis_offset_px"] = list(offset)
     log(f"mra_setup: {len(settings)} iterations of {count:,} particles from "
         f"{particles}, seeds {' '.join(seeds)}, schedule {schedule} ({lowpass_steps} "
         f"steps), {global_rounds} global round(s), mask {mask_note}")
@@ -1265,7 +1327,7 @@ def make_plan(
 __all__ = ["FIXED_LOWPASS_PX", "FIXED_STEP", "HIGHPASS", "ITERATIONS", "REFINE_FACTOR",
            "REFINE_LEVELS", "ROUNDS", "SHIFT_CENTRE", "SHIFT_CENTRES", "SHIFT_LIMIT",
            "START_POSES", "SUBSET", "ClassSelection", "ExportParticles",
-           "Particles", "Round", "class_selection", "make_plan", "plan_from_classes",
-           "plan_from_export",
+           "Particles", "Round", "class_selection", "make_plan", "onto_axis",
+           "plan_from_classes", "plan_from_export",
            "plan_from_registry", "plan_from_split", "read_export", "schedule_shape",
            "search_rounds", "seed_draws", "selected_particles", "soft_sphere"]

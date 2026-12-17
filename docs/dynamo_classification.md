@@ -36,9 +36,10 @@ projects rounded it to five significant digits. The run keeps the variables in
 makes the plan again and carries the run on only if its finished nodes come out the
 same. Every round keeps each particle within `SHIFT_LIMIT` px of its box centre (3
 unless given, Dynamo's `area_search` with `area_search_modus` 1; pixels of the
-particles' box). `SYMMETRY`, `AXIS_OFFSET` and `GPUS` are
-refused (the port models no symmetry and searches on every GPU of the job), and
-so is a `NAME` Dynamo has a project of in the export: that project's port run is
+particles' box). `SYMMETRY` (Dynamo's 'cN' since 2026-12-16 and helical 'h' since
+12-17) and `AXIS_OFFSET` (the setup's move of the particles onto the symmetry axis,
+since 12-17) are the port's too; `GPUS` is refused (the port searches on every GPU of
+the job), and so is a `NAME` Dynamo has a project of in the export: that project's port run is
 made with `PROJECT=<export>/<name>` (the header of `scripts/mra_port_run.sbatch`).
 The seeds, the class averages and the report's average of all particles are made on
 the job's CPUs (`--workers`, the job's 8), each particle's resampling and wedge on a

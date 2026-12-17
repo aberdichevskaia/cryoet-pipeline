@@ -231,6 +231,20 @@ def test_a_symmetry_is_the_lanes_to_set_round_by_round():
     # C1 throughout is no symmetry: nothing said.
     assert not any(one.startswith("sym ") for one in
                    lane_mra(_ryr1({"symmetry": "c1"})).describe(52, 13.44, 2384))
+    # Where the axis is (2026-12-17): the particles moved onto the box's z axis, as
+    # dynamo_mra_setup.m's axis_offset moved them, and no symmetry expansion made.
+    assert "axis_offset" not in mra.options(13.44)
+    moved = lane_mra(_ryr1({"symmetry": "c4", "symmetry_axis_offset_px": [-0.45, -0.45]}))
+    assert moved.options(13.44)["axis_offset"] == [-0.45, -0.45]
+    assert moved.expansion is None and "symmetry_expansion" not in moved.options(13.44)
+    assert moved.resolved(13.44)["symmetry_axis_offset"] == [-0.45, -0.45]
+    assert ("axis         through the centre + (-0.45, -0.45) px: every particle moved so "
+            "that it lands on the box's z axis, as dynamo_mra_setup.m's axis_offset   (lane)"
+            ) in moved.describe(52, 13.44, 2384)
+    # A symmetry in some rounds only is enough: the move is the run's.
+    later = lane_mra(_ryr1({"symmetry": ["c1", "c1", "c4", "c4", "c4"],
+                            "symmetry_axis_offset_px": [0.5, 0.0]}))
+    assert later.options(13.44)["axis_offset"] == [0.5, 0.0]
 
 
 def test_early_stop_is_off_unless_the_lane_asks_for_it():
@@ -297,7 +311,11 @@ def test_early_stop_is_off_unless_the_lane_asks_for_it():
     ({"symmetry_expansion": 4}, "set global_rounds = 0"),
     ({"symmetry_expansion": 4, "global_rounds": 1}, "set global_rounds = 0"),
     ({"symmetry_expansion": 1, "global_rounds": 0}, "greater than or equal to 2"),
-    ({"symmetry_axis_offset_px": [0.5, -0.5]}, "give that too"),
+    ({"symmetry_axis_offset_px": [0.5, -0.5]}, "give one of them too"),
+    ({"symmetry": "c1", "symmetry_axis_offset_px": [0.5, -0.5]}, "give one of them too"),
+    ({"symmetry": "c4", "symmetry_expansion": 4, "global_rounds": 0,
+      "symmetry_axis_offset_px": [0.5, -0.5]}, "give one of them"),
+    ({"symmetry": "c4", "symmetry_axis_offset_px": [0.5, -0.5, 1.0]}, "two numbers"),
     ({"lowpass_angstrom": [60, 50]}, "lowpass_angstrom is one value or one per round (5 for"),
     ({"lowpass_nyquist": 0.5}, "each at least 1 (Nyquist itself)"),
     ({"lowpass_angstrom": 40, "lowpass_nyquist": 2}, "not both"),

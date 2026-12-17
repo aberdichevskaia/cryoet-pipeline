@@ -233,7 +233,7 @@ _SETUP_OPTIONS = (
     "symmetry_expansion", "symmetry_axis_offset", "rounds", "iterations_per_round",
     "refine_levels", "early_stop", "stop_patience", "angular_step", "lowpass", "highpass",
     "inplane_range", "inplane_step", "refine_factor", "search_box", "shift_centre",
-    "classification_mask", "symmetry",
+    "classification_mask", "symmetry", "axis_offset",
 )
 # What only a run the pipeline sets up has: each refused with a Dynamo project, whose
 # search is Dynamo's own (and whose classification mask is its
@@ -241,7 +241,7 @@ _SETUP_OPTIONS = (
 _NEW_RUN_OPTIONS = (
     "rounds", "iterations_per_round", "refine_levels", "angular_step", "lowpass", "highpass",
     "inplane_range", "inplane_step", "refine_factor", "search_box", "shift_centre",
-    "classification_mask", "symmetry",
+    "classification_mask", "symmetry", "axis_offset",
 )
 
 
@@ -371,6 +371,7 @@ def new_run(args: argparse.Namespace) -> int:
         search_box=_whole_numbers(args.search_box, "--search-box"),
         shift_centre=None if args.shift_centre is None else args.shift_centre.split(),
         symmetry=None if args.symmetry is None else args.symmetry.split(),
+        axis_offset=args.axis_offset,
     )
     if args.symmetry_expansion is not None:
         try:
@@ -555,6 +556,12 @@ def main() -> int:
                             "(rise in px of the particles' box, searched at it) before it "
                             "is searched with, as Dynamo's sym; default c1, none. Dynamo's "
                             "dN is not ported")
+    setup.add_argument("--axis-offset", type=float, nargs="+", default=None, metavar="PX",
+                       help="DX DY [DZ] px: the axis of the particles' average at their "
+                       "starting poses runs through the box centre + (DX, DY), as "
+                       "scripts/rotational_symmetry.py reports it; every particle is moved "
+                       "so that it lands on the box's z axis, which --symmetry turns about "
+                       "(dynamo_mra_setup.m's axis_offset)")
     setup.add_argument("--data-folder", default="particles")
     setup.add_argument("--symmetry-expansion", type=int, default=None, metavar="N",
                        help="not Dynamo's: read every particle N times, turned by k * 360 / N "
@@ -567,6 +574,11 @@ def main() -> int:
     args = parser.parse_args()
     if args.symmetry_axis_offset is not None and args.symmetry_expansion is None:
         parser.error("--symmetry-axis-offset goes with --symmetry-expansion")
+    if args.axis_offset is not None and len(args.axis_offset) not in (2, 3):
+        parser.error("--axis-offset takes DX DY or DX DY DZ px")
+    if args.axis_offset is not None and args.symmetry_expansion is not None:
+        parser.error("--symmetry-expansion turns its copies about --symmetry-axis-offset; "
+                     "leave out --axis-offset")
     if args.stop_patience is not None and args.early_stop != "fsc":
         parser.error("--stop-patience goes with --early-stop fsc")
     if args.stop_patience is not None and args.stop_patience < 1:

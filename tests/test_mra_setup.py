@@ -13,11 +13,19 @@ import mrcfile
 import numpy as np
 import pytest
 from test_dynamo_mra_project import BOX, _project
+from test_symmetry_expansion import _asymmetric, _cc, _fourfold, _inside, _particles, _poses, _raw
 
 from tomobear.backends.dynamo_search import SearchSettings, average_class
 from tomobear.dynamo_mra_project import _particle, run_mra_project
-from tomobear.mra_setup import plan_from_export, search_rounds, seed_draws, soft_sphere
+from tomobear.mra_setup import (
+    onto_axis,
+    plan_from_export,
+    search_rounds,
+    seed_draws,
+    soft_sphere,
+)
 from tomobear.reports.dynamo_project import read_dynamo_classification, read_table
+from tomobear.symmetry_expansion import SymmetryExpansion
 
 PIXEL = 10.0
 
@@ -617,3 +625,57 @@ def test_a_helical_round_is_searched_at_the_particles_box_and_averages_copies(
         _plan(export, symmetry="h[-40,30]")
     with pytest.raises(ValueError, match="fourth number"):
         _plan(export, symmetry="h[-40,3,3,6]")
+
+
+def test_moving_onto_the_axis_brings_an_axis_off_the_centre_onto_the_box_s():
+    """dynamo_mra_setup.m's axis_offset, checked by array turns and rolls, not by the
+    resampling it moves the shifts for: particles of a map fourfold about the centre +
+    (1, -2) average, at the moved shifts, to that map moved by -(1, -2, 1), fourfold about
+    the z axis through voxel N / 2 that Dynamo's operators turn about."""
+    offset = (1.0, -2.0, 1.0)
+    symmetric = np.roll(_fourfold(_asymmetric()), (1, -2, 1), axis=(0, 1, 2))
+    angles, shifts = _poses(12, 4)
+    particles = _particles(symmetric, angles, shifts)
+    inside = _inside(7.0)
+    plain = _raw(particles, angles, shifts)
+    moved = _raw(particles, angles, onto_axis(angles, shifts, offset))
+    # The same map up to the average's normalization over its mask, which moves with it.
+    assert _cc(moved, np.roll(plain, (-1, 2, -1), axis=(0, 1, 2)), inside) > 1 - 1e-9
+    good = _cc(moved, _fourfold(moved), inside)
+    assert good > 0.999
+    # The test has power: unmoved, or moved the other way, the map is not fourfold about
+    # the box's axis.
+    assert _cc(plain, _fourfold(plain), inside) < good - 0.1
+    away = _raw(particles, angles, onto_axis(angles, shifts, [-one for one in offset]))
+    assert _cc(away, _fourfold(away), inside) < good - 0.1
+
+
+def test_an_axis_offset_moves_the_starting_table_and_the_seeds_and_is_a_variable(
+        tmp_path: Path) -> None:
+    export = _export(tmp_path)
+    exported = read_table(export / "initial.tbl")
+    exported = exported[np.argsort(exported[:, 0], kind="stable")]
+    plain = _plan(export, symmetry="c4")
+    assert "axis_offset_px" not in plain.setup["variables"]
+    lines: list[str] = []
+    moved = _plan(export, symmetry="c4", axis_offset=[0.5, -0.25], log=lines.append)
+    np.testing.assert_array_equal(
+        moved.table[:, 3:6], onto_axis(exported[:, 6:9], exported[:, 3:6], [0.5, -0.25, 0.0]))
+    np.testing.assert_array_equal(np.delete(moved.table, [3, 4, 5], axis=1),
+                                  np.delete(plain.table, [3, 4, 5], axis=1))
+    assert moved.setup["variables"]["axis_offset_px"] == [0.5, -0.25, 0.0]
+    assert any(line.startswith("axis: every particle moved so that the axis through the "
+                               "centre + (0.5, -0.25, 0) px") for line in lines)
+    # The subset seed is averaged at the moved poses, as the setup averages it.
+    assert not np.allclose(moved.references[1], plain.references[1])
+    np.testing.assert_array_equal(moved.references[3], plain.references[3])  # noise
+    # Nothing to move is no offset: the same plan as without it.
+    still = _plan(export, symmetry="c4", axis_offset=[0, 0, 0])
+    assert still.setup == plain.setup
+    np.testing.assert_array_equal(still.table, plain.table)
+    for given, refusal in (([0.5], "axis_offset is"), ([1, 2, 3, 4], "axis_offset is"),
+                           ("ab", "axis_offset is")):
+        with pytest.raises(ValueError, match=refusal):
+            _plan(export, axis_offset=given)
+    with pytest.raises(ValueError, match="an axis of its own"):
+        _plan(export, axis_offset=[0.5, 0.5], symmetry_expansion=SymmetryExpansion(4))

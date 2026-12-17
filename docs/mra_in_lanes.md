@@ -78,7 +78,7 @@ is refused, like any key nothing reads.
 | `from_iteration` | its last | the iteration whose classes they are; it must have finished |
 | `start_poses` | `"run"` | the poses that iteration gave the particles, or `"picked"`: their picks' |
 | `symmetry_expansion` | none | read every particle N times, turned by k × 360° / N about the reference's N-fold z axis ([symmetry_expansion.md](symmetry_expansion.md)); needs `global_rounds = 0` (not Dynamo's) |
-| `symmetry_axis_offset_px` | through the box centre | `[ox, oy]`: the axis through the box centre + (ox, oy, 0) px, as `scripts/rotational_symmetry.py` reports it |
+| `symmetry_axis_offset_px` | through the box centre | `[ox, oy]`: the axis through the box centre + (ox, oy, 0) px, as `scripts/rotational_symmetry.py` reports it. With `symmetry_expansion` the copies turn about it; with `symmetry` every particle is moved so that it lands on the box's z axis, which Dynamo's operators turn about (`dynamo_mra_setup.m`'s `axis_offset`, below). Not with both |
 
 `rounds`, `iterations` and `refine_levels` (2026-12-07) are not dynamo_mra_setup.m's,
 which fixed them. Left out they are None in the lane's request, so a run asked for
@@ -184,11 +184,32 @@ map with itself turned by [0, 90, 90], a 120° turn about a body diagonal and no
 2-fold, before the Cn. Measured with Dynamo 1.1.511: its `d2` and `d3` maps keep the
 z axis's C2 and C3 (correlation 1.000 and 0.995 inside the sphere) and have no 2-fold
 perpendicular to it (at best 0.28 and 0.34 over every azimuth, where a D2 average
-gives 1.000). Not ported either: icosahedral operators, `cbo`, multisymmetry files,
-and `dynamo_mra_setup.m`'s `axis_offset`, which shifted the particles so that an axis off
-the box centre (RyR1's C4, at the centre + (−0.45, −0.45) px) came onto it: the
-port's axis is the box centre's. `symmetry_axis_offset_px` places
-`symmetry_expansion`'s axis only.
+gives 1.000). Not ported either: icosahedral operators, `cbo` and multisymmetry files.
+
+Dynamo turns every operator about the z axis through voxel N/2 (zero-based). The
+particles of a registry or an export start at their picks with the template's centre
+on (N − 1)/2 (`native_to_dynamo` keeps their pull map), half a voxel off along each
+axis, and an axis through the template's centre comes out there too: RyR1's C4 axis
+sat at the centre + (−0.45, −0.45) px (`scripts/rotational_symmetry.py --order 4`,
+2026-10-20). Symmetrized about the box's axis, its four copies would lie up to 1.3 px
+apart. `dynamo_mra_setup.m`'s `axis_offset` moved the particles onto it, and since
+2026-12-17 the port's setup does the same (`mra_setup.onto_axis`, `[mra]
+symmetry_axis_offset_px` with `symmetry`, `--axis-offset`, `AXIS_OFFSET`): each
+particle's shift grows by the offset turned into its frame, s + Mᵀo, before the seeds
+and the starting table are made, so their average is the map moved by −o. The offset
+is measured on the average at the poses the run starts from, its picks' or an earlier
+run's. It is a setup variable (`axis_offset_px`), recorded only when given and not 0.
+Checked on 2026-12-17 with Dynamo 1.1.511 on the Mac: `dynamo_mra_setup.m` set up two
+projects on a phantom export of 600 particles of 24 px, two subset seeds with
+`axis_offset = [-0.45 -0.45]` and a subset and a blob seed with `[0.6 -0.3 0.8]`, and
+`scripts/compare_mra_setup.py` found the port's starting tables the same in all 600
+rows and its seeds the same bit for bit. Without the offset, or with it negated, all
+600 rows differed and the seeds correlated 0.81 to 0.99 with Dynamo's. The projects
+compared were set up in C1. Set up in c4 and c3, their tables and seeds were the same
+files, but `plan_from_dynamo` does not read them: Dynamo's setup gives a subset or
+blob seed its own Fourier coverage, 0 past Nyquist, where the port starts from a full
+one. Symmetrized with that coverage, those seeds came out as with a full one, bit for
+bit (the turned coverage does not vary inside the sphere, so nothing is divided).
 
 Helical symmetry (2026-12-17) is Dynamo's `h[dphi,rise]` or `h[dphi,rise,repetitions]`
 (`dynamo_hsym`, read as `dynamo_zaux_parse_sym` reads it: brackets or not, commas or
