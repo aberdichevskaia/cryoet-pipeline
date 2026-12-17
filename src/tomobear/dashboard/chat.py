@@ -13,20 +13,28 @@ Both clients run with the assistant's setup from scripts/assistant, never as pla
 (assistant/guard.py), no MCP servers and none of the person's claude.ai connectors.
 
 * Claude Code: one `scripts/assistant -p` per question, with
-  `--output-format stream-json --include-partial-messages`, and `--resume` with the
-  session's ID for the next one. A headless run: what the assistant's rules would
-  ask the person about is refused, so the chat only reads. Stopped by a signal.
+  `--input-format stream-json --output-format stream-json --include-partial-messages
+  --permission-prompt-tool stdio`, and `--resume` with the session's ID for the next
+  one. What the assistant's rules would ask the person about in a terminal comes as
+  a `can_use_tool` control request; the page asks the person, and their answer goes
+  back on stdin (measured with Claude Code 2.1.339 on this Mac, 16 December 2026:
+  allowed ran, denied did not; deny rules and the guard refuse before any question).
+  Stopped by a signal.
 * Codex: one `scripts/assistant --codex --app-server` for the server's life, spoken
-  to over stdio (JSON-RPC): a thread per chat, in a read-only sandbox, `turn/start`
-  per question, `turn/interrupt` to stop. Codex runs no hook a person has not
-  trusted, and app-server, unlike `codex` and `codex exec`, takes no
-  --dangerously-bypass-hook-trust: so before every turn the guard's hooks, those of
-  the home's hooks.json, which scripts/assistant has just copied from this clone,
-  are marked trusted the way Codex's own /hooks does it (Munich and this Mac,
+  to over stdio (JSON-RPC): a thread per chat, in the read-only sandbox of a
+  terminal session, `turn/start` per question, `turn/interrupt` to stop. Codex runs
+  no hook a person has not trusted, and app-server, unlike `codex` and `codex exec`,
+  takes no --dangerously-bypass-hook-trust: so before every turn the guard's hooks,
+  those of the home's hooks.json, which scripts/assistant has just copied from this
+  clone, are marked trusted the way Codex's own /hooks does it (Munich and this Mac,
   15 December 2026: untrusted, the guard did not run and `echo ... | bash`, which it
   refuses, ran). Every command must then have passed a guard hook first; one that
   starts without stops the turn. Codex's questions to the person (run outside the
-  sandbox, change a file, more permissions) are answered no, and the chat says so.
+  sandbox, change a file, more permissions) are put to the person in the page.
+
+Either way the page asks what a terminal would, with Allow and Deny, and nothing
+more: the person's answer is the only one sent, Stop denies a question still open,
+and so does the end of the turn.
 
 The server adds a note to each question saying what the page shows (view_note):
 the lane, the series or run, the figures on screen and where they come from, so
@@ -124,6 +132,8 @@ class Chat:
         self.running = False
         self.stopping = False
         self.changed = threading.Condition()
+        self.questions: dict[str, Callable[[bool], None]] = {}
+        """The client's permission questions the person has not answered yet."""
 
     def emit(self, kind: str, **fields: Any) -> dict[str, Any]:
         with self.changed:
@@ -131,6 +141,40 @@ class Chat:
             self.events.append(event)
             self.changed.notify_all()
             return event
+
+    def ask_person(self, *, tool: str, detail: str, reason: str = "", path: str = "",
+                   respond: Callable[[bool], None]) -> None:
+        """Put a client's permission question to the person. respond(allow) sends the
+        answer back, once: theirs, or no when the turn stops or ends first."""
+
+        question = secrets.token_hex(6)
+        with self.changed:
+            open_ = self.running and not self.stopping
+            if open_:
+                self.questions[question] = respond
+                self.emit("permission", id=question, tool=tool, detail=detail,
+                          reason=reason, path=path)
+        if not open_:
+            respond(False)
+
+    def answer(self, question: str, allow: bool, by: str = "person") -> None:
+        with self.changed:
+            respond = self.questions.pop(question, None)
+            if respond is None:
+                raise ChatError("that question is no longer open")
+            self.emit("permission-answer", id=question, allow=allow, by=by)
+        respond(allow)
+
+    def close_questions(self, by: str) -> None:
+        """No to every question still open: the turn stopped or ended."""
+
+        with self.changed:
+            questions = list(self.questions)
+        for question in questions:
+            try:
+                self.answer(question, False, by=by)
+            except ChatError:
+                continue  # answered meanwhile
 
     def after(self, n: int, timeout: float) -> tuple[list[dict[str, Any]], bool]:
         """The events from number n on, waited for while a turn runs; and whether one runs."""
@@ -238,12 +282,78 @@ class Client(Protocol):
     def stop(self, chat: Chat) -> None: ...
 
 
-def _tool_detail(name: str, arguments: dict[str, Any]) -> str:
+def _tool_detail(name: str, arguments: dict[str, Any], limit: int = 300) -> str:
     for key in ("command", "skill", "file_path", "pattern", "path", "url", "description"):
         value = arguments.get(key)
         if isinstance(value, str) and value:
-            return _first_lines(value, 300)
+            return _first_lines(value, limit)
     return ""
+
+
+QUESTION_DETAIL_CHARS = 4000
+"""How much of a command or file a permission question shows: the person decides on it."""
+
+GUARD_SAID = "Blocked by assistant/guard.py"
+"""How assistant/guard.py's refusals begin, with either client."""
+
+
+def _question_detail(tool: str, arguments: dict[str, Any]) -> str:
+    """What a permission question shows: the command, or the file and what changes."""
+
+    detail = _tool_detail(tool, arguments, QUESTION_DETAIL_CHARS)
+    old, new, content = (arguments.get(key) for key in ("old_string", "new_string", "content"))
+    if isinstance(new, str):
+        detail += f"\n\nreplacing:\n{old if isinstance(old, str) else ''}\nwith:\n{new}"
+    elif isinstance(content, str):
+        detail += f"\n\nwritten as:\n{content}"
+    return _first_lines(detail, QUESTION_DETAIL_CHARS)
+
+
+def _permissions_wanted(wanted: dict[str, Any]) -> str:
+    """Codex's request for more permissions, in words: what it would read, write, reach."""
+
+    said = []
+    files = wanted.get("fileSystem") or {}
+    for kind in ("write", "read"):
+        paths = files.get(kind) or []
+        if paths:
+            said.append(f"{kind}: " + ", ".join(str(path) for path in paths))
+    for entry in files.get("entries") or []:
+        said.append(_first_lines(entry, 300))
+    if (wanted.get("network") or {}).get("enabled"):
+        said.append("the network")
+    return "\n".join(said) or _first_lines(wanted, QUESTION_DETAIL_CHARS)
+
+
+def _result_text(content: Any) -> str:
+    if isinstance(content, list):
+        content = "\n".join(block.get("text", "") for block in content
+                            if isinstance(block, dict))
+    return content if isinstance(content, str) else json.dumps(content)
+
+
+class _Lines:
+    """JSON lines to a process's stdin, from any thread; quiet once it has gone."""
+
+    def __init__(self, stream: Any) -> None:
+        self.stream = stream
+        self.lock = threading.Lock()
+
+    def send(self, message: dict[str, Any]) -> bool:
+        with self.lock:
+            try:
+                self.stream.write(json.dumps(message) + "\n")
+                self.stream.flush()
+                return True
+            except (BrokenPipeError, OSError, ValueError):
+                return False
+
+    def close(self) -> None:
+        with self.lock:
+            try:
+                self.stream.close()
+            except (BrokenPipeError, OSError, ValueError):
+                pass
 
 
 class ClaudeCode:
@@ -284,12 +394,13 @@ class ClaudeCode:
                 "plan": plan}
 
     def run(self, chat: Chat, prompt: str, store: ChatStore) -> str:
-        arguments = [*self.launcher, "-p", prompt, "--output-format", "stream-json",
-                     "--verbose", "--include-partial-messages"]
+        arguments = [*self.launcher, "-p", "--input-format", "stream-json",
+                     "--output-format", "stream-json", "--verbose",
+                     "--include-partial-messages", "--permission-prompt-tool", "stdio"]
         if chat.session:
             arguments += ["--resume", chat.session]
         process = subprocess.Popen(arguments, cwd=self.root, env=self.environment(),
-                                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.PIPE, text=True, bufsize=1,
                                    start_new_session=True)
         with self._guard:
@@ -298,6 +409,9 @@ class ClaudeCode:
         reader = threading.Thread(target=lambda: errors.extend(
             line.rstrip() for line in process.stderr or ()), daemon=True)
         reader.start()
+        stdin = _Lines(process.stdin)
+        stdin.send({"type": "user", "session_id": "", "parent_tool_use_id": None,
+                    "message": {"role": "user", "content": prompt}})
         result: dict[str, Any] | None = None
         try:
             for line in process.stdout or ():
@@ -307,7 +421,10 @@ class ClaudeCode:
                     event = json.loads(line)
                 except ValueError:
                     continue
-                result = self._event(chat, event, store, process) or result
+                result = self._event(chat, event, store, process, stdin) or result
+                if event.get("type") == "result":
+                    stdin.close()  # the question is answered: Claude Code ends
+            stdin.close()
             process.wait()
             reader.join(5)
         finally:
@@ -324,7 +441,7 @@ class ClaudeCode:
         return "done"
 
     def _event(self, chat: Chat, event: dict[str, Any], store: ChatStore,
-               process: subprocess.Popen[str]) -> dict[str, Any] | None:
+               process: subprocess.Popen[str], stdin: _Lines) -> dict[str, Any] | None:
         kind = event.get("type")
         if kind == "system" and event.get("subtype") == "init":
             source = event.get("apiKeySource")
@@ -346,21 +463,58 @@ class ClaudeCode:
         elif kind == "assistant":
             for block in (event.get("message") or {}).get("content") or []:
                 if isinstance(block, dict) and block.get("type") == "tool_use":
-                    chat.emit("tool", name=block.get("name", ""),
+                    chat.emit("tool", id=block.get("id", ""), name=block.get("name", ""),
                               detail=_tool_detail(block.get("name", ""), block.get("input") or {}))
         elif kind == "user" and not chat.stopping:
             # After Stop, Claude Code reports the interrupted call as refused "by the
-            # user": the chat already says it stopped, so that note is left out.
+            # user": the chat already says it stopped, so that is left out.
             content = (event.get("message") or {}).get("content")
             for block in content if isinstance(content, list) else []:
                 if isinstance(block, dict) and block.get("type") == "tool_result" \
                         and block.get("is_error"):
-                    chat.emit("note", text=_first_lines(block.get("content")))
+                    said = _result_text(block.get("content"))
+                    if GUARD_SAID in said:
+                        # The guard's refusal, said in the chat as Codex's is.
+                        chat.emit("note", text=_first_lines(said[said.index(GUARD_SAID):]))
+                    else:
+                        # A command that failed (an exit code, a missing file) or was
+                        # refused: under the command, not between the answer's lines.
+                        chat.emit("tool-error", tool=block.get("tool_use_id", ""),
+                                  text=_first_lines(said, 300))
+        elif kind == "control_request":
+            self._control(chat, event, stdin)
         elif kind == "result":
             if event.get("session_id"):
                 chat.session = event["session_id"]
             return event
         return None
+
+    @staticmethod
+    def _control(chat: Chat, event: dict[str, Any], stdin: _Lines) -> None:
+        """A control request: a permission question goes to the person; anything else
+        (no other is asked for) is refused."""
+
+        request = event.get("request") or {}
+        number = event.get("request_id")
+        if not number:
+            return
+        if request.get("subtype") != "can_use_tool":
+            stdin.send({"type": "control_response", "response": {
+                "subtype": "error", "request_id": number,
+                "error": f"the results page does not answer {request.get('subtype')}"}})
+            return
+        tool = str(request.get("display_name") or request.get("tool_name") or "a tool")
+        arguments = request.get("input") or {}
+
+        def respond(allow: bool) -> None:
+            body = ({"behavior": "allow", "updatedInput": arguments} if allow else
+                    {"behavior": "deny", "message": "The person said no in the results page."})
+            stdin.send({"type": "control_response", "response": {
+                "subtype": "success", "request_id": number, "response": body}})
+
+        chat.ask_person(tool=tool, detail=_question_detail(tool, arguments),
+                        reason=str(request.get("description") or ""),
+                        path=str(request.get("blocked_path") or ""), respond=respond)
 
     @staticmethod
     def _signal(process: subprocess.Popen[str]) -> None:
@@ -394,6 +548,8 @@ class _Turn:
         self.unguarded = False
         self.backlog: list[dict[str, Any]] = []
         """Notifications that came before turn/start answered with the turn's ID."""
+        self.changes: dict[str, list[str]] = {}
+        """The files of each patch item, for a question about it."""
         self.lock = threading.Lock()
         """Held while a notification is handled, so the backlog goes first, in order."""
 
@@ -517,39 +673,66 @@ class Codex:
             turn.error = turn.error or self._ended()
             turn.done.set()
 
-    # -- what Codex asks: always no --
+    # -- what Codex asks: the person answers --
+
+    def _reply(self, number: Any, result: dict[str, Any]) -> None:
+        try:
+            self._send({"id": number, "result": result})
+        except ChatError:
+            pass  # app-server ended: the turn ends with that
 
     def _answer(self, message: dict[str, Any]) -> None:
+        """Codex's questions, on the reader's thread: each goes to the person and is
+        answered when they click, so the reader never waits for them."""
+
         method = message.get("method", "")
         params = message.get("params") or {}
+        number = message["id"]
         turn = self._turn_of(params)
-        said = None
-        if method == "item/commandExecution/requestApproval":
-            result: dict[str, Any] | None = {"decision": "decline"}
-            said = (f"Codex asked to run `{_first_lines(params.get('command') or '', 300)}`"
-                    + (f" ({params['reason']})" if params.get("reason") else "")
-                    + " outside its sandbox. The page's chat only reads, so it said no; in "
-                      "a terminal, scripts/assistant --codex asks you instead.")
-        elif method == "item/fileChange/requestApproval":
-            result = {"decision": "decline"}
-            said = ("Codex asked to change files. The page's chat only reads, so it said no; "
-                    "in a terminal, scripts/assistant --codex asks you instead.")
+        reason = str(params.get("reason") or "")
+        if method in ("item/commandExecution/requestApproval",
+                      "item/fileChange/requestApproval"):
+            if method.startswith("item/commandExecution"):
+                tool = "shell"
+                detail = _first_lines(params.get("command") or "", QUESTION_DETAIL_CHARS)
+                path = str(params.get("cwd") or "")
+            else:
+                tool = "patch"
+                files = turn.changes.get(str(params.get("itemId"))) if turn else None
+                detail = ", ".join(files or []) or "files"
+                path = str(params.get("grantRoot") or "")
+
+            def respond(allow: bool) -> None:
+                self._reply(number, {"decision": "accept" if allow else "decline"})
         elif method == "item/permissions/requestApproval":
-            result = {"permissions": {}}
-            said = "Codex asked for more permissions; the page's chat gave none."
+            wanted = params.get("permissions") or {}
+            tool = "permissions"
+            detail = _permissions_wanted(wanted)
+            path = str(params.get("cwd") or "")
+
+            def respond(allow: bool) -> None:
+                self._reply(number, {"permissions": wanted, "scope": "turn"} if allow
+                            else {"permissions": {}})
         elif method == "mcpServer/elicitation/request":
-            result = {"action": "decline"}
+            self._reply(number, {"action": "decline"})  # it has no MCP servers
+            return
         elif method in ("execCommandApproval", "applyPatchApproval"):
-            result = {"decision": {"denied": {"rejection": "the results page's chat only reads"}}}
+            # The protocol's first version; threads started here ask in the one above.
+            self._reply(number, {"decision": {"denied": {
+                "rejection": "the results page answers only item/... approvals"}}})
+            return
         else:
-            result = None
-        if result is not None:
-            self._send({"id": message["id"], "result": result})
-        else:
-            self._send({"id": message["id"], "error": {
-                "code": -32601, "message": f"the results page does not answer {method}"}})
-        if said and turn is not None:
-            turn.chat.emit("note", text=said)
+            try:
+                self._send({"id": number, "error": {
+                    "code": -32601, "message": f"the results page does not answer {method}"}})
+            except ChatError:
+                pass
+            return
+        if turn is None:
+            respond(False)  # no turn of this server's: nobody to ask
+            return
+        turn.chat.ask_person(tool=tool, detail=detail, reason=reason, path=path,
+                             respond=respond)
 
     # -- notifications --
 
@@ -595,11 +778,21 @@ class Codex:
                                   "stopped the turn.")
                     threading.Thread(target=self._interrupt, args=(turn,), daemon=True).start()
                 if item.get("type") == "commandExecution":
-                    chat.emit("tool", name="shell",
+                    chat.emit("tool", id=item.get("id", ""), name="shell",
                               detail=_first_lines(item.get("command", ""), 300))
                 else:
-                    chat.emit("tool", name="patch", detail=", ".join(
-                        str(change.get("path", "")) for change in item.get("changes") or []))
+                    files = [str(change.get("path", "")) for change in item.get("changes") or []]
+                    turn.changes[str(item.get("id"))] = files
+                    chat.emit("tool", id=item.get("id", ""), name="patch",
+                              detail=", ".join(files))
+        elif method == "item/completed":
+            item = params.get("item") or {}
+            if item.get("type") in ("commandExecution", "fileChange"):
+                status, code = item.get("status"), item.get("exitCode")
+                if status in ("failed", "declined") or code not in (None, 0):
+                    chat.emit("tool-error", tool=item.get("id", ""),
+                              text="declined" if status == "declined"
+                              else f"exit code {code}" if code not in (None, 0) else "failed")
         elif method == "error":
             error = params.get("error") or {}
             if not params.get("willRetry"):
@@ -786,7 +979,10 @@ def view_note(view: str, *, root: Path, lane: Path | None, project: Path,
             f"{where}"
             + (f"; on screen: {on_screen}" if on_screen else "")
             + ". Answer about that unless they say otherwise, and name the figure and the "
-              "file each fact comes from.]")
+              "file each fact comes from. They read you in the page's chat panel, not in a "
+              "terminal: slash commands such as /add-dir do nothing there. What needs their "
+              "permission, do as you would in a terminal: the page asks them, with Allow and "
+              "Deny, and passes their answer on.]")
     return label, note
 
 
@@ -862,6 +1058,7 @@ class ChatService:
         except Exception as exc:  # noqa: BLE001 - said in the chat, the server goes on
             chat.emit("error", text=f"{type(exc).__name__}: {exc}")
         finally:
+            chat.close_questions("end")
             if chat.stopping and state != "done":
                 state = "stopped"
             # Under the chat's lock, so that a page reading the stream sees the end
@@ -881,5 +1078,13 @@ class ChatService:
             if not chat.running:
                 return chat
             chat.stopping = True
+        chat.close_questions("stop")
         self.clients[chat.provider].stop(chat)
+        return chat
+
+    def answer(self, chat_id: str, question: str, allow: bool) -> Chat:
+        """The person's answer to a client's permission question."""
+
+        chat = self.store.get(chat_id)
+        chat.answer(question, allow)
         return chat

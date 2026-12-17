@@ -802,3 +802,52 @@ having been started before it.
 Not run: one client failing on the cluster (tests only), and the chat on MAX.
 Codex's questions are answered no for now; answering them from the page would be
 the next step, and needs the person's yes in the page.
+
+**2026-12-16: the page asks what a terminal would (Allow and Deny).** Anna, trying the
+chat in Munich, asked for an SSN MRA of the TS_01 picks: the assistant could not
+write the copy of the lane config (in the test copy `outputs/hiv` is a link to the
+project in `cryoet-runs`, outside the clone), told her to type `/add-dir` in the
+chat, where it does nothing, and spoke of an approval the page could not show. The
+rules were the terminal's all along; what the page lacked was a way to ask her.
+Claude Code under `-p` refuses what it would ask, and the chat answered Codex's
+questions no, and ran Codex's guard as a headless run's (no submission without
+`--dry-run`). Now:
+
+- Claude Code: `scripts/assistant -p --input-format stream-json
+  --permission-prompt-tool stdio`; the question goes in on stdin, and what a
+  session would ask comes out as a `can_use_tool` control request with the tool,
+  its input, Claude's description and the path outside the folders. Measured on
+  this Mac with 2.1.339 through `scripts/assistant`: an allowed `touch` outside the
+  repository ran, a denied one did not and Claude got the page's message; `git
+  --version` (a deny rule) and `echo echo probe-ok | bash` (the guard) were refused
+  with no question at all. `scripts/assistant` takes `--permission-prompt-tool`
+  with `stdio` only (an MCP tool could answer in the person's place), and a run
+  with it, like `--app-server`, gets the library as a session does.
+- Codex: `--app-server` is set up as a session (no `TOMOBEAR_ASSISTANT_HEADLESS`),
+  and `item/commandExecution/requestApproval`, `item/fileChange/requestApproval`
+  and `item/permissions/requestApproval` go to the person; the answer is sent
+  when they click (`accept`/`decline`; permissions for the turn only). The reader
+  of app-server's output never waits for them. Measured on this Mac: the guard's
+  hook, then the command's item, then the question, then `declined`; the guard
+  tripwire did not fire.
+- The page: a box with what the client asks to do (the command, or the file and
+  what changes), why, and where, with Allow and Deny; `POST
+  /api/chat/<id>/permission` with the cookie, JSON and this page's Origin, as the
+  question; an answer is taken once. Stop, or the end of the turn, says no to a
+  question still open, and the box says which. The note to the assistant now says
+  it is read in the page: no slash commands, permissions asked with Allow and Deny.
+- A command that failed or was refused is said under it in the list ("ran 6
+  commands, 1 failed or refused"); only the guard's refusals stay in the chat as
+  notes. The "Exit code 2" Anna saw was `ls` of a folder not yet there, at the end
+  of a line of four commands.
+
+Checked on this Mac (both clients: a question, Deny, Stop with a question open, a
+reload) and in Munich through the launcher (job 45091171 on cpusrv05, both
+clients: a question about a file in the scratch folder outside the clone, Deny, no
+file written). Allow was pressed by nobody in the page: it approves the client's
+request in the person's name, so it is for the person to press; Allow itself was
+measured with Claude Code directly, as above, and is in the tests for both.
+Tests: tests/test_dashboard_chat.py 33, test_assistant 4 new (601 with the
+dashboard's other files); 19 of 19 mutants caught, one after a test got the
+Deny case it lacked; a line another mutant showed dead (`answered=1` for
+`--app-server`, which is no longer headless) removed.

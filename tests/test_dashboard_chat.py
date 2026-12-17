@@ -45,12 +45,18 @@ KEYS = {"ANTHROPIC_API_KEY": "sk-ant-test", "ANTHROPIC_AUTH_TOKEN": "t",
 FAKE_CLAUDE = r'''
 import json, os, signal, sys, time
 mode = os.environ.get("FAKE_MODE", "ok")
+# --input-format stream-json: the question is the first line on stdin.
+question = json.loads(sys.stdin.readline())
 with open(os.environ["FAKE_CALLS"], "a") as calls:
-    calls.write(json.dumps({"argv": sys.argv[1:], "keys": sorted(
-        k for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY",
-                    "CODEX_API_KEY") if k in os.environ)}) + "\n")
+    calls.write(json.dumps({"argv": sys.argv[1:], "prompt": question["message"]["content"],
+        "keys": sorted(k for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
+                                   "OPENAI_API_KEY", "CODEX_API_KEY") if k in os.environ)})
+                + "\n")
 def say(event):
     print(json.dumps(event), flush=True)
+def heard(line):
+    with open(os.environ["FAKE_CALLS"] + ".stdin", "a") as stdin:
+        stdin.write(line)
 def interrupted(*_):
     # What Claude Code 2.1.339 printed in Munich when the chat sent it SIGINT.
     say({"type": "user", "message": {"content": [{"type": "tool_result",
@@ -71,7 +77,34 @@ def delta(text):
 say({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1",
      "name": "Bash", "input": {"command": "python3 scripts/show_project.py lane.toml"}}]}})
 say({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1",
-     "is_error": True, "content": "Claude requested permissions to use Bash"}]}})
+     "is_error": True, "content": "Exit code 2\nls: outputs/hiv/mra: No such file"}]}})
+if mode == "guard":
+    say({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t2",
+         "name": "Bash", "input": {"command": "echo echo probe-ok | bash"}}]}})
+    say({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t2",
+         "is_error": True, "content": 'PreToolUse:Bash hook error: [python3 "$CLAUDE_PROJECT_DIR/'
+         'assistant/guard.py"]: Blocked by assistant/guard.py: `bash` with nothing to run'}]}})
+if mode == "ask":
+    asked = {"command": "touch outputs/x", "description": "Create x"}
+    say({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t2",
+         "name": "Bash", "input": asked}]}})
+    # A request the page has no answer for, then the permission question, as measured.
+    say({"type": "control_request", "request_id": "r0", "request": {"subtype": "mcp_message"}})
+    say({"type": "control_request", "request_id": "r1", "request": {
+         "subtype": "can_use_tool", "tool_name": "Bash", "display_name": "Bash",
+         "input": asked, "description": "Create x", "blocked_path": "/elsewhere/outputs/x",
+         "permission_suggestions": [], "tool_use_id": "t2"}})
+    for line in sys.stdin:
+        heard(line)
+        message = json.loads(line)
+        if message.get("type") == "control_response" \
+                and message["response"].get("request_id") == "r1":
+            break
+    allowed = message["response"]["response"]["behavior"] == "allow"
+    say({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t2",
+         "is_error": not allowed, "content": "" if allowed
+         else message["response"]["response"]["message"]}]}})
+    delta("allowed. " if allowed else "denied. ")
 delta("TS_01 is at ")
 if mode == "slow":
     time.sleep(30)
@@ -79,6 +112,9 @@ delta("extract-particles.")
 say({"type": "assistant", "message": {"content": [{"type": "text", "text": "whole"}]}})
 say({"type": "result", "subtype": "success", "is_error": False, "result": "done",
      "session_id": session})
+# Claude Code reads on until its stdin closes.
+for line in sys.stdin:
+    heard(line)
 '''
 
 FAKE_CODEX = r'''
@@ -99,13 +135,35 @@ def trusted():
     except (OSError, ValueError):
         return {}
 waiting = {}
+asking = {}
 turns = 0
+def finish(base, pieces):
+    for piece in pieces:
+        send({"method": "item/agentMessage/delta", "params": {**base, "itemId": "m1",
+                                                               "delta": piece}})
+    send({"method": "turn/completed", "params": {"threadId": base["threadId"], "turn": {
+        "id": base["turnId"], "status": "completed"}}})
 for line in sys.stdin:
     message = json.loads(line)
     log.write(json.dumps(message) + "\n"); log.flush()
     method = message.get("method")
     if method is None:
-        continue  # an answer to one of our requests: logged
+        # An answer to one of our requests: logged; the person's, to a question, goes on.
+        base = asking.pop(message.get("id"), None)
+        if base is not None:
+            result = message.get("result") or {}
+            if result.get("decision") == "accept" or result.get("permissions"):
+                send({"method": "hook/completed", "params": {**base, "run": {
+                    "eventName": "preToolUse", "status": "completed", "entries": []}}})
+                send({"method": "item/started", "params": {**base, "item": {
+                    "type": "commandExecution", "id": "c2", "command": "squeue --me"}}})
+                send({"method": "item/completed", "params": {**base, "item": {
+                    "type": "commandExecution", "id": "c2", "command": "squeue --me",
+                    "status": "completed", "exitCode": 0}}})
+                finish(base, ["allowed."])
+            else:
+                finish(base, ["declined."])
+        continue
     number, params = message.get("id"), message.get("params") or {}
     if method == "initialize":
         send({"id": number, "result": {"codexHome": home}})
@@ -148,7 +206,21 @@ for line in sys.stdin:
             "type": "commandExecution", "id": "c1", "command": "ls configs/lanes"}}})
         if mode == "approval":
             send({"id": 900, "method": "item/commandExecution/requestApproval", "params": {
-                **base, "itemId": "c2", "command": "squeue --me", "reason": "needs the network"}})
+                **base, "itemId": "c2", "command": "squeue --me", "cwd": "/repo",
+                "reason": "needs the network"}})
+            asking[900] = base
+            continue
+        if mode == "permissions":
+            send({"id": 901, "method": "item/permissions/requestApproval", "params": {
+                **base, "itemId": "p1", "cwd": "/repo", "reason": "write the config",
+                "permissions": {"fileSystem": {"write": ["/elsewhere/configs"]},
+                                "network": {"enabled": True}}}})
+            asking[901] = base
+            continue
+        if mode == "failed":
+            send({"method": "item/completed", "params": {**base, "item": {
+                "type": "commandExecution", "id": "c1", "command": "ls configs/lanes",
+                "status": "failed", "exitCode": 2}}})
         if mode in ("unguarded", "slow"):
             send({"method": "item/agentMessage/delta", "params": {**base, "itemId": "m1",
                                                                    "delta": "Looking"}})
@@ -253,21 +325,27 @@ def test_claude_answers_and_the_next_question_resumes_its_session(tmp_path: Path
     chat, first = service.ask(None, "claude", "Where is TS_01?", "series/TS_01")
     assert first == 0
     events = _finished(chat)
-    assert _kinds(events) == ["question", "tool", "note", "text", "text", "end"]
+    assert _kinds(events) == ["question", "tool", "tool-error", "text", "text", "end"]
     assert events[0]["about"] == "label series/TS_01"
     assert events[1]["detail"] == "python3 scripts/show_project.py lane.toml"
+    # A command that failed is said under it, not between the answer's lines.
+    assert events[2]["tool"] == events[1]["id"] == "t1"
+    assert events[2]["text"].startswith("Exit code 2")
     assert _text(events) == "TS_01 is at extract-particles."  # not the whole message again
     assert events[-1]["state"] == "done" and chat.session == "session-1"
     service.ask(chat.id, "claude", "And its CTF?", "ctf/TS_01")
     _finished(chat)
     first_call, second_call = [json.loads(line) for line in calls.read_text().splitlines()]
     assert first_call["keys"] == [] and second_call["keys"] == []
-    prompt = first_call["argv"][first_call["argv"].index("-p") + 1]
-    assert prompt == "[note about series/TS_01]\n\nWhere is TS_01?"
+    assert first_call["prompt"] == "[note about series/TS_01]\n\nWhere is TS_01?"
     assert "--resume" not in first_call["argv"]
     assert second_call["argv"][second_call["argv"].index("--resume") + 1] == "session-1"
-    for option in ("stream-json", "--verbose", "--include-partial-messages"):
-        assert option in second_call["argv"]
+    argv = second_call["argv"]
+    assert argv[argv.index("--input-format") + 1] == "stream-json"
+    assert argv[argv.index("--output-format") + 1] == "stream-json"
+    assert argv[argv.index("--permission-prompt-tool") + 1] == "stdio"
+    for option in ("-p", "--verbose", "--include-partial-messages"):
+        assert option in argv
     stored = json.loads((service.store.folder / f"{chat.id}.json").read_text())
     assert stored["session"] == "session-1" and stored["title"] == "Where is TS_01?"
 
@@ -295,6 +373,80 @@ def test_stop_ends_a_claude_answer_and_says_so(tmp_path: Path) -> None:
     assert events[-1]["state"] == "stopped"
     assert "extract-particles." not in _text(events)
     assert not any("proceed" in event.get("text", "") for event in events)
+
+
+def _asked(chat: Chat) -> dict:
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        found = [event for event in chat.events if event["type"] == "permission"]
+        if found:
+            return found[-1]
+        time.sleep(0.05)
+    raise AssertionError(f"no question: {chat.events}")
+
+
+def _heard(calls: Path) -> list[dict]:
+    path = calls.with_name(calls.name + ".stdin")
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
+@pytest.mark.parametrize("allow", [True, False])
+def test_claude_asks_the_person_and_does_what_they_answer(tmp_path: Path, allow: bool) -> None:
+    service, calls = _claude(tmp_path, mode="ask")
+    chat, _ = service.ask(None, "claude", "Make x.", "")
+    question = _asked(chat)
+    assert question["tool"] == "Bash" and question["detail"] == "touch outputs/x"
+    assert question["reason"] == "Create x" and question["path"] == "/elsewhere/outputs/x"
+    service.answer(chat.id, question["id"], allow)
+    events = _finished(chat)
+    assert events[-1]["state"] == "done"
+    assert _text(events).startswith("allowed." if allow else "denied.")
+    said = next(event for event in events if event["type"] == "permission-answer")
+    assert said["id"] == question["id"] and said["allow"] is allow and said["by"] == "person"
+    answers = {line["response"]["request_id"]: line["response"] for line in _heard(calls)}
+    # The request the page has no answer for is refused; the question gets theirs.
+    assert answers["r0"]["subtype"] == "error"
+    if allow:
+        assert answers["r1"]["response"] == {
+            "behavior": "allow", "updatedInput": {"command": "touch outputs/x",
+                                                  "description": "Create x"}}
+    else:
+        assert answers["r1"]["response"]["behavior"] == "deny"
+        assert any(event["type"] == "tool-error" and event["tool"] == "t2" for event in events)
+    # Answered once: a second answer finds the question closed.
+    with pytest.raises(ChatError):
+        service.answer(chat.id, question["id"], True)
+
+
+def test_stop_says_no_to_an_open_question(tmp_path: Path) -> None:
+    service, calls = _claude(tmp_path, mode="ask")
+    chat, _ = service.ask(None, "claude", "Make x.", "")
+    question = _asked(chat)
+    service.stop(chat.id)
+    events = _finished(chat)
+    assert events[-1]["state"] == "stopped"
+    said = next(event for event in events if event["type"] == "permission-answer")
+    assert said["allow"] is False and said["by"] == "stop"
+    assert not any(line["response"].get("response", {}).get("behavior") == "allow"
+                   for line in _heard(calls) if line.get("type") == "control_response")
+    with pytest.raises(ChatError):
+        service.answer(chat.id, question["id"], True)
+
+
+def test_what_the_guard_refuses_claude_is_said_in_the_chat(tmp_path: Path) -> None:
+    service, _ = _claude(tmp_path, mode="guard")
+    chat, _ = service.ask(None, "claude", "Run it.", "")
+    events = _finished(chat)
+    note = next(event for event in events if event["type"] == "note")
+    assert note["text"].startswith("Blocked by assistant/guard.py: `bash`")
+    assert not any(event.get("tool") == "t2" for event in events if event["type"] == "tool-error")
+
+
+def test_a_question_after_the_turn_is_told_no_at_once() -> None:
+    chat = Chat("20261216-000000-abcdef", "claude")
+    said: list[bool] = []
+    chat.ask_person(tool="Bash", detail="touch x", respond=said.append)
+    assert said == [False] and chat.events == []
 
 
 def test_a_chat_stays_with_its_client(tmp_path: Path) -> None:
@@ -419,14 +571,70 @@ def test_what_the_guard_blocks_is_said_in_the_chat(tmp_path: Path, codex_home: P
         client.close()
 
 
-def test_codex_asking_to_leave_its_sandbox_is_told_no(tmp_path: Path, codex_home: Path) -> None:
+@pytest.mark.parametrize("allow", [True, False])
+def test_codex_asking_to_leave_its_sandbox_asks_the_person(
+        tmp_path: Path, codex_home: Path, allow: bool) -> None:
     service, client, log = _codex(tmp_path, codex_home, mode="approval")
     try:
         chat, _ = service.ask(None, "codex", "Which jobs run?", "")
+        question = _asked(chat)
+        assert question["tool"] == "shell" and question["detail"] == "squeue --me"
+        assert question["reason"] == "needs the network" and question["path"] == "/repo"
+        assert not any(message.get("id") == 900 for message in _sent(log))  # waits for them
+        service.answer(chat.id, question["id"], allow)
         events = _finished(chat)
         answer = next(message for message in _sent(log) if message.get("id") == 900)
-        assert answer == {"id": 900, "result": {"decision": "decline"}}
-        assert any(event["type"] == "note" and "squeue --me" in event["text"] for event in events)
+        assert answer == {"id": 900, "result": {"decision": "accept" if allow else "decline"}}
+        assert _text(events) == ("allowed." if allow else "declined.")
+        assert events[-1]["state"] == "done"
+    finally:
+        client.close()
+
+
+@pytest.mark.parametrize("allow", [True, False])
+def test_codex_asking_for_more_permissions_gets_them_for_the_turn_if_allowed(
+        tmp_path: Path, codex_home: Path, allow: bool) -> None:
+    service, client, log = _codex(tmp_path, codex_home, mode="permissions")
+    try:
+        chat, _ = service.ask(None, "codex", "Write the config.", "")
+        question = _asked(chat)
+        assert question["tool"] == "permissions"
+        assert "write: /elsewhere/configs" in question["detail"]
+        assert "the network" in question["detail"]
+        service.answer(chat.id, question["id"], allow)
+        _finished(chat)
+        answer = next(message for message in _sent(log) if message.get("id") == 901)
+        assert answer["result"] == ({"permissions": {
+            "fileSystem": {"write": ["/elsewhere/configs"]}, "network": {"enabled": True}},
+            "scope": "turn"} if allow else {"permissions": {}})
+    finally:
+        client.close()
+
+
+def test_stop_declines_codexs_open_question(tmp_path: Path, codex_home: Path) -> None:
+    service, client, log = _codex(tmp_path, codex_home, mode="approval")
+    try:
+        chat, _ = service.ask(None, "codex", "Which jobs run?", "")
+        _asked(chat)
+        service.stop(chat.id)
+        events = _finished(chat)
+        answer = next(message for message in _sent(log) if message.get("id") == 900)
+        assert answer["result"] == {"decision": "decline"}
+        said = next(event for event in events if event["type"] == "permission-answer")
+        assert said["by"] == "stop" and said["allow"] is False
+    finally:
+        client.close()
+
+
+def test_a_codex_command_that_failed_is_said_under_it(tmp_path: Path, codex_home: Path) -> None:
+    service, client, _ = _codex(tmp_path, codex_home, mode="failed")
+    try:
+        chat, _ = service.ask(None, "codex", "Which lanes?", "")
+        events = _finished(chat)
+        tool = next(event for event in events if event["type"] == "tool")
+        failed = next(event for event in events if event["type"] == "tool-error")
+        assert tool["id"] == failed["tool"] == "c1" and failed["text"] == "exit code 2"
+        assert events[-1]["state"] == "done"
     finally:
         client.close()
 
@@ -479,6 +687,8 @@ def test_the_note_names_what_the_page_shows_and_only_what_exists(tmp_path: Path)
     assert label == "CTF of TS_01"
     assert "configs/lanes/gag-bin8.toml" in note and "outputs/hiv" in note
     assert "'Defocus per tilt'" in note and "not typed by the person" in note
+    # The assistant knows where it is read: no terminal, the page asks for permission.
+    assert "/add-dir do nothing" in note and "Allow and Deny" in note
     assert view_note("series/TS_01", **common)[0] == "tomogram and picks of TS_01"
     assert "outputs/hiv/mra/mra-1" in view_note("mra/mra-1", **common)[1]
     assert view_note("fsc/mra-1-halves", **common)[0] == "FSC mra-1-halves"
@@ -591,6 +801,75 @@ def test_a_server_without_the_chat_says_so(tmp_path: Path) -> None:
     finally:
         server.shutdown()
         server.server_close()
+
+
+class _Asking(_Quick):
+    """Asks the person once, and answers with what they said."""
+
+    def __init__(self) -> None:
+        self.said: list[bool] = []
+        self.answered = threading.Event()
+
+    def run(self, chat: Chat, prompt: str, store: ChatStore) -> str:
+        def respond(allow: bool) -> None:
+            self.said.append(allow)
+            self.answered.set()
+
+        chat.ask_person(tool="Bash", detail="touch x", respond=respond)
+        self.answered.wait(10)
+        chat.emit("text", text="allowed" if self.said == [True] else "not")
+        return "done"
+
+
+def test_the_person_answers_through_the_page_and_only_they_can(tmp_path: Path) -> None:
+    client = _Asking()
+    service = ChatService(ChatStore(tmp_path / "chats"), {"claude": client},
+                          lambda view: ("label", "[note]"))
+    project = ResultsProject(tmp_path / "project", cache_dir=tmp_path / "cache")
+    server = ResultsServer(("127.0.0.1", 0), project, "secret-token", chat=service)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        base = f"http://127.0.0.1:{server.port}"
+        cookie = f"{server.cookie_name}=secret-token"
+        chat, _ = service.ask(None, "claude", "Make x.", "")
+        question = _asked(chat)
+        url = f"{base}/api/chat/{chat.id}/permission"
+        body = {"question": question["id"], "allow": True}
+        assert _post(url, body, cookie=None)[0] == 403
+        assert _post(url, body, cookie=cookie, origin="https://elsewhere.example")[0] == 403
+        assert _post(url, body, cookie=cookie, kind="text/plain")[0] == 415
+        assert _post(url, {"question": question["id"], "allow": "yes"}, cookie=cookie)[0] == 400
+        assert _post(url, {"question": "nope", "allow": True}, cookie=cookie)[0] == 409
+        assert client.said == []
+        assert _post(url, body, cookie=cookie, origin=base)[0] == 200
+        assert _text(_finished(chat)) == "allowed" and client.said == [True]
+        assert _post(url, body, cookie=cookie)[0] == 409  # answered once
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+class _Leaving(_Quick):
+    """Asks, then ends its turn without waiting for the answer."""
+
+    def __init__(self) -> None:
+        self.said: list[bool] = []
+
+    def run(self, chat: Chat, prompt: str, store: ChatStore) -> str:
+        chat.ask_person(tool="shell", detail="squeue --me", respond=self.said.append)
+        return "done"
+
+
+def test_a_question_still_open_when_the_turn_ends_is_told_no(tmp_path: Path) -> None:
+    client = _Leaving()
+    service = ChatService(ChatStore(tmp_path / "chats"), {"claude": client},
+                          lambda view: ("label", "[note]"))
+    chat, _ = service.ask(None, "claude", "Which jobs?", "")
+    events = _finished(chat)
+    assert client.said == [False]
+    said = next(event for event in events if event["type"] == "permission-answer")
+    assert said["by"] == "end" and said["allow"] is False
+    assert _kinds(events)[-1] == "end" and not chat.questions
 
 
 class _Broken(_Quick):

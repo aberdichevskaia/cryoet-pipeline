@@ -276,3 +276,25 @@ details summary { cursor: pointer; font-weight: 600; color: var(--muted); }
 }
 .chat-buttons { display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; }
 .chat-form .note { font-size: 12px; color: var(--muted); margin: 6px 0 0; }
+
+/* A client's permission question, answered with Allow or Deny. */
+.chat-permission {
+  border: 1px solid var(--accent); border-radius: 6px;
+  padding: 8px 10px; margin: 8px 0; font-size: 13px;
+}
+.chat-permission p { margin: 0 0 6px; }
+.chat-permission .title { font-weight: 600; }
+.chat-permission .reason, .chat-permission .path { color: var(--muted); }
+.chat-permission pre {
+  font-family: var(--mono); font-size: 12px; white-space: pre-wrap; word-break: break-all;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 4px;
+  padding: 6px 8px; margin: 0 0 6px; max-height: 260px; overflow: auto;
+}
+.chat-permission code { font-family: var(--mono); font-size: 12px; }
+.chat-permission .buttons { display: flex; gap: 6px; }
+.chat-permission .buttons .allow { border-color: var(--accent); }
+.chat-permission .answer { font-weight: 600; margin: 4px 0 0; }
+.chat-permission .answer.allowed { color: var(--accent); }
+.chat-permission .answer.denied { color: var(--muted); }
+.chat-messages .tools li.failed code { text-decoration: none; opacity: 0.8; }
+.chat-messages .tools .tool-error { display: block; color: var(--error); }

@@ -23,11 +23,12 @@ scripts/assistant
 | `scripts/assistant --model claude-sonnet-5-5` | starts another model; give a full model ID, not an alias |
 | `scripts/assistant --print-command` | shows what would run, and runs nothing |
 | `scripts/assistant -p "…" --permission-mode acceptEdits` | a headless run, as `scripts/run_cases.py` makes them: edits go through as a person who approves them would let them; only with `-p` |
+| `scripts/assistant -p --input-format stream-json --permission-prompt-tool stdio` | the results page's chat with Claude Code: the question on stdin, and what a session would ask the person comes out as a control request, which the page puts to them; only `stdio`, and the library as in a session |
 | `scripts/assistant --codex` | starts the assistant in Codex instead; `-c`, `--model` and `--print-command` work the same |
 | `scripts/assistant --codex --effort medium` | how much the model reasons; the assistant's Codex settings say high |
 | `scripts/assistant --codex -p "…" --permission-mode acceptEdits --json` | a headless run in Codex (`codex exec`), as `scripts/run_cases.py --codex` makes them: patches go through inside the repository, nothing is asked, and the guard refuses what a person would approve first |
 | `scripts/assistant --codex --login` | signs the assistant's Codex in, once; over SSH or on Linux without a display, uses a device code entered in your own computer's browser |
-| `scripts/assistant --codex --app-server` | Codex's app-server on stdin and stdout, set up as a headless run, for the results page's chat ([docs/dashboard.md](../docs/dashboard.md)); its client starts the threads and marks the guard's hooks trusted, which app-server needs |
+| `scripts/assistant --codex --app-server` | Codex's app-server on stdin and stdout, set up as a session, for the results page's chat ([docs/dashboard.md](../docs/dashboard.md)); its client starts the threads, marks the guard's hooks trusted, which app-server needs, and puts Codex's questions to the person with Allow and Deny |
 | `scripts/assistant --codex --login --browser-auth` | browser login, locally or through an SSH tunnel (below) |
 
 `export TOMOBEAR_ASSISTANT_BACKEND=codex`, in `~/.bashrc` say, makes Codex the

@@ -18,8 +18,9 @@ tunnel before it opens a browser, so that a port that answers is known to be thi
 server and not another program's.
 
 The chat (chat.py) is the only thing a page sends: POST /api/chat with a question,
-answered with its events as JSON lines while they come (application/x-ndjson), and
-POST /api/chat/<id>/stop. A POST needs the cookie too, JSON as its type, and, when
+answered with its events as JSON lines while they come (application/x-ndjson),
+POST /api/chat/<id>/stop, and POST /api/chat/<id>/permission with the person's Allow
+or Deny to a client's question. A POST needs the cookie too, JSON as its type, and, when
 the browser names the page it comes from (Origin), this server's own page: another
 site open in the same browser cannot ask in the person's name. GET
 /api/chat/<id>/events?after=n takes a stream up again, after a page was reloaded.
@@ -309,6 +310,14 @@ class ResultsHandler(BaseHTTPRequestHandler):
                 self._stream(chat, first)
             elif len(parts) == 4 and parts[:2] == ["api", "chat"] and parts[3] == "stop":
                 self._json(HTTPStatus.OK, chats.stop(parts[2]).summary())
+            elif len(parts) == 4 and parts[:2] == ["api", "chat"] and parts[3] == "permission":
+                # The person's Allow or Deny to a client's question, by its ID.
+                question, allow = body.get("question"), body.get("allow")
+                if not isinstance(question, str) or not isinstance(allow, bool):
+                    self._json(HTTPStatus.BAD_REQUEST,
+                               {"error": "send the question's ID and allow, true or false"})
+                    return
+                self._json(HTTPStatus.OK, chats.answer(parts[2], question, allow).summary())
             else:
                 raise KeyError(f"nothing to send to {url.path}")
         except ChatError as exc:

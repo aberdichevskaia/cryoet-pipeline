@@ -290,6 +290,44 @@ def test_a_person_gets_the_sites_library_and_a_headless_run_only_a_named_one(
     assert "--add-dir" not in launch("-p", "hello")
 
 
+def test_a_run_whose_questions_a_person_answers_gets_the_sites_library(
+    claude, codex, library, site_launcher, monkeypatch
+):
+    # The results page's chat: Claude Code with -p and its questions on stdio, and
+    # Codex's app-server, each asking the person what a session would.
+    monkeypatch.delenv("TOMOBEAR_LIBRARY")
+
+    def launch(*args: str) -> None:
+        result = subprocess.run(
+            ["bash", str(site_launcher), *args],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            env=dict(os.environ),
+        )
+        assert result.returncode == 0, result.stderr
+
+    launch("-p", "--input-format", "stream-json", "--permission-prompt-tool", "stdio")
+    _, passed = _noted(claude)
+    assert passed[passed.index("--add-dir") + 1] == str(library["snapshot"])
+    assert passed[passed.index("--permission-prompt-tool") + 1] == "stdio"
+    launch("--codex", "--app-server")
+    fields, _ = _noted(codex["calls"])
+    assert fields["TOMOBEAR_LIBRARY_SNAPSHOT"] == str(library["snapshot"])
+
+
+@pytest.mark.parametrize("args", [
+    ["--permission-prompt-tool", "mcp__page__ask"],
+    ["--permission-prompt-tool=mcp__page__ask"],
+    ["--permission-prompt-tool"],
+])
+def test_only_stdio_takes_claudes_questions(claude, args):
+    # An MCP tool could answer them in the person's place.
+    result = _launch("-p", "hello", *args, cwd=ROOT)
+    assert result.returncode == 2 and "only stdio" in result.stderr
+    assert not claude.exists()
+
+
 def test_print_command_shows_the_library(claude, library, monkeypatch):
     monkeypatch.setenv("TOMOBEAR_LIBRARY", str(library["root"]))
     result = _launch("--print-command", cwd=ROOT)
@@ -1741,13 +1779,14 @@ def test_a_codex_session_is_never_headless_whatever_the_shell_says(codex, monkey
     assert args[0] == "--no-daemon" and 'model_reasoning_effort="medium"' in args
 
 
-def test_the_app_server_is_set_up_as_a_headless_run(codex):
-    # The results page's chat starts it (src/tomobear/dashboard/chat.py) and starts
-    # its threads itself.
+def test_the_app_server_is_set_up_as_a_session(codex):
+    # The results page's chat starts it (src/tomobear/dashboard/chat.py), starts its
+    # threads itself and puts Codex's questions to the person: not a headless run,
+    # whose guard would refuse what the person approves.
     result = _launch("--codex", "--app-server", "--effort", "medium", cwd=ROOT)
     assert result.returncode == 0, result.stderr
     fields, args = _noted(codex["calls"])
-    assert fields["cwd"] == str(ROOT) and fields["TOMOBEAR_ASSISTANT_HEADLESS"] == "1"
+    assert fields["cwd"] == str(ROOT) and fields["TOMOBEAR_ASSISTANT_HEADLESS"] == ""
     assert fields["CODEX_HOME"] == str(codex["home"])
     assert fields["TOMOBEAR_ASSISTANT_REPO"] == str(ROOT)
     assert args[:4] == ["app-server", "--strict-config", "-c", 'model="gpt-6.1-sol"']

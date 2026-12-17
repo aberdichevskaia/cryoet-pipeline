@@ -276,18 +276,41 @@ function apply(event) {
     if (!turn.tools) {
       turn.tools = document.createElement("details");
       turn.tools.className = "tools";
+      turn.tools.dataset.count = "0";
+      turn.tools.dataset.failed = "0";
       turn.tools.append(document.createElement("summary"), document.createElement("ul"));
       messages.append(turn.tools);
     }
-    turn.toolCount += 1;
-    turn.tools.querySelector("summary").textContent =
-      `ran ${turn.toolCount} ${turn.toolCount === 1 ? "command" : "commands"}`;
+    turn.tools.dataset.count = String(Number(turn.tools.dataset.count) + 1);
+    countTools(turn.tools);
     const item = document.createElement("li");
+    if (event.id) item.dataset.tool = event.id;
     const code = document.createElement("code");
     code.textContent = event.detail ? `${event.name}: ${event.detail}` : event.name;
     item.append(code);
     turn.tools.querySelector("ul").append(item);
     turn.text = null; // text after a command starts a new paragraph block
+  } else if (event.type === "tool-error") {
+    // A command that failed or was refused: said under it, in the list.
+    const item = [...messages.querySelectorAll(".tools li")]
+      .find((one) => one.dataset.tool && one.dataset.tool === event.tool);
+    if (item) {
+      item.classList.add("failed");
+      const said = document.createElement("span");
+      said.className = "tool-error";
+      said.textContent = event.text;
+      item.append(said);
+      const tools = item.closest(".tools");
+      tools.dataset.failed = String(Number(tools.dataset.failed) + 1);
+      countTools(tools);
+    }
+  } else if (event.type === "permission") {
+    messages.append(questionBox(event));
+    if (chat.turn) chat.turn.text = null;
+  } else if (event.type === "permission-answer") {
+    const box = [...messages.querySelectorAll(".chat-permission")]
+      .find((one) => one.dataset.question === event.id);
+    if (box) answered(box, event);
   } else if (event.type === "note" || event.type === "error") {
     line(event.type, event.text);
     // Text after a note goes below it, not into the answer block above.
@@ -303,6 +326,104 @@ function apply(event) {
 function currentTurn() {
   if (!chat.turn) chat.turn = { text: null, tools: null, toolCount: 0, raw: "" };
   return chat.turn;
+}
+
+function countTools(tools) {
+  const count = Number(tools.dataset.count);
+  const failed = Number(tools.dataset.failed);
+  tools.querySelector("summary").textContent =
+    `ran ${count} ${count === 1 ? "command" : "commands"}`
+    + (failed ? `, ${failed} failed or refused` : "");
+}
+
+// ---- the client's questions: what a terminal would ask, asked here ---------------------------
+
+const ASKS = {
+  Bash: "to run a command",
+  Write: "to write a file",
+  Edit: "to change a file",
+  shell: "to run a command outside its sandbox",
+  patch: "to change files",
+  permissions: "for more permissions",
+};
+
+function questionBox(event) {
+  const box = document.createElement("div");
+  box.className = "chat-permission";
+  box.dataset.question = event.id;
+  const title = document.createElement("p");
+  title.className = "title";
+  title.textContent = `${LABEL[chat.provider] || "The assistant"} asks ${ASKS[event.tool] || `to use ${event.tool}`}`;
+  box.append(title);
+  if (event.reason) {
+    const reason = document.createElement("p");
+    reason.className = "reason";
+    reason.textContent = event.reason;
+    box.append(reason);
+  }
+  if (event.detail) {
+    const detail = document.createElement("pre");
+    detail.textContent = event.detail;
+    box.append(detail);
+  }
+  if (event.path) {
+    const path = document.createElement("p");
+    path.className = "path";
+    const code = document.createElement("code");
+    code.textContent = event.path;
+    path.append(document.createTextNode(event.tool === "shell" ? "in " : "path: "), code);
+    box.append(path);
+  }
+  const buttons = document.createElement("div");
+  buttons.className = "buttons";
+  for (const [label, allow] of [["Allow", true], ["Deny", false]]) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    button.className = allow ? "allow" : "deny";
+    button.addEventListener("click", () => answerQuestion(event.id, allow, box));
+    buttons.append(button);
+  }
+  box.append(buttons);
+  return box;
+}
+
+async function answerQuestion(id, allow, box) {
+  const buttons = box.querySelectorAll(".buttons button");
+  for (const button of buttons) button.disabled = true;
+  let said = null;
+  try {
+    const response = await fetch(`/api/chat/${encodeURIComponent(chat.id)}/permission`, {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question: id, allow }),
+    });
+    if (!response.ok) {
+      said = response.statusText;
+      try { said = (await response.json()).error || said; } catch { /* the status says it */ }
+    }
+  } catch (error) {
+    said = `The server did not answer: ${error.message}`;
+    for (const button of buttons) button.disabled = false;
+  }
+  // When it went through, the answer comes back in the stream and replaces the buttons.
+  if (said) {
+    const error = document.createElement("p");
+    error.className = "chat-error";
+    error.textContent = said;
+    box.append(error);
+  }
+}
+
+function answered(box, event) {
+  const buttons = box.querySelector(".buttons");
+  if (buttons) buttons.remove();
+  const said = document.createElement("p");
+  said.className = `answer ${event.allow ? "allowed" : "denied"}`;
+  said.textContent = event.allow ? "Allowed"
+    : event.by === "stop" ? "Not answered: Stop ended the answer"
+      : event.by === "end" ? "Not answered: the answer had ended" : "Denied";
+  box.append(said);
 }
 
 function line(kind, text) {

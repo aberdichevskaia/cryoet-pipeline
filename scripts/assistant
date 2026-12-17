@@ -17,8 +17,9 @@
 #     scripts/assistant --codex --login --with-api-key
 #                                            read an API key from stdin (API billing)
 #     scripts/assistant --codex --app-server Codex's app-server on stdin and stdout,
-#                                            set up as a headless run: for the
-#                                            results page's chat (docs/dashboard.md)
+#                                            set up as a session, whose questions
+#                                            the results page's chat puts to the
+#                                            person (docs/dashboard.md)
 #
 # --claude (the default) and --codex choose the client. TOMOBEAR_ASSISTANT_BACKEND=codex,
 # in ~/.bashrc say, makes Codex the default for a person who has only ChatGPT;
@@ -37,7 +38,10 @@
 #                           without it. Unset, a session for a person takes the
 #                           first site folder in LIBRARY_SITES that exists, and a
 #                           headless run (-p) takes none, so that an evaluation
-#                           reads the library only when it says so. The snapshot
+#                           reads the library only when it says so. A run whose
+#                           questions a person answers is a session here: -p with
+#                           --permission-prompt-tool stdio, and --app-server, both
+#                           the results page's chat. The snapshot
 #                           `current` names at the start is the one the session
 #                           reads, by its own name: assistant/library.md and its
 #                           path join the instructions, and TOMOBEAR_LIBRARY_ROOT
@@ -223,6 +227,7 @@ codex_at_least() {
 
 accept_edits=0
 headless=0
+answered=0
 json=0
 effort=
 forwarded=()
@@ -259,6 +264,25 @@ if [[ "$client" == claude ]]; then
                 echo "scripts/assistant: ${1%%=*} would undo what the assistant is started with" \
                     "(see the header of scripts/assistant); run claude itself for that" >&2
                 exit 2
+                ;;
+            --permission-prompt-tool | --permission-prompt-tool=*)
+                # stdio: the questions come to the program that started this, which puts
+                # them to the person (the results page's chat). Nothing else: an MCP
+                # server could answer them in the person's place.
+                if [[ "$1" == --permission-prompt-tool ]]; then value=${2:-}; else value=${1#*=}; fi
+                if [[ "$value" != stdio ]]; then
+                    echo "scripts/assistant: --permission-prompt-tool takes only stdio, whose" \
+                        "questions the program that started it puts to the person" >&2
+                    exit 2
+                fi
+                answered=1
+                if [[ "$1" == --permission-prompt-tool ]]; then
+                    forwarded+=("$1" "$2")
+                    shift 2
+                else
+                    forwarded+=("$1")
+                    shift
+                fi
                 ;;
             *)
                 if [[ "$1" == --app-server ]]; then
@@ -380,9 +404,6 @@ else
         echo "scripts/assistant: --effort takes a level such as medium or high, not '$effort'" >&2
         exit 2
     fi
-    # Nobody answers Codex's questions in the app-server's chat (it refuses them), so
-    # the library and the guard are a headless run's.
-    if ((app_server)); then headless=1; fi
     if ((login)); then
         if ((${#resume[@]} + ${#forwarded[@]} + ${#prompt_given[@]} + headless)); then
             echo "scripts/assistant: --login cannot be combined with a session or prompt" >&2
@@ -457,7 +478,7 @@ cd "$REPO"
 LIBRARY_SITES=(/fast/AG_Kudryashev/cryoet-library)
 unset TOMOBEAR_LIBRARY_ROOT TOMOBEAR_LIBRARY_SNAPSHOT
 library=${TOMOBEAR_LIBRARY-}
-if [[ -z "$library" ]] && ((!headless)); then
+if [[ -z "$library" ]] && ((!headless || answered)); then
     for site in "${LIBRARY_SITES[@]}"; do
         if [[ -d "$site" ]]; then
             library=$site
@@ -549,13 +570,14 @@ if ((app_server)); then
     # The results page's chat (src/tomobear/dashboard/chat.py) starts this and speaks
     # JSON-RPC to it on stdin and stdout: threads, turns, interrupts. app-server takes
     # neither -m nor -s nor --dangerously-bypass-hook-trust: the model comes as
-    # config, the chat asks for a read-only sandbox in each thread, and it marks the
-    # guard's hooks trusted itself (hooks.state in config.toml), as Codex's /hooks
-    # does, before every turn.
+    # config, the chat asks for a session's read-only sandbox in each thread, and it
+    # marks the guard's hooks trusted itself (hooks.state in config.toml), as Codex's
+    # /hooks does, before every turn. Not a headless run: the chat puts Codex's
+    # questions to the person, so the guard leaves patches and submissions to them,
+    # as in a session.
     before=(app-server)
     options=(--strict-config -c "model=$(toml_string "$model")")
     after=()
-    export TOMOBEAR_ASSISTANT_HEADLESS=1
 elif ((headless)); then
     # `codex exec` has no daemon and takes no -a, and whatever would ask is
     # refused. Codex 0.167.2 ran it with approval_policy "never" and says
