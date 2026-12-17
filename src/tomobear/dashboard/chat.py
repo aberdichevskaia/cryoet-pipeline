@@ -12,14 +12,25 @@ Both clients run with the assistant's setup from scripts/assistant, never as pla
 `claude` or `codex`: its instructions, skills, permission rules and guard
 (assistant/guard.py), no MCP servers and none of the person's claude.ai connectors.
 
-* Claude Code: one `scripts/assistant -p` per question, with
-  `--input-format stream-json --output-format stream-json --include-partial-messages
-  --permission-prompt-tool stdio`, and `--resume` with the session's ID for the next
-  one. What the assistant's rules would ask the person about in a terminal comes as
-  a `can_use_tool` control request; the page asks the person, and their answer goes
-  back on stdin (measured with Claude Code 2.1.339 on this Mac, 16 December 2026:
-  allowed ran, denied did not; deny rules and the guard refuse before any question).
-  Stopped by a signal.
+* Claude Code: one `scripts/assistant -p` per chat, with `--input-format stream-json
+  --output-format stream-json --include-partial-messages --permission-prompt-tool
+  stdio`, kept between the chat's questions: each question is the next line on its
+  stdin, as in a terminal session. Claude Code starts a login shell once per process
+  to take a snapshot of the person's shell setup, and each command then runs in a
+  plain `bash -c` that reads the snapshot (strace in Munich, 17 December 2026: the
+  snapshot 2.9 to 3.5 s, as it runs ~/.bashrc twice with its conda block; each
+  command after it 0.01 s; the client's start 2.6 s on a node that had read it
+  before). Started anew per question, it paid both on every question; kept, a second
+  question had its client in 0.0 s and its first command in 0.2 s, against 2.6 and
+  3.3 s (Munich, the same day). A process that has waited CLAUDE_WAIT_SECONDS for
+  its chat's next question ends, and so does the one that waited longest when more
+  than CLAUDE_MOST_WAITING wait; the chat's next question then starts one with
+  `--resume` and the session's ID. What the assistant's rules would ask the person
+  about in a terminal comes as a `can_use_tool` control request; the page asks the
+  person, and their answer goes back on stdin (measured with Claude Code 2.1.339 on
+  this Mac, 16 December 2026: allowed ran, denied did not; deny rules and the guard
+  refuse before any question). Stopped by a signal, which ends the process: the next
+  question resumes the session.
 * Codex: one `scripts/assistant --codex --app-server` for the server's life, spoken
   to over stdio (JSON-RPC): a thread per chat, in the read-only sandbox of a
   terminal session, `turn/start` per question, `turn/interrupt` to stop. Codex runs
@@ -87,6 +98,11 @@ NAME = re.compile(r"^[A-Za-z0-9_.+-]{1,200}$")
 STATUS_EVERY_SECONDS = 30.0
 REQUEST_SECONDS = 120.0
 STOP_GRACE_SECONDS = 5.0
+CLAUDE_WAIT_SECONDS = 20 * 60.0
+"""How long a chat's Claude Code waits for the chat's next question before it ends."""
+CLAUDE_MOST_WAITING = 3
+"""How many Claude Code processes may wait for a next question; the longest waiting
+ends first. One waiting held 99 MB in Munich (ps, 17 December 2026)."""
 
 
 class ChatError(RuntimeError):
@@ -366,18 +382,52 @@ class _Lines:
                 pass
 
 
+class _ClaudeProcess:
+    """One chat's `scripts/assistant -p`, kept between the chat's questions."""
+
+    def __init__(self, process: subprocess.Popen[str]) -> None:
+        self.process = process
+        self.stdin = _Lines(process.stdin)
+        self.errors: deque[str] = deque(maxlen=20)
+        self.reader = threading.Thread(target=lambda: self.errors.extend(
+            line.rstrip() for line in process.stderr or ()), daemon=True)
+        self.reader.start()
+        self.waiting_since: float | None = None
+        """time.monotonic() when it answered the chat's last question; None while it
+        answers one."""
+
+    def alive(self) -> bool:
+        return self.process.poll() is None
+
+    def end(self) -> None:
+        """Close its stdin, on which Claude Code ends; signal it if it does not."""
+
+        self.stdin.close()
+        try:
+            self.process.wait(STOP_GRACE_SECONDS)
+        except subprocess.TimeoutExpired:
+            ClaudeCode._signal(self.process)
+        self.reader.join(5)
+
+
 class ClaudeCode:
-    """`scripts/assistant -p` per question, streamed as JSON lines."""
+    """`scripts/assistant -p` per chat, streamed as JSON lines, kept between its questions."""
 
     name = "claude"
 
     def __init__(self, root: Path, *, launcher: Sequence[str] | None = None,
-                 environment: Callable[[], dict[str, str]] = client_environment) -> None:
+                 environment: Callable[[], dict[str, str]] = client_environment,
+                 wait_seconds: float = CLAUDE_WAIT_SECONDS,
+                 most_waiting: int = CLAUDE_MOST_WAITING) -> None:
         self.root = root
         self.launcher = list(launcher or [str(root / "scripts" / "assistant")])
         self.environment = environment
-        self._processes: dict[str, subprocess.Popen[str]] = {}
+        self.wait_seconds = wait_seconds
+        self.most_waiting = most_waiting
+        self._processes: dict[str, _ClaudeProcess] = {}
         self._guard = threading.Lock()
+        self._sweeper: threading.Thread | None = None
+        self._closed = threading.Event()
 
     def status(self) -> dict[str, Any]:
         environment = self.environment()
@@ -404,6 +454,46 @@ class ClaudeCode:
                 "plan": plan}
 
     def run(self, chat: Chat, prompt: str, store: ChatStore) -> str:
+        question = {"type": "user", "session_id": "", "parent_tool_use_id": None,
+                    "message": {"role": "user", "content": prompt}}
+        claude = self._waiting(chat)
+        if claude is None or not claude.alive() or not claude.stdin.send(question):
+            if claude is not None:  # it ended while it waited
+                self._forget(chat, claude)
+                claude.end()
+            claude = self._start(chat)
+            claude.stdin.send(question)
+        result: dict[str, Any] | None = None
+        try:
+            for line in claude.process.stdout or ():
+                if not line.strip():
+                    continue
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                result = self._event(chat, event, store, claude.process, claude.stdin) or result
+                if event.get("type") == "result":
+                    break  # answered: it waits for the chat's next question
+        finally:
+            if result is not None and not chat.stopping and claude.alive():
+                self._keep(claude)
+            else:
+                self._forget(chat, claude)
+                claude.end()
+        if chat.stopping:
+            return "stopped"
+        if result is None:
+            raise ChatError("Claude Code ended without an answer"
+                            + (f": {' '.join(claude.errors)}" if claude.errors else
+                               f" (exit {claude.process.returncode})"))
+        if result.get("is_error"):
+            raise ChatError(_first_lines(result.get("result") or result.get("subtype")))
+        return "done"
+
+    # -- the chats' processes --
+
+    def _start(self, chat: Chat) -> _ClaudeProcess:
         arguments = [*self.launcher, "-p", "--input-format", "stream-json",
                      "--output-format", "stream-json", "--verbose",
                      "--include-partial-messages", "--permission-prompt-tool", "stdio"]
@@ -413,42 +503,67 @@ class ClaudeCode:
                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.PIPE, text=True, bufsize=1,
                                    start_new_session=True)
+        claude = _ClaudeProcess(process)
         with self._guard:
-            self._processes[chat.id] = process
-        errors: deque[str] = deque(maxlen=20)
-        reader = threading.Thread(target=lambda: errors.extend(
-            line.rstrip() for line in process.stderr or ()), daemon=True)
-        reader.start()
-        stdin = _Lines(process.stdin)
-        stdin.send({"type": "user", "session_id": "", "parent_tool_use_id": None,
-                    "message": {"role": "user", "content": prompt}})
-        result: dict[str, Any] | None = None
-        try:
-            for line in process.stdout or ():
-                if not line.strip():
-                    continue
-                try:
-                    event = json.loads(line)
-                except ValueError:
-                    continue
-                result = self._event(chat, event, store, process, stdin) or result
-                if event.get("type") == "result":
-                    stdin.close()  # the question is answered: Claude Code ends
-            stdin.close()
-            process.wait()
-            reader.join(5)
-        finally:
+            self._processes[chat.id] = claude
+        return claude
+
+    def _waiting(self, chat: Chat) -> _ClaudeProcess | None:
+        """The chat's process if one waits for its next question, now answering it."""
+
+        with self._guard:
+            claude = self._processes.get(chat.id)
+            if claude is not None:
+                claude.waiting_since = None
+        return claude
+
+    def _forget(self, chat: Chat, claude: _ClaudeProcess) -> None:
+        with self._guard:
+            if self._processes.get(chat.id) is claude:
+                del self._processes[chat.id]
+
+    def _keep(self, claude: _ClaudeProcess) -> None:
+        """It waits for its chat's next question; past CLAUDE_MOST_WAITING waiting, the
+        one that waited longest ends."""
+
+        with self._guard:
+            claude.waiting_since = time.monotonic()
+            waiting = sorted((one.waiting_since, chat_id)
+                             for chat_id, one in self._processes.items()
+                             if one.waiting_since is not None)
+            ended = [self._processes.pop(chat_id)
+                     for _, chat_id in waiting[:max(0, len(waiting) - self.most_waiting)]]
+            if self._sweeper is None:
+                self._sweeper = threading.Thread(target=self._sweep, daemon=True,
+                                                 name="claude-sweeper")
+                self._sweeper.start()
+        for one in ended:
+            threading.Thread(target=one.end, daemon=True).start()
+
+    def _sweep(self) -> None:
+        """End the processes that waited wait_seconds for their chat's next question."""
+
+        while not self._closed.wait(min(30.0, max(0.05, self.wait_seconds / 4))):
+            now = time.monotonic()
             with self._guard:
-                self._processes.pop(chat.id, None)
-        if chat.stopping:
-            return "stopped"
-        if result is None:
-            raise ChatError("Claude Code ended without an answer"
-                            + (f": {' '.join(errors)}" if errors else
-                               f" (exit {process.returncode})"))
-        if result.get("is_error"):
-            raise ChatError(_first_lines(result.get("result") or result.get("subtype")))
-        return "done"
+                ended = [self._processes.pop(chat_id)
+                         for chat_id, one in list(self._processes.items())
+                         if one.waiting_since is not None
+                         and now - one.waiting_since >= self.wait_seconds]
+            for one in ended:
+                one.end()
+
+    def close(self) -> None:
+        """End every chat's process: the server is stopping."""
+
+        self._closed.set()
+        with self._guard:
+            ended = list(self._processes.values())
+            self._processes.clear()
+        for one in ended:
+            if one.waiting_since is None:
+                self._signal(one.process)  # still answering
+            one.end()
 
     def _event(self, chat: Chat, event: dict[str, Any], store: ChatStore,
                process: subprocess.Popen[str], stdin: _Lines) -> dict[str, Any] | None:
@@ -544,9 +659,9 @@ class ClaudeCode:
 
     def stop(self, chat: Chat) -> None:
         with self._guard:
-            process = self._processes.get(chat.id)
-        if process is not None:
-            threading.Thread(target=self._signal, args=(process,), daemon=True).start()
+            claude = self._processes.get(chat.id)
+        if claude is not None and claude.waiting_since is None:
+            threading.Thread(target=self._signal, args=(claude.process,), daemon=True).start()
 
 
 class _Turn:

@@ -911,10 +911,62 @@ of its own (job 45115354 on cpusrv82, gag-bin8, beside Anna's 45110467):
   `bash -c true`: about 1.45 s of it is the conda block of the person's `~/.bashrc`
   (`conda shell.bash hook` and `conda activate base`, about 0.7 s each). How each
   client starts its shell for a command, and whether that can skip the login
-  profile, is not checked yet.
+  profile, is not checked yet. (Checked the same day, in the next entry: neither
+  client runs a login shell per command; Claude Code ran one per question.)
 - Anna's own answers that morning (218 s with 10 commands and two permission
   questions, 274 s with 3 commands) had no times but the question's, so they cannot
   be taken apart.
 
 Tests: tests/test_dashboard_chat.py 34 (one new, two changed for the new events);
 6 of 6 mutants caught; 594 with the dashboard's other files and test_assistant.
+
+**2026-12-17: one Claude Code process per chat, not per question.** Anna chose the
+commands' shell as the first thing to speed up. strace on Munich nodes (execve with
+times, in short srun jobs: cpusrv31, cpusrv08, cpusrv122), with three commands per
+question through the chat's own client classes:
+
+- Claude Code 2.1.339 starts no login shell per command. Once per process it takes
+  a snapshot of the person's shell: `bash -c -l` that sources `~/.bashrc` again,
+  so Anna's conda block runs twice (`conda shell.bash hook` and `conda activate
+  base`, four calls of 0.6 to 0.7 s), 2.9 to 3.5 s in all, on the process's first
+  command. Each command after it is `bash -c "source <snapshot>; ..."`: 0.01 to
+  0.04 s. The guard hook is `/bin/sh -c python3 .../guard.py`: 0.06 s, but 2.2 s the
+  first time on a node where the environment's Python had not run yet. On a node it had not run on
+  before (cpusrv09, earlier the same day) the snapshot ran past Claude Code's 10 s
+  limit and was killed; a message in Claude Code's binary says it then runs each
+  command in a login shell, which was not measured further.
+- The chat started `scripts/assistant -p` for every question, so every question paid
+  the client's start (2.6 s on a node that had run it before) and the snapshot
+  again: in a second question the first command took 3.3 s, the next ones 0.2 to
+  1.2 s.
+- Codex 0.175.0 takes its snapshot once per thread (`bash -lc`, 2.55 s, the same
+  conda calls); each command then runs as `bash -c` in its sandbox (bwrap), with
+  the guard hook before it, 0.1 to 0.2 s for all of it. The 1.0 to 2.4 s per
+  command in the morning's chat were not seen again (`pwd` 0.2 s, then 0.0 s); what
+  they were is not known.
+- In both, the commands see the environment the server was started in: `which
+  python3` gives cryoet-pipeline's, and CONDA_DEFAULT_ENV is cryoet-pipeline, in
+  spite of the `conda activate base` in `~/.bashrc`.
+
+So `ClaudeCode` in `src/tomobear/dashboard/chat.py` now keeps one process per chat:
+each question is the next line on its stdin (Claude Code reads questions until its
+stdin closes, and sends an init for each: checked on the Mac with two questions to
+one process, the second's `pwd` in 0.02 s against 3.3 s). A process ends after 20
+minutes without a question (`CLAUDE_WAIT_SECONDS`), when more than three wait
+(`CLAUDE_MOST_WAITING`, the one that waited longest first), on Stop, or when the
+server stops (`scripts/serve_results.py` closes both clients); the chat's next
+question then starts one with `--resume`, as before. A process found gone is
+started again. One waiting held 99 MB.
+
+Munich, cpusrv122, the same two questions of three commands in one chat: the second
+question had its client in 0.0 s and its first command in 0.2 s (against 2.6 and
+3.3 s), its third command done at 3.9 s against 11.0 s; one snapshot for both
+questions. The first
+question on that node, which had not run Claude Code before, still took 24.9 s to
+start and 6.0 s for its first command. The page itself was not opened for this
+check; Anna's server (job 45110467) runs the old code until it is started again.
+
+Tests: tests/test_dashboard_chat.py 38 (the stand-in answers each question on its
+stdin and says when it ended; four new: the waiting time, the limit, a process gone
+while it waited, closing; the stop test and the resume test changed); 8 of 8
+mutants caught; 598 with the dashboard's other files and test_assistant.

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import stat
 import sys
 import threading
@@ -19,6 +20,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -45,13 +47,13 @@ KEYS = {"ANTHROPIC_API_KEY": "sk-ant-test", "ANTHROPIC_AUTH_TOKEN": "t",
 FAKE_CLAUDE = r'''
 import json, os, signal, sys, time
 mode = os.environ.get("FAKE_MODE", "ok")
-# --input-format stream-json: the question is the first line on stdin.
-question = json.loads(sys.stdin.readline())
-with open(os.environ["FAKE_CALLS"], "a") as calls:
-    calls.write(json.dumps({"argv": sys.argv[1:], "prompt": question["message"]["content"],
-        "keys": sorted(k for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
-                                   "OPENAI_API_KEY", "CODEX_API_KEY") if k in os.environ)})
-                + "\n")
+def record(question):
+    with open(os.environ["FAKE_CALLS"], "a") as calls:
+        calls.write(json.dumps({"argv": sys.argv[1:], "pid": os.getpid(),
+            "prompt": question["message"]["content"],
+            "keys": sorted(k for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
+                                       "OPENAI_API_KEY", "CODEX_API_KEY") if k in os.environ)})
+                    + "\n")
 def say(event):
     print(json.dumps(event), flush=True)
 def heard(line):
@@ -66,63 +68,77 @@ def interrupted(*_):
 signal.signal(signal.SIGINT, interrupted)
 resumed = "--resume" in sys.argv
 session = sys.argv[sys.argv.index("--resume") + 1] if resumed else "session-1"
-if mode == "timed":
-    time.sleep(0.3)  # the client starting, before its init
-say({"type": "system", "subtype": "init", "session_id": session,
-     "apiKeySource": "ANTHROPIC_API_KEY" if mode == "apikey" else "none"})
-if mode == "apikey":
-    time.sleep(30)
-    sys.exit(0)
 def delta(text):
     say({"type": "stream_event", "event": {"type": "content_block_delta", "index": 0,
          "delta": {"type": "text_delta", "text": text}}})
-say({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1",
-     "name": "Bash", "input": {"command": "python3 scripts/show_project.py lane.toml"}}]}})
-say({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1",
-     "is_error": True, "content": "Exit code 2\nls: outputs/hiv/mra: No such file"}]}})
-if mode == "timed":
-    say({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t3",
-         "name": "Bash", "input": {"command": "squeue --me"}}]}})
-    time.sleep(0.6)  # the command running
-    say({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t3",
-         "is_error": False, "content": "JOBID ..."}]}})
-if mode == "guard":
-    say({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t2",
-         "name": "Bash", "input": {"command": "echo echo probe-ok | bash"}}]}})
-    say({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t2",
-         "is_error": True, "content": 'PreToolUse:Bash hook error: [python3 "$CLAUDE_PROJECT_DIR/'
-         'assistant/guard.py"]: Blocked by assistant/guard.py: `bash` with nothing to run'}]}})
-if mode == "ask":
-    asked = {"command": "touch outputs/x", "description": "Create x"}
-    say({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t2",
-         "name": "Bash", "input": asked}]}})
-    # A request the page has no answer for, then the permission question, as measured.
-    say({"type": "control_request", "request_id": "r0", "request": {"subtype": "mcp_message"}})
-    say({"type": "control_request", "request_id": "r1", "request": {
-         "subtype": "can_use_tool", "tool_name": "Bash", "display_name": "Bash",
-         "input": asked, "description": "Create x", "blocked_path": "/elsewhere/outputs/x",
-         "permission_suggestions": [], "tool_use_id": "t2"}})
-    for line in sys.stdin:
-        heard(line)
-        message = json.loads(line)
-        if message.get("type") == "control_response" \
-                and message["response"].get("request_id") == "r1":
-            break
-    allowed = message["response"]["response"]["behavior"] == "allow"
-    say({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t2",
-         "is_error": not allowed, "content": "" if allowed
-         else message["response"]["response"]["message"]}]}})
-    delta("allowed. " if allowed else "denied. ")
-delta("TS_01 is at ")
-if mode == "slow":
-    time.sleep(30)
-delta("extract-particles.")
-say({"type": "assistant", "message": {"content": [{"type": "text", "text": "whole"}]}})
-say({"type": "result", "subtype": "success", "is_error": False, "result": "done",
-     "session_id": session})
+def answer(first):
+    if mode == "timed" and first:
+        time.sleep(0.3)  # the client starting, before its init
+    # Each question has its init, the process's first and every later one (Claude Code
+    # 2.1.339 on the Mac, 17 December 2026).
+    say({"type": "system", "subtype": "init", "session_id": session,
+         "apiKeySource": "ANTHROPIC_API_KEY" if mode == "apikey" else "none"})
+    if mode == "apikey":
+        time.sleep(30)
+        sys.exit(0)
+    say({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1",
+         "name": "Bash", "input": {"command": "python3 scripts/show_project.py lane.toml"}}]}})
+    say({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1",
+         "is_error": True, "content": "Exit code 2\nls: outputs/hiv/mra: No such file"}]}})
+    if mode == "timed":
+        say({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t3",
+             "name": "Bash", "input": {"command": "squeue --me"}}]}})
+        time.sleep(0.6)  # the command running
+        say({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t3",
+             "is_error": False, "content": "JOBID ..."}]}})
+    if mode == "guard":
+        say({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t2",
+             "name": "Bash", "input": {"command": "echo echo probe-ok | bash"}}]}})
+        say({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t2",
+             "is_error": True, "content": 'PreToolUse:Bash hook error: [python3 '
+             '"$CLAUDE_PROJECT_DIR/assistant/guard.py"]: Blocked by assistant/guard.py: '
+             '`bash` with nothing to run'}]}})
+    if mode == "ask":
+        asked = {"command": "touch outputs/x", "description": "Create x"}
+        say({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t2",
+             "name": "Bash", "input": asked}]}})
+        # A request the page has no answer for, then the permission question, as measured.
+        say({"type": "control_request", "request_id": "r0", "request": {"subtype": "mcp_message"}})
+        say({"type": "control_request", "request_id": "r1", "request": {
+             "subtype": "can_use_tool", "tool_name": "Bash", "display_name": "Bash",
+             "input": asked, "description": "Create x", "blocked_path": "/elsewhere/outputs/x",
+             "permission_suggestions": [], "tool_use_id": "t2"}})
+        for line in sys.stdin:
+            heard(line)
+            message = json.loads(line)
+            if message.get("type") == "control_response" \
+                    and message["response"].get("request_id") == "r1":
+                break
+        allowed = message["response"]["response"]["behavior"] == "allow"
+        say({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t2",
+             "is_error": not allowed, "content": "" if allowed
+             else message["response"]["response"]["message"]}]}})
+        delta("allowed. " if allowed else "denied. ")
+    delta("TS_01 is at ")
+    if mode == "slow":
+        time.sleep(30)
+    delta("extract-particles.")
+    say({"type": "assistant", "message": {"content": [{"type": "text", "text": "whole"}]}})
+    say({"type": "result", "subtype": "success", "is_error": False, "result": "done",
+         "session_id": session})
+# --input-format stream-json: each question is a line on stdin, answered in turn, and
 # Claude Code reads on until its stdin closes.
+first = True
 for line in sys.stdin:
-    heard(line)
+    message = json.loads(line)
+    if message.get("type") == "user":
+        record(message)
+        answer(first)
+        first = False
+    else:
+        heard(line)
+with open(os.environ["FAKE_CALLS"] + ".ended", "a") as ended:
+    ended.write(f"{os.getpid()}\n")
 '''
 
 FAKE_CODEX = r'''
@@ -318,11 +334,24 @@ def test_a_chat_is_kept_readable_by_its_owner_only_with_its_text_joined(tmp_path
 # ---- Claude Code ------------------------------------------------------------------------
 
 
-def _claude(tmp_path: Path, mode: str = "ok") -> tuple[ChatService, Path]:
+_OPENED: list[ClaudeCode] = []
+
+
+@pytest.fixture(autouse=True)
+def _close_claudes():
+    """Each test's Claude Code stand-ins wait for a next question: end them after it."""
+
+    yield
+    while _OPENED:
+        _OPENED.pop().close()
+
+
+def _claude(tmp_path: Path, mode: str = "ok", **options: Any) -> tuple[ChatService, Path]:
     calls = tmp_path / "claude-calls"
     client = ClaudeCode(ROOT, launcher=_script(tmp_path, "fake_claude.py", FAKE_CLAUDE),
                         environment=_environment(tmp_path, FAKE_MODE=mode,
-                                                 FAKE_CALLS=str(calls)))
+                                                 FAKE_CALLS=str(calls)), **options)
+    _OPENED.append(client)
     service = ChatService(ChatStore(tmp_path / "chats"), {"claude": client},
                           lambda view: (f"label {view}", f"[note about {view}]"))
     return service, calls
@@ -365,7 +394,26 @@ def _joined(events: list[dict]) -> list[dict]:
     return joined
 
 
-def test_claude_answers_and_the_next_question_resumes_its_session(tmp_path: Path) -> None:
+def _calls(calls: Path) -> list[dict]:
+    return [json.loads(line) for line in calls.read_text().splitlines()]
+
+
+def _ended(calls: Path, pid: int, timeout: float = 10) -> bool:
+    """Whether the stand-in with this pid ended on its stdin closing, within timeout."""
+
+    path = calls.with_name(calls.name + ".ended")
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if path.exists() and str(pid) in path.read_text().split():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def test_claude_answers_and_the_next_question_goes_to_the_same_process(tmp_path: Path) -> None:
+    # 17 December 2026, strace in Munich: Claude Code takes its shell snapshot, a login
+    # shell of 2.9 to 3.5 s, once per process, and the client starts in 2.6 s; one
+    # process per question paid both on every question.
     service, calls = _claude(tmp_path)
     chat, first = service.ask(None, "claude", "Where is TS_01?", "series/TS_01")
     assert first == 0
@@ -380,20 +428,79 @@ def test_claude_answers_and_the_next_question_resumes_its_session(tmp_path: Path
     assert _text(events) == "TS_01 is at extract-particles."  # not the whole message again
     assert events[-1]["state"] == "done" and chat.session == "session-1"
     service.ask(chat.id, "claude", "And its CTF?", "ctf/TS_01")
-    _finished(chat)
-    first_call, second_call = [json.loads(line) for line in calls.read_text().splitlines()]
+    again = _finished(chat)[len(events):]
+    assert _kinds(again) == _kinds(events) and again[-1]["state"] == "done"
+    first_call, second_call = _calls(calls)
+    assert first_call["pid"] == second_call["pid"]  # the same process answered both
     assert first_call["keys"] == [] and second_call["keys"] == []
     assert first_call["prompt"] == "[note about series/TS_01]\n\nWhere is TS_01?"
-    assert "--resume" not in first_call["argv"]
-    assert second_call["argv"][second_call["argv"].index("--resume") + 1] == "session-1"
-    argv = second_call["argv"]
+    assert second_call["prompt"] == "[note about ctf/TS_01]\n\nAnd its CTF?"
+    argv = first_call["argv"]
+    assert "--resume" not in argv
     assert argv[argv.index("--input-format") + 1] == "stream-json"
     assert argv[argv.index("--output-format") + 1] == "stream-json"
     assert argv[argv.index("--permission-prompt-tool") + 1] == "stdio"
     for option in ("-p", "--verbose", "--include-partial-messages"):
         assert option in argv
+    assert not _ended(calls, first_call["pid"], timeout=0.5)  # it waits for the next
     stored = json.loads((service.store.folder / f"{chat.id}.json").read_text())
     assert stored["session"] == "session-1" and stored["title"] == "Where is TS_01?"
+
+
+def test_a_claude_that_waited_too_long_ends_and_the_next_question_resumes(
+        tmp_path: Path) -> None:
+    service, calls = _claude(tmp_path, wait_seconds=1.5)
+    chat, _ = service.ask(None, "claude", "Where is TS_01?", "")
+    _finished(chat)
+    [first_call] = _calls(calls)
+    assert not _ended(calls, first_call["pid"], timeout=0.6)  # still waiting, sweeps past
+    assert _ended(calls, first_call["pid"])  # its stdin closed after 1.5 s of waiting
+    count = len(chat.events)
+    service.ask(chat.id, "claude", "And its CTF?", "")
+    assert _finished(chat)[-1]["state"] == "done" and len(chat.events) > count
+    second_call = _calls(calls)[1]
+    assert second_call["pid"] != first_call["pid"]
+    assert second_call["argv"][second_call["argv"].index("--resume") + 1] == "session-1"
+
+
+def test_past_the_most_waiting_the_claude_that_waited_longest_ends(tmp_path: Path) -> None:
+    service, calls = _claude(tmp_path, most_waiting=1)
+    older, _ = service.ask(None, "claude", "Where is TS_01?", "")
+    _finished(older)
+    newer, _ = service.ask(None, "claude", "Where is TS_02?", "")
+    _finished(newer)
+    older_call, newer_call = _calls(calls)
+    assert _ended(calls, older_call["pid"])
+    assert not _ended(calls, newer_call["pid"], timeout=0.5)
+    service.ask(older.id, "claude", "And its CTF?", "")
+    _finished(older)
+    again = _calls(calls)[2]
+    assert again["pid"] not in (older_call["pid"], newer_call["pid"])
+    assert "--resume" in again["argv"]
+    assert _ended(calls, newer_call["pid"])  # now it waited longest
+
+
+def test_a_claude_gone_while_it_waited_is_started_again(tmp_path: Path) -> None:
+    service, calls = _claude(tmp_path)
+    chat, _ = service.ask(None, "claude", "Where is TS_01?", "")
+    _finished(chat)
+    [first_call] = _calls(calls)
+    os.kill(first_call["pid"], signal.SIGKILL)  # killed from outside, say
+    service.clients["claude"]._processes[chat.id].process.wait(10)
+    count = len(chat.events)
+    service.ask(chat.id, "claude", "And its CTF?", "")
+    assert _finished(chat)[-1]["state"] == "done" and len(chat.events) > count
+    second_call = _calls(calls)[1]
+    assert second_call["pid"] != first_call["pid"] and "--resume" in second_call["argv"]
+
+
+def test_closing_the_client_ends_each_chats_claude(tmp_path: Path) -> None:
+    service, calls = _claude(tmp_path)
+    for question in ("Where is TS_01?", "Where is TS_02?"):
+        chat, _ = service.ask(None, "claude", question, "")
+        _finished(chat)
+    service.clients["claude"].close()
+    assert all(_ended(calls, call["pid"]) for call in _calls(calls))
 
 
 def test_claude_with_an_api_key_is_stopped_before_it_answers(tmp_path: Path) -> None:
@@ -407,7 +514,7 @@ def test_claude_with_an_api_key_is_stopped_before_it_answers(tmp_path: Path) -> 
 
 
 def test_stop_ends_a_claude_answer_and_says_so(tmp_path: Path) -> None:
-    service, _ = _claude(tmp_path, mode="slow")
+    service, calls = _claude(tmp_path, mode="slow")
     chat, _ = service.ask(None, "claude", "Tell me everything.", "")
     deadline = time.monotonic() + 10
     while "text" not in _kinds(chat.events) and time.monotonic() < deadline:
@@ -419,6 +526,15 @@ def test_stop_ends_a_claude_answer_and_says_so(tmp_path: Path) -> None:
     assert events[-1]["state"] == "stopped"
     assert "extract-particles." not in _text(events)
     assert not any("proceed" in event.get("text", "") for event in events)
+    # Stop ended its process: the next question starts one that resumes the session.
+    service.ask(chat.id, "claude", "Just the series.", "")
+    deadline = time.monotonic() + 10
+    while len(_calls(calls)) < 2 and time.monotonic() < deadline:
+        time.sleep(0.05)
+    first_call, second_call = _calls(calls)
+    assert second_call["pid"] != first_call["pid"] and "--resume" in second_call["argv"]
+    service.stop(chat.id)
+    assert _finished(chat)[-1]["state"] == "stopped"
 
 
 def _asked(chat: Chat) -> dict:

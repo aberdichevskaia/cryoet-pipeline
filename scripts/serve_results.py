@@ -378,9 +378,9 @@ def main(argv: list[str] | None = None) -> int:
         pass
     finally:
         server.server_close()
-        codex = chat.clients.get("codex") if chat is not None else None
-        if isinstance(codex, Codex):
-            codex.close()
+        for client in (chat.clients.values() if chat is not None else ()):
+            if isinstance(client, (ClaudeCode, Codex)):
+                client.close()  # each chat's Claude Code, Codex's app-server
         if record is not None and handshake is not None:
             # Only while the record is still this server's: a new server for the
             # lane, started while this one ends, has written its own there.
