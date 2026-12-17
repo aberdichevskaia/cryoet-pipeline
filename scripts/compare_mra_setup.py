@@ -36,7 +36,9 @@ the setup of today can make it again:
   global_full_box where that left the full box, as for RyR1's 52 px; another dim
   is not compared, the port does not bin.
 
-Projects with symmetry or an axis offset are not compared: the port models neither.
+Projects with an axis offset are not compared: the port does not move the particles
+to the symmetry axis. Their symmetry is compared since 2026-12-16 ('cN'; the port's
+setup symmetrizes as Dynamo's iterations do; a project set up with 'dN' is refused).
 On max (2026-11-02, before the older setups were read so and before the seeds were
 averaged as the MEX turns), of 41 projects 39 were compared: the tables, masks,
 seeds' particles and map seeds of all matched, the searches of all but the older
@@ -174,6 +176,8 @@ def _options(variables: dict[str, Any], export: Path) -> dict[str, Any]:
     options["reference_file"] = path("reference_file")
     options["mask_file"] = path("mask_file")
     options["classification_mask_file"] = path("classification_mask_file")
+    if str(variables.get("symmetry", "c1")) != "c1":
+        options["symmetry"] = str(variables["symmetry"])
     return options
 
 
@@ -217,6 +221,10 @@ def compare(ours: MraPlan, theirs: MraPlan) -> tuple[list[str], bool]:
                 and np.array_equal(ours.classification_mask, theirs.classification_mask))
         check("classifying", same, "the classification mask: "
               + ("identical" if same else "not the same, or in one of the two only"))
+    if ours.symmetry is not None or theirs.symmetry is not None:
+        check("symmetry", ours.symmetry == theirs.symmetry,
+              f"ours {ours.symmetry or 'c1 throughout'}, Dynamo's "
+              f"{theirs.symmetry or 'c1 throughout'}")
     pairs = zip(ours.settings, theirs.settings, strict=False)  # the counts are checked below
     searches = [number for number, (a, b) in enumerate(pairs, 1) if a != b]
     check("searches", len(ours.settings) == len(theirs.settings) and not searches
@@ -294,8 +302,8 @@ def main() -> int:
         shown = {name: value for name, value in variables.items()
                  if name not in ("project", "cores")}
         print(f"  variables      {shown}")
-        if str(variables.get("symmetry", "c1")) != "c1" or any(variables.get("axis_offset", [])):
-            print("  not compared: symmetry or an axis offset, which the port does not model")
+        if any(variables.get("axis_offset", [])):
+            print("  not compared: an axis offset, which the port does not model")
             continue
         try:
             options = _options(variables, export)

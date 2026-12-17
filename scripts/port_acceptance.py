@@ -11,7 +11,9 @@ no difference compounds, as one does through the class averages of a free run
 starting reference (results/ite_N/starting_values; where missing, the iteration
 before's refined table and average, which they are), the soft mask and the
 iteration's card. They go through `dynamo_mra.mra_iteration` as in a pipeline run:
-the box resized to the card's dim, each reference prepared, every channel's search,
+the box resized to the card's dim, each reference symmetrized when the card's sym is
+not c1 (with its starting Fourier coverage, fmask_starting_reference, where Dynamo
+wrote it, else the iteration before's fmask_average) and prepared, every channel's search,
 the shifts brought back to the box, the assignment by the highest CC: Dynamo's column
 10, or, in a project whose classification mask (settings/mask_classification.em) is
 not its alignment mask, column 11, each particle's CC computed again under that mask
@@ -24,7 +26,8 @@ given: the CPU path) or torch on cuda (the job's GPUs), cpu or mps, float32 unle
 For each iteration it prints
 
 - each reference and the search mask as we prepare them, against Dynamo's own
-  (starting_reference_transformed, mask_transformed), where Dynamo wrote them;
+  (starting_reference_transformed, mask_transformed), where Dynamo wrote them, the
+  references symmetrized first in a round with a symmetry;
 - how far the searches end from Dynamo's poses: rotation (deg), shift (px), CC;
 - every search ending more than 0.1 deg or 0.1 px from Dynamo's pose, with three
   CCs: ours, Dynamo's, and ours at Dynamo's orientation with its shift searched
@@ -42,7 +45,8 @@ For each iteration it prints
 - the sample's classes against Dynamo's;
 - unless --skip-averages, the averaging on every particle: each class averaged
   from Dynamo's own poses and members, against Dynamo's average inside r = n/2 - 2,
-  and the classes assigned from Dynamo's own CCs, against its classes;
+  its Fourier coverage against Dynamo's fmask_average, voxel for voxel, where Dynamo
+  wrote it, and the classes assigned from Dynamo's own CCs, against its classes;
 - the search's time, per search and per candidate orientation, beside the
   project's own for the whole iteration (its averaging included) on the cores its
   card names. The numpy kernel starts its processes once per channel, which a
@@ -59,7 +63,7 @@ An iteration passes when
 - every sampled particle outside Dynamo's class ties between the two channels in
   Dynamo's own CCs (column 11's with a classification mask);
 - the references and the search mask are prepared as Dynamo prepares them;
-- the averaging, where run, matches Dynamo's.
+- the averaging, where run, matches Dynamo's, the coverages in every voxel.
 The check passes when every iteration does; it prints PASS or FAIL last and exits 1
 on FAIL.
 
@@ -81,7 +85,7 @@ from typing import Any
 import numpy as np
 
 from tomobear.backends import dynamo_search as core
-from tomobear.dynamo_mra import assign, mra_iteration
+from tomobear.dynamo_mra import _project_average, assign, mra_iteration
 from tomobear.dynamo_mra_project import MraPlan, plan_from_dynamo, torch_search
 from tomobear.reports.dynamo_project import DYNAMO_TIME, read_em, read_map, read_table
 
@@ -123,6 +127,9 @@ class Iteration:
     """Each channel's reference as Dynamo prepared it, where it wrote it."""
     mask: np.ndarray | None
     """The search mask as Dynamo prepared it, where it wrote it."""
+    fmasks: dict[int, np.ndarray] | None = None
+    """Each channel's starting Fourier coverage, as Dynamo symmetrized its reference
+    with it; None in iteration 1 without Dynamo's file: full, as the setup writes it."""
 
 
 def _angle(first: np.ndarray, second: np.ndarray) -> float:
@@ -155,7 +162,7 @@ def _read_iteration(project: Path, plan: MraPlan, number: int) -> Iteration:
     channels = [int(value) for value in listed.read_text().split()]
     starting = here / "starting_values"
     before = project / "results" / f"ite_{number - 1:04d}" / "averages"
-    starts, references, refined, transformed = {}, {}, {}, {}
+    starts, references, refined, transformed, fmasks = {}, {}, {}, {}, {}
     for channel in channels:
         name = f"ref_{channel:03d}_ite_{number:04d}"
         answer = here / "averages" / f"refined_table_{name}.tbl"
@@ -184,9 +191,15 @@ def _read_iteration(project: Path, plan: MraPlan, number: int) -> Iteration:
         path = starting / f"starting_reference_transformed_{name}.em"
         if path.exists():
             transformed[channel] = read_em(path).astype(float)
+        path = starting / f"fmask_starting_reference_{name}.em"
+        if not path.exists() and number > 1:
+            path = before / f"fmask_average_{earlier}.em"
+        if path.exists():
+            fmasks[channel] = read_em(path).astype(float)
     path = starting / f"mask_transformed_ite_{number:04d}.em"
     mask = read_em(path).astype(float) if path.exists() else None
-    return Iteration(number, channels, starts, references, refined, transformed, mask)
+    return Iteration(number, channels, starts, references, refined, transformed, mask,
+                     fmasks or None)
 
 
 def _candidates(settings: core.SearchSettings, start: np.ndarray, found: np.ndarray) -> int:
@@ -236,10 +249,16 @@ def _prepared(iteration: Iteration, plan: MraPlan) -> tuple[list[str], list[str]
         if differ:
             failures.append(f"the search mask differs from Dynamo's in {differ} voxels")
     worst = {}
+    symmetry = plan.symmetry_at(iteration.number)
     for channel, theirs in iteration.transformed.items():
         reference = iteration.references[channel]
-        ours = core.prepare_reference(core.resize_box(reference, small) if small else reference,
-                                      binary, inner)
+        reference = core.resize_box(reference, small) if small else reference
+        if symmetry != core.NO_SYMMETRY:
+            coverage = (iteration.fmasks or {}).get(channel)
+            if coverage is not None and small:
+                coverage = core.resize_mask(coverage, small)
+            reference = core.symmetrize(reference, symmetry, fmask=coverage)
+        ours = core.prepare_reference(reference, binary, inner)
         if ours.shape != theirs.shape:
             failures.append(f"channel {channel}'s reference is {ours.shape[0]}^3, Dynamo's "
                             f"{theirs.shape[0]}^3")
@@ -290,14 +309,23 @@ def _averages(iteration: Iteration, plan: MraPlan, project: Path) -> tuple[list[
             continue
         table = tables[channel]
         rows = table[table[:, CLASS] == channel] if mra else table[table[:, AVERAGED] == 1]
-        particles = (_particle(folder, int(tag)) for tag in rows[:, TAG])
+        particles = [_particle(folder, int(tag)) for tag in rows[:, TAG]]
         tilts = [_tilts(row) for row in rows]
         if mra:
-            ours = core.average_class(particles, rows[:, ANGLES], rows[:, SHIFT], tilts,
-                                      plan.soft_mask, fmin=1).average
+            made = core.average_class(particles, rows[:, ANGLES], rows[:, SHIFT], tilts,
+                                      plan.soft_mask, fmin=1)
         else:
-            ours = core.average_particles(particles, rows[:, ANGLES], rows[:, SHIFT], tilts,
-                                          plan.soft_mask)[0]
+            made = _project_average(particles, rows[:, ANGLES], rows[:, SHIFT], tilts,
+                                    plan.soft_mask)
+        ours = made.average
+        coverage = path.with_name(path.name.replace("average_", "fmask_average_", 1))
+        if coverage.exists():
+            differ = int(np.sum(made.fmask != (read_em(coverage) > 0.5)))
+            lines.append(f"class {channel}'s Fourier coverage: {differ} voxels differ from "
+                         "Dynamo's fmask_average")
+            if differ:
+                failures.append(f"class {channel}'s Fourier coverage differs from Dynamo's in "
+                                f"{differ} voxels")
         theirs = read_em(path).astype(float)
         correlation = float(np.corrcoef(ours[inside], theirs[inside])[0, 1])
         ratio = float(ours[inside].std() / theirs[inside].std())
@@ -350,10 +378,12 @@ def check(iteration: Iteration, plan: MraPlan, project: Path, sample: np.ndarray
     starts = {channel: (np.array([iteration.starts[channel][tag][ANGLES] for tag in tags]),
                         np.array([iteration.starts[channel][tag][SHIFT] for tag in tags]))
               for channel in channels}
+    symmetry = plan.symmetry_at(number)
     step = mra_iteration([volumes[tag] for tag in tags], iteration.references, starts, tilts,
                          plan.soft_mask, settings, fmin=1, workers=workers, search=timed,
                          assembly="mra" if plan.mra[number - 1] else "project",
-                         classification_mask=plan.classification_mask)
+                         classification_mask=plan.classification_mask, symmetry=symmetry,
+                         fmasks=iteration.fmasks)
     searching = spent
 
     truth = {channel: _by_tag(iteration.refined[channel]) for channel in channels}
@@ -394,7 +424,7 @@ def check(iteration: Iteration, plan: MraPlan, project: Path, sample: np.ndarray
             {channel: (np.array([row[ANGLES] for row in rows]),
                        np.array([row[SHIFT] for row in rows]))},
             [_tilts(row) for row in rows], plan.soft_mask, fixed, workers=workers,
-            search=search, assembly="mra")
+            search=search, assembly="mra", symmetry=symmetry, fmasks=iteration.fmasks)
         for entry, at_theirs in zip(away, again.searches[channel].correlations, strict=True):
             _, tag, apart_degrees, apart_pixels, ours, theirs = entry
             kind = _kind(ours, theirs, float(at_theirs))
@@ -427,8 +457,10 @@ def check(iteration: Iteration, plan: MraPlan, project: Path, sample: np.ndarray
             ours = step.searches[channel].classification
             rows = [truth[channel][tag] for tag in tags]
             theirs = np.array([row[CLASSIFICATION_CC] for row in rows])
+            classifying = (core.symmetrize(iteration.references[channel], symmetry)
+                           if symmetry != core.NO_SYMMETRY else iteration.references[channel])
             at_theirs = core.classification_ccs([volumes[tag] for tag in tags],
-                                           iteration.references[channel],
+                                           classifying,
                                            np.array([row[ANGLES] for row in rows]),
                                            np.array([row[SHIFT] for row in rows]), tilts,
                                            plan.classification_mask, workers=workers)

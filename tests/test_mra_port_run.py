@@ -230,3 +230,25 @@ def test_a_classification_mask_is_asked_for_by_flag(tmp_path: Path) -> None:
     lane = _run("--config", str(tmp_path / "lane.toml"), "--source", str(tmp_path), "--series",
                 "a", "--name", "n", "--classification-mask", str(path))
     assert lane.returncode == 2 and "leave out --classification-mask" in lane.stderr
+
+
+def test_a_symmetry_is_asked_for_by_flag(tmp_path: Path) -> None:
+    export = _export(tmp_path)
+    base = ("--export", str(export), "--seeds", "noise noise", "--mask-radius", "5",
+            "--schedule", "coarse_to_fine", "--rounds", "2", "--iterations", "2",
+            "--device", "numpy")
+    result = _run(*base, "--name", "mra_s", "--symmetry", "c1 c3")
+    assert result.returncode == 0, result.stderr
+    asked = json.loads((export / "mra_s" / "plan.json").read_text())
+    assert [item.get("symmetry") for item in asked["iterations"]] == [None, "c3"]
+    assert all(item["fourier_masks"] for item in asked["iterations"])
+    assert "symmetry by round: 1 c1, 2 c3" in result.stdout
+    assert list((export / "mra_s" / "ite_0001").glob("fmask_*.mrc"))
+    wrong = _run(*base, "--name", "mra_d2", "--symmetry", "d2")
+    assert wrong.returncode == 1 and "dihedral" in wrong.stderr
+    # A Dynamo project symmetrizes as its cards say; a lane's [mra] gives the symmetry.
+    project = _run(str(export / "mra_t"), "--symmetry", "c2", "--device", "numpy")
+    assert project.returncode == 2 and "--symmetry sets up a new run" in project.stderr
+    lane = _run("--config", str(tmp_path / "lane.toml"), "--source", str(tmp_path), "--series",
+                "a", "--name", "n", "--symmetry", "c2")
+    assert lane.returncode == 2 and "leave out --symmetry" in lane.stderr

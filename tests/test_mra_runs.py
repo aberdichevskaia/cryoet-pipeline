@@ -30,7 +30,8 @@ QUIET = {"log": lambda _: None}
 
 def _short(plan, iterations=2):
     return replace(plan, settings=plan.settings[:iterations], cards=plan.cards[:iterations],
-                   mra=plan.mra[:iterations])
+                   mra=plan.mra[:iterations],
+                   symmetry=None if plan.symmetry is None else plan.symmetry[:iterations])
 
 
 def test_a_plan_is_written_as_nodes_each_with_its_record(tmp_path: Path) -> None:
@@ -252,3 +253,49 @@ def test_a_classification_mask_is_a_setup_input_and_output_and_classifies(
     other = _write_mrc(tmp_path / "other.mrc", np.roll(block, 2, axis=0))
     with pytest.raises(Refused, match="another plan"):
         run_plan(_short(_plan(export, classification_mask_file=other), 1), run, **QUIET)
+
+
+def test_a_symmetric_plan_keeps_its_coverages_and_a_plain_one_records_nothing_new(
+        tmp_path: Path) -> None:
+    export = _export(tmp_path)
+    plain = tmp_path / "plain"
+    run_plan(_short(_plan(export), 1), plain, **QUIET)
+    record = completed(plain / "ite_0001")
+    assert "symmetry" not in record.content_params
+    assert "fourier_masks" not in record.content_params
+    assert not list((plain / "ite_0001").glob("fmask_*"))
+
+    # Five rounds of one iteration; the second symmetrizes, with the first's coverages.
+    plan = _short(_plan(export, symmetry=["c1", "c2", "c2", "c2", "c2"]), 2)
+    assert plan.symmetry == ["c1", "c2"] and plan.cards[1]["sym"] == "c2"
+    whole = tmp_path / "whole"
+    run_plan(plan, whole, **QUIET)
+    first, second = completed(whole / "ite_0001"), completed(whole / "ite_0002")
+    assert "symmetry" not in first.content_params and first.content_params["fourier_masks"]
+    assert second.content_params["symmetry"] == "c2"
+    tags = plan.table[:, 0].astype(np.int64)
+    state = read_state(whole, 1, tags)
+    assert state.fmasks is not None and sorted(state.fmasks) == sorted(state.references)
+    kinds = {str(output.path): output.kind for output in first.outputs}
+    assert all(kinds[f"fmask_{channel}.mrc"] == "fourier_mask" for channel in state.fmasks)
+
+    # A symmetric plan against the plain run's first node: another plan.
+    with pytest.raises(Refused, match="another plan"):
+        run_plan(plan, plain, **QUIET)
+
+    # Stopped in iteration 2, carried on from the coverages node 1 kept: the same run.
+    calls = []
+
+    def stopping(*args, **kwargs):
+        calls.append(1)
+        if len(calls) > 3:  # a search per channel: iteration 2's first
+            raise KeyboardInterrupt
+        return core.search_particles(*args, **kwargs)
+
+    stopped = tmp_path / "stopped"
+    with pytest.raises(KeyboardInterrupt):
+        run_plan(plan, stopped, search=stopping, **QUIET)
+    run_plan(plan, stopped, **QUIET)
+    again = read_state(stopped, 2, tags)
+    for channel, reference in read_state(whole, 2, tags).references.items():
+        np.testing.assert_array_equal(again.references[channel], reference)

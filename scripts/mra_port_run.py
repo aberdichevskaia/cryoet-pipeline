@@ -233,7 +233,7 @@ _SETUP_OPTIONS = (
     "symmetry_expansion", "symmetry_axis_offset", "rounds", "iterations_per_round",
     "refine_levels", "early_stop", "stop_patience", "angular_step", "lowpass", "highpass",
     "inplane_range", "inplane_step", "refine_factor", "search_box", "shift_centre",
-    "classification_mask",
+    "classification_mask", "symmetry",
 )
 # What only a run the pipeline sets up has: each refused with a Dynamo project, whose
 # search is Dynamo's own (and whose classification mask is its
@@ -241,7 +241,7 @@ _SETUP_OPTIONS = (
 _NEW_RUN_OPTIONS = (
     "rounds", "iterations_per_round", "refine_levels", "angular_step", "lowpass", "highpass",
     "inplane_range", "inplane_step", "refine_factor", "search_box", "shift_centre",
-    "classification_mask",
+    "classification_mask", "symmetry",
 )
 
 
@@ -370,6 +370,7 @@ def new_run(args: argparse.Namespace) -> int:
         refine_factor=_numbers(args.refine_factor, "--refine-factor", "numbers"),
         search_box=_whole_numbers(args.search_box, "--search-box"),
         shift_centre=None if args.shift_centre is None else args.shift_centre.split(),
+        symmetry=None if args.symmetry is None else args.symmetry.split(),
     )
     if args.symmetry_expansion is not None:
         try:
@@ -402,7 +403,8 @@ def new_run(args: argparse.Namespace) -> int:
     if args.iterations is not None:
         first = slice(0, args.iterations)
         plan = replace(plan, settings=plan.settings[first], cards=plan.cards[first],
-                       mra=plan.mra[first])
+                       mra=plan.mra[first],
+                       symmetry=None if plan.symmetry is None else plan.symmetry[first])
     compute(plan, run, args, spacing, early_stop)
     print(f"{args.name} was set up from {where}: no Dynamo project to compare it with")
     return 0
@@ -547,6 +549,10 @@ def main() -> int:
                        help="box or previous, one or one per round: where the shift limit is "
                        "measured from, the box centre (default; Dynamo's area_search_modus 1) "
                        "or the shift the iteration starts from (modus 2)")
+    setup.add_argument("--symmetry", default=None,
+                       help="cN, one or one per round: each reference symmetrized about an "
+                            "N-fold z axis before it is searched with, as Dynamo's sym; "
+                            "default c1, none. Dynamo's dN is not ported")
     setup.add_argument("--data-folder", default="particles")
     setup.add_argument("--symmetry-expansion", type=int, default=None, metavar="N",
                        help="not Dynamo's: read every particle N times, turned by k * 360 / N "

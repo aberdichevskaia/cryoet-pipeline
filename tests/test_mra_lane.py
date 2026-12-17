@@ -207,6 +207,25 @@ def test_a_classification_mask_is_the_lanes_to_give():
             "the search   (lane)") in mra.describe(52, 13.44, 2384)
 
 
+def test_a_symmetry_is_the_lanes_to_set_round_by_round():
+    usual = lane_mra(_ryr1())
+    # Left out, None: a run asked for before the key compares the same.
+    assert usual.resolved(13.44)["symmetry"] is None
+    assert usual.options(13.44)["symmetry"] is None
+    assert not any(one.startswith("sym ") for one in usual.describe(52, 13.44, 2384))
+    mra = lane_mra(_ryr1({"symmetry": "C4"}))
+    assert mra.options(13.44)["symmetry"] == mra.resolved(13.44)["symmetry"] == ["c4"]
+    assert ("sym          c4 in every round: each reference symmetrized before it is searched "
+            "with; the class averages are not   (lane)") in mra.describe(52, 13.44, 2384)
+    stepped = lane_mra(_ryr1({"symmetry": ["c1", "c1", "c4", "c4", "c4"]}))
+    assert stepped.options(13.44)["symmetry"] == ["c1", "c1", "c4", "c4", "c4"]
+    assert any(one.startswith("sym          c1 c1 c4 c4 c4 by round")
+               for one in stepped.describe(52, 13.44, 2384))
+    # C1 throughout is no symmetry: nothing said.
+    assert not any(one.startswith("sym ") for one in
+                   lane_mra(_ryr1({"symmetry": "c1"})).describe(52, 13.44, 2384))
+
+
 def test_early_stop_is_off_unless_the_lane_asks_for_it():
     usual = lane_mra(_ryr1())
     # Left out or 'off', None: a run asked for before the keys compares the same.
@@ -285,6 +304,8 @@ def test_early_stop_is_off_unless_the_lane_asks_for_it():
     ({"shift_limit_px": [3, 2]}, "shift_limit_px is one value or one per round"),
     ({"shift_centre": "middle"}, "'box' or 'previous'"),
     ({"cone_steps": -1}, "0 or more"),
+    ({"symmetry": "d2"}, "(Dynamo's dN and its other operators are not ported); got d2"),
+    ({"symmetry": ["c4", "c4"]}, "symmetry is one value or one per round (5 for"),
     ({"symmetry_expansion": 4, "global_rounds": 0, "symmetry_axis_offset_px": [1.0]},
      "two numbers"),
 ])

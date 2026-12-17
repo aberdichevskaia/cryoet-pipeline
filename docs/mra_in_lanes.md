@@ -71,6 +71,7 @@ is refused, like any key nothing reads.
 | `mask_radius_px`, `mask_edge_px` | the particle's radius + 3 px, 2 px | the sphere that aligns, classifies and averages |
 | `mask_file` | none | a mask of any shape in the particles' box, instead of the sphere |
 | `classification_mask_file` | the mask | a second mask in the particles' box: after each search, every particle's CC with every channel is computed again under it, and its class chosen by that CC; searches and averages keep the mask. Dynamo's `mask_classification` (table column 11). Not with `seeds = ["map"]` |
+| `symmetry` | none | `"cN"`, like `"c4"`, one or one per round: each channel's reference symmetrized about the box's z axis, through its centre, before it is searched with, with its average's Fourier coverage; the classification CCs' reference too, without it; the class averages are not. Dynamo's `sym`; its `dN` is refused (below) |
 | `decoy_label` | none | the label of decoy stacks of the same series, classified after the particles |
 | `from_run` | none | an earlier run of the project, whose classes are run again (below) |
 | `from_classes` | none | its classes, by number, as its report shows them |
@@ -158,6 +159,52 @@ column 11 is computed at poses up to 0.005 deg off the ones its search found. At
 those rounded poses the port's CC is column 11 to its own 5 digits (5e-6); at the
 exact poses it differed by up to 1.6e-4. The port does not round, as it does not
 round the poses between iterations either.
+
+`symmetry` (2026-12-16) is Dynamo's `sym`, which a project applies round by round in
+two places. The iteration setup (`+dpkproject/preprocessReferences.m`) puts each
+starting reference through `dim`, then `dynamo_sym`, then the band and the
+normalization, and symmetrizes it with the Fourier coverage of the average it is
+(`symmetrize_with_fmask`, on by default; a project's seeds start with a full one,
+which divides nothing); `recomputeCC` symmetrizes the classification CCs' reference
+without it. The MRA plugin's class averages are not symmetrized. The port does the
+same (`dynamo_search.symmetrize`): a Cn map is the map plus its copies turned by
+k × 360° / N about z through the box centre, over N, each copy turned as `dynamo_rot`
+turns it, 0 outside the box's sphere, so out there the map over N; when the coverage,
+turned and averaged the same way, varies inside the sphere of radius N/2 − 2, the
+spectrum is divided by it where it reaches 1 / (2N) and zeroed elsewhere. A plan that
+symmetrizes keeps every class's coverage beside its average (`fmask_<channel>.mrc`,
+kind `fourier_mask`; `fmask_average_ref_K_ite_N.em` in Dynamo's layout), and an
+iteration's record holds its `symmetry` and `fourier_masks`; a plan without symmetry
+records neither, so the runs before it keep their fingerprints. By hand it is
+`mra_port_run.py --symmetry "c1 c1 c4 c4 c4"` or `SYMMETRY`; a Dynamo project
+symmetrizes as its cards say.
+
+Dynamo's `dN` is refused, here and by `dynamo_mra_setup.m`: `dynamo_dsym` averages the
+map with itself turned by [0, 90, 90], a 120° turn about a body diagonal and not a
+2-fold, before the Cn. Measured with Dynamo 1.1.511: its `d2` and `d3` maps keep the
+z axis's C2 and C3 (correlation 1.000 and 0.995 inside the sphere) and have no 2-fold
+perpendicular to it (at best 0.28 and 0.34 over every azimuth, where a D2 average
+gives 1.000). Not ported either: helical and icosahedral operators, `cbo`, and
+`dynamo_mra_setup.m`'s `axis_offset`, which shifted the particles so that an axis off
+the box centre (RyR1's C4, at the centre + (−0.45, −0.45) px) came onto it: the
+port's axis is the box centre's. `symmetry_axis_offset_px` places
+`symmetry_expansion`'s axis only.
+
+Measured with the installed Dynamo 1.1.511 on the Mac. `scripts/dynamo_symmetry_check.py`
+set the port's maps beside Dynamo's: `dynamo_rot` bit for bit; c2 to c7 to 6e-8 of
+the map; with wedge and cone coverages to 9.4e-8, where the coverage had changed
+Dynamo's map by 0.25 to 0.55 of its std, so the division had to be right. In
+`scripts/dynamo_symmetry_project_check.py` Dynamo computed two phantom projects of 80
+nearly upright particles, whose coverages vary when turned (std 0.13 to 0.18 inside
+the sphere): two channels with a classification mask, c3 at the full box and then c2
+at a dim of 16 of 24, and one channel without MRA in c4 for two iterations.
+`scripts/port_acceptance.py` replayed every iteration of both: the references
+prepared to 4e-7 of their std, the searches to 0.008° and the CCs to 5e-6, the same
+classes for all 80, and every class's coverage voxel for voxel. On the way it found
+that a project without MRA writes the coverage of its average at a merged weight of
+1 / (N + 1) for N particles (`dynamo_average`), not at the 0.1 it compensates at,
+which the port had (376 and 408 voxels apart); fixed the same day. Nothing of it has
+run on a cluster.
 
 **Early stop** (2026-12-08, `early_stop = "fsc"`, off by default) ends a round
 when its classes stop gaining, so its remaining iterations are not computed and the

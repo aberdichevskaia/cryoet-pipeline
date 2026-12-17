@@ -9,15 +9,16 @@ What one iteration does, read from Dynamo's CPU project path
 `dynamo_plugin_post_multireference_tutorial.m`, `dynamo_average.m`):
 
 1. Every live channel's starting reference is prepared as the iteration setup
-   prepares it: the project bandpass, then normalization over the alignment mask
-   thresholded at 0.5 (the kernel's `prepare_reference`).
+   prepares it: the round's symmetry with the coverage of the average it is
+   (`symmetrize`; none for C1), then the project bandpass, then normalization over
+   the alignment mask thresholded at 0.5 (the kernel's `prepare_reference`).
 2. Every live channel searches every particle, each channel from its own poses
    of the previous iteration, with the ordinary search (`search_particles`).
 3. Every particle goes to the channel with the highest search CC, the lowest
    channel number on a tie (`assign`). With a classification mask that is not the
    alignment mask, the CC compared is instead each particle's at its found pose
-   against the channel's starting reference under that mask (`classification_cc`,
-   Dynamo's `dpkproject.recomputeCC`, table column 11).
+   against the channel's starting reference, symmetrized without a coverage, under
+   that mask (`classification_cc`, Dynamo's `dpkproject.recomputeCC`, column 11).
 4. Every channel that received particles averages them at its own poses the
    way the MRA plugin calls `dynamo_average` (`average_class`); that average is
    the channel's next reference. A channel that received none dies.
@@ -30,9 +31,10 @@ reference (`assembly="project"`; on a Dynamo 1.1.511 toy of this kind, 4.7e-6
 of the average's std from Dynamo's own, where the plugin's way is 2 std off).
 
 Scope, refused rather than guessed: the search kernel's own scope (`use_CC = 1`,
-`localnc = 1`, C1; a smaller `dim` by interpolation, as `mra_iteration` makes it, not
-by binning), no thresholding, `fmin` counting particles (no `fminFraction`), no compensation
-smoothing, references updated from the weighted average. Dynamo can also stop
+`localnc = 1`; a smaller `dim` by interpolation, as `mra_iteration` makes it, not
+by binning), Cn symmetry only (`symmetry_order`), no thresholding, `fmin` counting
+particles (no `fminFraction`), no compensation smoothing, references updated from the
+weighted average. Dynamo can also stop
 early when every reference saturates; that check is not ported.
 
 Numerical adaptation of the Dynamo routines named above. The BSD option of the
@@ -80,6 +82,7 @@ import numpy as np
 from tomobear.backends.dynamo_search import (
     DEFAULT_SETTINGS,
     FOURIER_WEIGHT_THRESHOLD,
+    NO_SYMMETRY,
     ClassAverage,
     SearchSettings,
     average_class,
@@ -92,6 +95,8 @@ from tomobear.backends.dynamo_search import (
     resize_box,
     resize_mask,
     search_particles,
+    symmetrize,
+    symmetry_order,
 )
 
 __all__ = [
@@ -154,6 +159,8 @@ def mra_iteration(
     search: Callable[..., list] = search_particles,
     assembly: str = "mra",
     classification_mask=None,
+    symmetry: str = NO_SYMMETRY,
+    fmasks: Mapping[int, np.ndarray] | None = None,
 ) -> MraIteration:
     """One iteration: every live channel searches every particle, then they swap.
 
@@ -180,6 +187,15 @@ def mra_iteration(
     box, as the plugin's `dpkproject.recomputeCC` does; the classes are still averaged
     under `mask`. A project without MRA has one channel and assigns nothing by it.
 
+    `symmetry`, the round's Dynamo `sym` ('cN'; 'c1' leaves everything as it was),
+    symmetrizes each reference before it is prepared, after any resizing, with its
+    channel's Fourier coverage from `fmasks` (the previous iteration's average's
+    `ClassAverage.fmask`, resized as the mask is; None, or a channel left out, is a full
+    coverage, as a project's starting templates have), as the iteration setup does
+    (`symmetrize`); and the reference of the classification CCs, without a coverage, as
+    `recomputeCC` does. The class averages are not symmetrized: Dynamo's MRA plugin
+    leaves them as they are.
+
     `workers` goes to the search kernel, to the averages and to the classification
     CCs, which run their per-particle work on that many threads and do not depend on
     it.
@@ -190,6 +206,7 @@ def mra_iteration(
         raise ValueError("every live channel needs a reference and starting poses")
     if assembly == "project" and len(references) != 1:
         raise ValueError(f"a project without MRA has one channel, not {len(references)}")
+    order = symmetry_order(symmetry)
     box = np.asarray(mask).shape[0]
     small = settings.dim if settings.dim not in (0, box) else 0
     if small:
@@ -205,6 +222,11 @@ def mra_iteration(
     for k in computed:
         reference = (resize_box(references[k], small, antialias=settings.antialias)
                      if small else references[k])
+        if order > 1:
+            coverage = None if fmasks is None else fmasks.get(k)
+            if coverage is not None and small:
+                coverage = resize_mask(coverage, small, antialias=settings.antialias)
+            reference = symmetrize(reference, symmetry, fmask=coverage)
         prepared = prepare_reference(reference, binary, inner)
         angles, shifts = (np.asarray(v, dtype=float) for v in starts[k])
         if small:
@@ -227,7 +249,8 @@ def mra_iteration(
     if (classification_mask is not None and assembly == "mra"
             and not np.array_equal(np.asarray(classification_mask), np.asarray(mask))):
         for k in computed:
-            scores = classification_ccs(particles, references[k], searches[k].angles,
+            classifying = symmetrize(references[k], symmetry) if order > 1 else references[k]
+            scores = classification_ccs(particles, classifying, searches[k].angles,
                                         searches[k].shifts, tilt_ranges, classification_mask,
                                         workers=workers)
             searches[k] = replace(searches[k], classification=scores)
@@ -247,12 +270,20 @@ def mra_iteration(
 
 def _project_average(particles, angles, shifts, tilt_ranges, mask, *,
                      workers: int = 1) -> ClassAverage:
-    """`average_particles`, the project's own averaging, as a `ClassAverage`."""
+    """`average_particles`, the project's own averaging, as a `ClassAverage`.
 
+    Its Fourier coverage is `dynamo_average`'s for that fsc=true merge, the merged
+    weight at 1 / (N + 1) or more for N particles, not the 0.1 it compensates at:
+    measured 2026-12-16 against a Dynamo 1.1.511 project's fmask_average (two
+    iterations of 80 particles, 0 voxels differ; at 1 / N, 4 and 2; at 0.1, 376 and
+    408). A symmetrized iteration after it reads that coverage.
+    """
+
+    particles = list(particles)
     average, raw, weights = average_particles(particles, angles, shifts, tilt_ranges, mask,
                                               workers=workers)
     return ClassAverage(average, raw, weights,
-                        (weights >= FOURIER_WEIGHT_THRESHOLD).astype(float),
+                        (weights >= 1 / (len(particles) + 1)).astype(float),
                         FOURIER_WEIGHT_THRESHOLD, len(particles))
 
 
@@ -269,14 +300,16 @@ def run_mra(
     fmin: int = 1,
     workers: int = 1,
     search: Callable[..., list] = search_particles,
+    symmetry: str | Sequence[str] = NO_SYMMETRY,
 ) -> list[MraIteration]:
     """`iterations` MRA iterations from one starting table shared by every channel.
 
     Each channel carries its own poses for every particle into the next
     iteration, members or not, as each channel's refined table becomes its next
-    starting table in Dynamo; its class average becomes its next reference.
-    `settings` is one for every iteration, or one per iteration: a schedule of
-    rounds of one iteration each, as the coarse-to-fine setup makes.
+    starting table in Dynamo; its class average becomes its next reference, and that
+    average's Fourier coverage its reference's coverage. `settings` and `symmetry` are
+    one for every iteration, or one per iteration: a schedule of rounds of one
+    iteration each, as the coarse-to-fine setup makes.
     """
     if iterations < 1:
         raise ValueError("at least one iteration")
@@ -284,15 +317,20 @@ def run_mra(
                 else list(settings))
     if len(schedule) != iterations:
         raise ValueError(f"{len(schedule)} settings for {iterations} iterations")
+    symmetries = [symmetry] * iterations if isinstance(symmetry, str) else list(symmetry)
+    if len(symmetries) != iterations:
+        raise ValueError(f"{len(symmetries)} symmetries for {iterations} iterations")
     starts = {k: (np.asarray(angles, float), np.asarray(shifts, float)) for k in references}
     references = dict(references)
+    fmasks: dict[int, np.ndarray] | None = None
     history = []
-    for current in schedule:
+    for current, operator in zip(schedule, symmetries, strict=True):
         step = mra_iteration(
             particles, references, starts, tilt_ranges, mask, current, fmin=fmin,
-            workers=workers, search=search,
+            workers=workers, search=search, symmetry=operator, fmasks=fmasks,
         )
         history.append(step)
         references = {k: step.averages[k].average for k in step.surviving}
+        fmasks = {k: step.averages[k].fmask for k in step.surviving}
         starts = {k: (step.searches[k].angles, step.searches[k].shifts) for k in step.surviving}
     return history

@@ -72,7 +72,9 @@
 # with GLOBAL_FULL_BOX). CONE_STEPS=0 keeps each particle's axis.
 # CLASSIFICATION_MASK (a file in the particles' box; Dynamo's mask_classification)
 # chooses each particle's class by its correlations under that mask, computed again
-# after the search; the searches and the averages keep the mask. EARLY_STOP=fsc ends a round once no class's
+# after the search; the searches and the averages keep the mask. SYMMETRY (cN, one or
+# one per round; Dynamo's sym, c1 unless given) symmetrizes each reference about the
+# box's z axis before it is searched with; Dynamo's dN is not taken. EARLY_STOP=fsc ends a round once no class's
 # even/odd FSC at 0.5 reaches a finer shell than its best for STOP_PATIENCE iterations
 # in a row (1 unless given) and goes on with the next round; unset, every iteration is
 # computed (src/tomobear/mra_stop.py). SYMMETRY_EXPANSION=4 (not Dynamo's) reads every particle four
@@ -87,8 +89,8 @@
 # $EXPORT/${NAME}_port with its settings/setup.json, is carried on in that layout
 # under that name.
 # GPUS, Dynamo's own GPU setting, is refused here: the port
-# searches on every GPU the job has; so are SYMMETRY (but c1) and AXIS_OFFSET, which
-# the port does not model. A NAME that Dynamo has a project of in EXPORT, or a setup
+# searches on every GPU the job has; so is AXIS_OFFSET, which the port does not
+# model. A NAME that Dynamo has a project of in EXPORT, or a setup
 # under way (its ${NAME}_seeds and the rest), is refused for a new run: that
 # project's port run is made and carried on with PROJECT, below.
 #
@@ -183,7 +185,7 @@ if [[ -n "${SOURCE:-}" || -n "${EXPORT:-}" || -n "${SPLIT:-}" ]]; then
                 SYMMETRY_EXPANSION SYMMETRY_AXIS_OFFSET ROUNDS ITERATIONS_PER_ROUND \
                 REFINE_LEVELS EARLY_STOP STOP_PATIENCE ANGULAR_STEP LOWPASS HIGHPASS \
                 INPLANE_RANGE INPLANE_STEP REFINE_FACTOR SEARCH_BOX SHIFT_CENTRE \
-                CLASSIFICATION_MASK; do
+                CLASSIFICATION_MASK SYMMETRY; do
             if [[ -n "${!variable:-}" ]]; then
                 echo "REFUSED: $variable is set, but a lane's MRA takes its settings from" \
                      "[mra] in $CONFIG; unset it" >&2
@@ -198,8 +200,9 @@ if [[ -n "${SOURCE:-}" || -n "${EXPORT:-}" || -n "${SPLIT:-}" ]]; then
              "(--gres=gpu:a40:N)" >&2
         exit 1
     fi
-    if [[ -n "${SYMMETRY:-}" && "$SYMMETRY" != c1 ]] || [[ -n "${AXIS_OFFSET:-}" ]]; then
-        echo "SYMMETRY and AXIS_OFFSET are Dynamo's; the port models no symmetry" >&2
+    if [[ -n "${AXIS_OFFSET:-}" ]]; then
+        echo "AXIS_OFFSET is Dynamo's setup's; the port symmetrizes about the box's z axis" \
+             "and does not move the particles to it" >&2
         exit 1
     fi
     if [[ -n "${SPLIT:-}" ]]; then
@@ -303,7 +306,7 @@ if [[ -n "${SOURCE:-}${EXPORT:-}${SPLIT:-}" ]]; then
             ANGULAR_STEP:--angular-step LOWPASS:--lowpass HIGHPASS:--highpass \
             INPLANE_RANGE:--inplane-range INPLANE_STEP:--inplane-step \
             REFINE_FACTOR:--refine-factor SEARCH_BOX:--search-box SHIFT_CENTRE:--shift-centre \
-            CLASSIFICATION_MASK:--classification-mask; do
+            CLASSIFICATION_MASK:--classification-mask SYMMETRY:--symmetry; do
         variable=${pair%%:*}
         if [[ -n "${!variable:-}" ]]; then from+=("${pair#*:}" "${!variable}"); fi
     done

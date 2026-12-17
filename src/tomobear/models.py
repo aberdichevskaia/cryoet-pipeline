@@ -67,6 +67,9 @@ class ArtifactKind(StrEnum):
     CLASSIFICATION_MASK = "classification_mask"
     """The mask an MRA classifies under when it is not the alignment mask: Dynamo's
     file_mask_classification."""
+    FOURIER_MASK = "fourier_mask"
+    """A class average's Fourier coverage (Dynamo's fmask_average), kept by an MRA that
+    symmetrizes, whose next reference is symmetrized with it."""
     SUBTOMOGRAM_AVERAGE = "subtomogram_average"
     DATASET_EXPORT = "dataset_export"
     QC = "qc"

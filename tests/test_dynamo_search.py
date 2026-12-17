@@ -1314,3 +1314,66 @@ def test_classification_ccs_are_each_particles_own_in_order_on_any_number_of_wor
     np.testing.assert_array_equal(one, expected)
     np.testing.assert_array_equal(core.classification_ccs(particles, reference, poses, shifts,
                                                           [tilts] * 3, inside, workers=2), one)
+
+
+@pytest.mark.parametrize("operator, order", [
+    ("c4", 4), (" C3 ", 3), (6, 6), ("2", 2), ("c1", 1), ("none", 1), ("N", 1)])
+def test_symmetry_operators_are_read_as_dynamo_reads_cn(operator, order):
+    assert core.symmetry_order(operator) == order
+    assert core.symmetry_name(operator) == f"c{order}"
+
+
+@pytest.mark.parametrize("operator, match", [
+    ("d2", "120 deg"), ("D3", "dihedral"), ("h1", "helical"), ("i", "icosahedral"),
+    ("c0", "'cN'"), (True, "'cN'"), (2.5, "'cN'")])
+def test_symmetry_operators_the_port_does_not_take_are_refused(operator, match):
+    with pytest.raises(ValueError, match=match):
+        core.symmetry_order(operator)
+
+
+def _symmetry_map(size=16, seed=4):
+    # A quarter turn about the centre, size / 2, maps the grid onto itself.
+    return np.random.default_rng(seed).normal(size=(size,) * 3)
+
+
+def test_a_cn_map_holds_its_turn_inside_the_sphere_and_is_the_map_over_n_outside():
+    volume = _symmetry_map()
+    symmetric = core.symmetrize(volume, "c4")
+    turned = core.dynamo_rot(symmetric, [90, 0, 0])
+    inside = core._inner_sphere(16, 6)
+    np.testing.assert_allclose(turned[inside], symmetric[inside], atol=1e-6)
+    # The copies are turned with dynamo_rot's sphere: the corners keep the map alone.
+    assert symmetric[0, 0, 0] == pytest.approx(volume[0, 0, 0] / 4)
+    assert not np.allclose(volume[inside], symmetric[inside])
+    np.testing.assert_array_equal(core.symmetrize(volume, "c1"), volume)
+
+
+def test_dynamo_rot_and_csym_keep_a_single_precision_map_single():
+    volume = _symmetry_map().astype(np.float32)
+    assert core.dynamo_rot(volume, [30, 0, 0]).dtype == np.float32
+    assert core.dynamo_csym(volume, 3).dtype == np.float32
+    assert core.dynamo_csym(volume.astype(float), 3).dtype == np.float64
+
+
+def test_a_coverage_divides_the_symmetrized_spectrum_only_where_and_when_it_varies():
+    volume = _symmetry_map()
+    plain = core.symmetrize(volume, "c4")
+    full = np.ones_like(volume)
+    np.testing.assert_array_equal(core.symmetrize(volume, "c4", fmask=full), plain)
+    # A missing wedge about y, centred as Dynamo's fmasks are: the turned copies fill
+    # in part of what one copy misses, and what none of them holds stays empty.
+    z, y, x = np.indices(volume.shape) - 8
+    wedge = (np.abs(z) <= np.abs(x) * np.tan(np.radians(60))).astype(float)
+    filled = core.symmetrize(volume, "c4", fmask=wedge)
+    assert not np.allclose(filled, plain)
+    weights = core.dynamo_csym(wedge, 4)
+    spectrum = np.fft.fftshift(np.fft.fftn(filled))
+    plain_spectrum = np.fft.fftshift(np.fft.fftn(plain))
+    empty = weights < 1 / 8
+    assert empty.any()
+    np.testing.assert_allclose(spectrum[empty], 0, atol=1e-9)
+    whole = weights == 1
+    assert whole.any() and (~whole & ~empty).any()
+    np.testing.assert_allclose(spectrum[whole], plain_spectrum[whole], atol=1e-9)
+    with pytest.raises(ValueError, match="Fourier mask"):
+        core.symmetrize(volume, "c4", fmask=np.ones((14,) * 3))

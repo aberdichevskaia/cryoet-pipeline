@@ -29,8 +29,9 @@ What it keeps of Dynamo's setup, and what not:
 - Each round's search is the setup's arithmetic, its angles kept to 1e-6 deg: three
   4.9 deg steps are 14.7 deg, as Dynamo's card held them, not 14.700000000000001.
 
-Symmetry, the axis offset that moved particles onto Dynamo's symmetry axis, and
-Dynamo's GPU options are left out: the port does not model them.
+Symmetry is Dynamo's 'cN' (`symmetry`; its 'dN' is refused, `symmetry_order` says why).
+The axis offset that moved particles onto Dynamo's symmetry axis and Dynamo's GPU
+options are left out: the port does not model them.
 """
 
 from __future__ import annotations
@@ -44,7 +45,12 @@ from typing import Any
 
 import numpy as np
 
-from tomobear.backends.dynamo_search import SearchSettings, average_class
+from tomobear.backends.dynamo_search import (
+    NO_SYMMETRY,
+    SearchSettings,
+    average_class,
+    symmetry_name,
+)
 from tomobear.dynamo_mra_project import (
     MraPlan,
     _particle,
@@ -431,6 +437,18 @@ def _shift_centres(value: str | Sequence[str] | None, count: int) -> list[str]:
         raise ValueError(f"shift_centre is 'box' (the box centre) or 'previous' (the shift "
                          f"the search starts from), one or one per round; got {wrong}")
     return centres
+
+
+def _symmetries(value: str | Sequence[str] | None, count: int) -> list[str]:
+    """Each round's symmetry as `symmetry_name` writes it, 'c1' where not given."""
+
+    given = _each_round("symmetry", value, count, "'cN', like 'c4'", str)
+    if given is None:
+        return [NO_SYMMETRY] * count
+    try:
+        return [symmetry_name(one) for one in given]
+    except ValueError as error:
+        raise ValueError(f"symmetry, one or one per round: {error}") from None
 
 
 def _shift_limits(value: float | Sequence[float], count: int, box: int) -> list[float]:
@@ -919,6 +937,7 @@ def make_plan(
     refine_factor: float | Sequence[float] | None = None,
     search_box: int | Sequence[int] | None = None,
     shift_centre: str | Sequence[str] | None = None,
+    symmetry: str | Sequence[str] | None = None,
     subset: int = SUBSET,
     symmetry_expansion: SymmetryExpansion | None = None,
     workers: int = 1,
@@ -964,7 +983,11 @@ def make_plan(
     only what the iterations search, as `shift_limit` (now one or one per round) and
     `shift_centre` ('box', the box centre, as before, or 'previous', the shift the search
     starts from: Dynamo's area_search_modus 1 and 2) do, so like them they are no
-    variables: each iteration's record holds them.
+    variables: each iteration's record holds them. So is `symmetry` (2026-12-16; 'cN',
+    'c1' for none, one or one per round: Dynamo's sym, `symmetry_name`): each channel's
+    reference symmetrized before each search with its average's Fourier coverage, and
+    before the classification CCs without it (`dynamo_mra.mra_iteration`); the class
+    averages are left as they are, as Dynamo's MRA plugin leaves them.
 
     `symmetry_expansion` (not Dynamo's, docs/symmetry_expansion.md) reads every particle
     n times, turned about the reference's n-fold axis (`RegistryParticles.expanded`), and
@@ -1002,6 +1025,7 @@ def make_plan(
         raise ValueError(f"cone_steps must be one number of steps, 0 or more, or one per round "
                          f"({round_count} rounds), got {cone_steps}")
     centres = _shift_centres(shift_centre, round_count)
+    symmetries = _symmetries(symmetry, round_count)
     if symmetry_expansion is not None and global_rounds:
         raise ValueError("a global round would carry the copies of a symmetry expansion onto "
                          "each other's turns; expand for local searches only (global_rounds 0)")
@@ -1141,13 +1165,24 @@ def make_plan(
             log(f"shifts in round {number}: up to {limit:g} px ({limit * pixel_size:.1f} A) "
                 f"from {where}")
 
+    if set(symmetries) != {NO_SYMMETRY}:
+        if len(set(symmetries)) == 1:
+            log(f"symmetry: {symmetries[0]} in every round, each reference symmetrized before "
+                "it is searched with; the class averages are not")
+        else:
+            log("symmetry by round: " + ", ".join(f"{number} {name}" for number, name
+                                                  in enumerate(symmetries, 1))
+                + "; each reference symmetrized before it is searched with")
+
     settings = [round_.settings(box, limit, centre)
                 for round_, limit, centre in zip(searches, limits, centres, strict=True)
                 for _ in range(round_.iterations)]
+    by_iteration = [name for round_, name in zip(searches, symmetries, strict=True)
+                    for _ in range(round_.iterations)]
     mra = [nref > 1] * len(settings)
     cards = [{key: str(value) for key, value in
-              {**_search_fields(searched, box), "mra": int(mra[0])}.items()}
-             for searched in settings]
+              {**_search_fields(searched, box, name), "mra": int(mra[0])}.items()}
+             for searched, name in zip(settings, by_iteration, strict=True)]
     table = particles.table[np.argsort(particles.tags, kind="stable")]
     sphere = mask_file is None
     setup: dict[str, Any] = {
@@ -1200,6 +1235,7 @@ def make_plan(
         references=references, reference_notes=notes, soft_mask=mask, settings=settings,
         cards=cards, mra=mra, seed_groups=np.column_stack([particles.tags, group]),
         setup=setup, classification_mask=classification_mask,
+        symmetry=None if set(by_iteration) == {NO_SYMMETRY} else by_iteration,
     )
 
 

@@ -26,6 +26,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from tomobear.backends.dynamo_search import NO_SYMMETRY, symmetry_name
 from tomobear.mra_setup import (
     HIGHPASS,
     ITERATIONS,
@@ -56,6 +57,14 @@ MASK_EDGE = 2.0
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 
+def _takes_symmetry(one: Any) -> bool:
+    try:
+        symmetry_name(one)
+    except ValueError:
+        return False
+    return True
+
+
 _PER_ROUND_CHECKS: tuple[tuple[str, Callable[[Any], bool], str], ...] = (
     ("lowpass_angstrom", lambda one: one > 0, "each above 0 A"),
     ("lowpass_nyquist", lambda one: one >= 1, "each at least 1 (Nyquist itself)"),
@@ -66,9 +75,12 @@ _PER_ROUND_CHECKS: tuple[tuple[str, Callable[[Any], bool], str], ...] = (
     ("search_box_px", lambda one: one >= 4 and one % 2 == 0, "each an even box of 4 px or more"),
     ("shift_limit_px", lambda one: one > 0, "each above 0 px"),
     ("shift_centre", lambda one: True, "each 'box' or 'previous'"),
+    ("symmetry", _takes_symmetry, "each 'cN', like 'c4' (Dynamo's dN and its other "
+                                  "operators are not ported)"),
 )
-"""The keys of 2026-12-15 that take one value or one per round, and what each value must
-be; the rest of their checks needs the particles' box (`LaneMra.setup_problems`)."""
+"""The keys of 2026-12-15 (and symmetry, 2026-12-16) that take one value or one per round,
+and what each value must be; the rest of their checks needs the particles' box
+(`LaneMra.setup_problems`)."""
 
 
 class MraSettings(BaseModel):
@@ -142,6 +154,11 @@ class MraSettings(BaseModel):
     """Where each round's shift sphere is centred, one or one per round: 'box', the box
     centre (default), or 'previous', the shift the particle had when the search began
     (Dynamo's area_search_modus 1 and 2)."""
+    symmetry: str | list[str] | None = None
+    """Each round's symmetry, one or one per round: 'cN' for an N-fold axis along the
+    reference's z, as Dynamo's sym; default 'c1', none. Each reference is symmetrized
+    before it is searched with, and the class averages are left as they are. Dynamo's
+    'dN' is not taken: it does not impose dihedral symmetry (measured on 1.1.511)."""
     mask_radius_px: float | None = Field(default=None, gt=0)
     mask_edge_px: float | None = Field(default=None, ge=0)
     mask_file: str | None = None
@@ -410,6 +427,7 @@ class LaneMra:
             "highpass": values["highpass"], "inplane_range": values["inplane_range"],
             "inplane_step": values["inplane_step"], "refine_factor": values["refine_factor"],
             "search_box": values["search_box"], "shift_centre": values["shift_centre"],
+            "symmetry": values["symmetry"],
         }
         if values["schedule"] == "coarse_to_fine" and options["lowpass"] is None:
             first, last = self.lowpass_angstrom(pixel_size)
@@ -659,6 +677,12 @@ class LaneMra:
             if values[key].value is not None:
                 lines.append(line(label, " ".join(f"{one:g}" for one in values[key].value)
                                   + f" {text}", key))
+        symmetries = values["symmetry"].value
+        if symmetries is not None and set(symmetries) != {NO_SYMMETRY}:
+            lines.append(line("sym", " ".join(symmetries)
+                              + (" in every round" if len(symmetries) == 1 else " by round")
+                              + ": each reference symmetrized before it is searched with; "
+                              "the class averages are not", "symmetry"))
         expansion = self.expansion
         if expansion is not None:
             text = expansion.describe()
@@ -870,6 +894,7 @@ def lane_mra(cfg: dict[str, Any]) -> LaneMra:
         "search_box": listed("search_box_px", "rule: a global round at 2 x (its low-pass + 2) "
                              "Fourier px, a cone at the full box", int),
         "shift_centre": listed("shift_centre", "rule: the box centre", str),
+        "symmetry": listed("symmetry", f"rule: {NO_SYMMETRY}, none", symmetry_name),
     }
     if values["lowpass_angstrom"].value is not None or values["lowpass_nyquist"].value is not None:
         for end in ("first", "last"):

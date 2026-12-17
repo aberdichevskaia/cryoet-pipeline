@@ -31,7 +31,9 @@
 % classification_mask_file (default the mask), a mask in the particles' box under
 % which each particle's CC is computed again after the search and its class chosen
 % by it (Dynamo's file_mask_classification, table column 11), and symmetry
-% (default 'c1'), imposed about the box's z axis in every round.
+% (default 'c1'), imposed about the box's z axis in every round: 'cN' only, as
+% Dynamo 1.1.511's 'dN' keeps the z axis's N-fold and imposes no 2-fold across it
+% (measured 2026-12-16, scripts/dynamo_symmetry_check.py).
 %
 % Dynamo imposes symmetry about the z axis through voxel N/2 (zero-based), and
 % the export centres particles on (N - 1) / 2: the RyR1 template's and the
@@ -152,7 +154,7 @@ if ~iscellstr(seeds) || ~(one_map || (nref >= 2 && all(ismember(seeds, {'subset'
 if ~ischar(reference_file) || one_map == isempty(reference_file), error('dynamo_mra_setup: give reference_file, a file name, with seeds = {''map''}, and only then'); end
 if ~ischar(schedule) || ~any(strcmp(schedule, {'fixed', 'coarse_to_fine'})), error('dynamo_mra_setup: schedule must be ''fixed'' or ''coarse_to_fine'''); end
 if ~ischar(lowpass_steps) || ~any(strcmp(lowpass_steps, {'fourier', 'angstrom'})), error('dynamo_mra_setup: lowpass_steps must be ''fourier'' or ''angstrom'''); end
-if ~ischar(symmetry) || isempty(regexp(symmetry, '^[cd][0-9]+$', 'once')), error('dynamo_mra_setup: symmetry must be like ''c1'' or ''c4'''); end
+if ~ischar(symmetry) || isempty(regexp(symmetry, '^c[0-9]+$', 'once')), error('dynamo_mra_setup: symmetry must be like ''c1'' or ''c4''; Dynamo''s dN does not impose dihedral symmetry (its dynamo_dsym turns by 120 deg; scripts/dynamo_symmetry_check.py)'); end
 if ~ischar(mask_file), error('dynamo_mra_setup: mask_file must be a file name'); end
 if ~ischar(classification_mask_file), error('dynamo_mra_setup: classification_mask_file must be a file name'); end
 if ~isempty(classification_mask_file) && one_map, error('dynamo_mra_setup: classification_mask_file chooses between channels; seeds = {''map''} has one'); end

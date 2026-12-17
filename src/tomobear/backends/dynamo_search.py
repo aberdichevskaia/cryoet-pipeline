@@ -988,6 +988,110 @@ def prepare_reference(template, mask, settings: SearchSettings = DEFAULT_SETTING
     )
 
 
+NO_SYMMETRY = "c1"
+
+
+def symmetry_order(operator: str | int) -> int:
+    """The order N of a symmetry operator the port takes, read as Dynamo's
+    `dynamo_zaux_parse_sym` reads it: 'cN' or N alone, case and spaces aside; 'c1',
+    'none' and 'n' are 1, no symmetry.
+
+    Refused: Dynamo's 'dN', whose `dynamo_dsym` averages the map with itself turned by
+    [0, 90, 90], a 120 deg turn about a body diagonal and not a 2-fold, before the Cn:
+    measured 2026-12-16 on Dynamo 1.1.511, its 'd2' and 'd3' maps keep their z axis's
+    C2 and C3 (correlation 1.000 and 0.997 inside the sphere) and no 2-fold
+    perpendicular to it (at best 0.30 and 0.43 over every azimuth; a D2 average, 1.000).
+    Not ported either: helical 'h...', icosahedral 'i', 'cbo' and multisymmetry files.
+    """
+
+    if isinstance(operator, bool) or not isinstance(operator, (str, int, np.integer)):
+        raise ValueError(f"a symmetry is 'cN', like 'c4', not {operator!r}")
+    text = (f"c{operator}" if isinstance(operator, (int, np.integer))
+            else operator.strip().lower())
+    if text in ("n", "none"):
+        return 1
+    digits = text[1:] if text.startswith("c") else text
+    if digits.isdigit() and int(digits) >= 1:
+        return int(digits)
+    if text.startswith("d") and text[1:].isdigit():
+        raise ValueError(f"symmetry {operator!r}: Dynamo's dN is not ported, as it does not "
+                         "impose dihedral symmetry (dynamo_dsym's second operation is a "
+                         "120 deg turn, measured on 1.1.511); give 'cN' for the N-fold axis")
+    raise ValueError(f"symmetry {operator!r}: the port takes 'cN', like 'c4' ('c1' for none); "
+                     "helical, icosahedral, 'cbo' and multisymmetry operators are not ported")
+
+
+def symmetry_name(operator: str | int) -> str:
+    """The operator as the port writes it: 'cN', 'c1' for none."""
+
+    return f"c{symmetry_order(operator)}"
+
+
+def dynamo_rot(volume, angles) -> np.ndarray:
+    """`dynamo_rot(volume, angles)`, through `dynamo_shift_rot` with no shift, 0 out of
+    scope and its implicit mask: the pull at c + M (x - c) as `resample` makes it with
+    the MEX's double coordinates, 0 outside the box's sphere. Bit for bit Dynamo
+    1.1.511's (scripts/dynamo_symmetry_check.py). A float32 map comes back float32, as
+    `dynamo_shift_rot` casts its result to the class it was given."""
+
+    v = np.asarray(volume)
+    turned = resample(v, angles, sphere=True, coordinates_in_double=True)[0]
+    return turned.astype(np.float32) if v.dtype == np.float32 else turned
+
+
+def dynamo_csym(volume, order: int) -> np.ndarray:
+    """`dynamo_csym`: the map plus itself turned by k * 360 / order about z, k = 1 ..
+    order - 1, over `order`. The map itself goes in unturned and the copies through
+    `dynamo_rot`, which zeroes them outside the box's sphere, so out there the result is
+    the map over `order`. In the map's own precision, float32 kept as MATLAB keeps a
+    single."""
+
+    v = np.asarray(volume)
+    v = v if v.dtype == np.float32 else v.astype(float)
+    total = v.copy()
+    for step in range(1, order):
+        total = total + dynamo_rot(v, [360 / order * step, 0.0, 0.0])
+    return total / v.dtype.type(order)
+
+
+def _inner_sphere(size: int, radius: float) -> np.ndarray:
+    """`dynamo_ellipsoid(radius, size)`: the voxels within `radius` of the box's centre,
+    size / 2 + 1 counted from 1."""
+
+    x, y, z = _xyz(size).astype(float)
+    return x * x + y * y + z * z <= radius * radius
+
+
+def symmetrize(volume, operator: str | int, *, fmask=None) -> np.ndarray:
+    """`dynamo_sym(volume, operator, 'fmask', fmask)` for the operators `symmetry_order`
+    takes; Dynamo's 'c1' leaves the map as it is.
+
+    With `fmask`, the map's Fourier coverage (centred, as `fweight_divide` reads it), its
+    copies turned and averaged as the map's are; when that varies inside the sphere of
+    radius N/2 - 2 (sample std 1e-5 or more), the symmetrized map's spectrum is divided
+    by it where it reaches half of one copy, 1 / (2 N), and zeroed elsewhere: each
+    component the average of the copies that hold it. A full coverage divides nothing.
+    An MRA's starting reference gets this with the coverage of the average it is
+    (`+dpkproject/preprocessReferences.m`, `symmetrize_with_fmask` on); the
+    classification CCs' reference, without (`dpkproject.recomputeCC`).
+    """
+
+    order = symmetry_order(operator)
+    if order == 1:
+        return np.asarray(volume, dtype=float)
+    symmetric = dynamo_csym(volume, order)
+    if fmask is None:
+        return symmetric.astype(float)
+    weights = dynamo_csym(fmask, order)
+    if weights.shape != symmetric.shape:
+        raise ValueError(f"a {weights.shape} Fourier mask for a {symmetric.shape} map")
+    size = weights.shape[0]
+    inside = weights[_inner_sphere(size, math.floor(size / 2 - 2 + 0.5))]
+    if inside.astype(float).std(ddof=1) < 1e-5:
+        return symmetric.astype(float)
+    return fweight_divide(symmetric, weights, 1 / order / 2)
+
+
 @lru_cache(maxsize=8)
 def _spline_rows(size: int, dim: int) -> np.ndarray:
     """MATLAB's `interp3(..., 'spline')` along one axis, from `size` samples to the

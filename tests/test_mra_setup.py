@@ -567,3 +567,33 @@ def test_a_classification_mask_that_cannot_classify_is_refused(
     extra = {"reference_file": reference} if seeds == ["map"] else {}
     with pytest.raises(ValueError, match=refusal):
         _plan(export, seeds=seeds, classification_mask_file=path, **extra)
+
+
+def test_a_symmetry_reaches_each_iterations_card_and_a_run_of_another_is_another_plan(
+        tmp_path: Path) -> None:
+    export = _export(tmp_path)
+    assert _plan(export).symmetry is None
+    lines: list[str] = []
+    plan = _plan(export, symmetry="C4", log=lines.append)
+    count = len(plan.settings)
+    assert plan.symmetry == ["c4"] * count
+    assert [card["sym"] for card in plan.cards] == ["c4"] * count
+    assert any(line.startswith("symmetry: c4 in every round") for line in lines)
+    per_round = ["c1"] * (count - 1) + ["c3"]
+    stepped = _plan(export, symmetry=per_round)
+    assert stepped.symmetry == per_round and stepped.cards[-1]["sym"] == "c3"
+    for given, refusal in (("d2", "dihedral"), (["c2", "c2"], "one per round")):
+        with pytest.raises(ValueError, match=refusal):
+            _plan(export, symmetry=given)
+
+    def first(made):
+        return replace(made, settings=made.settings[:1],
+                       symmetry=None if made.symmetry is None else made.symmetry[:1])
+
+    out = export / "mra_x_port"
+    run_mra_project(first(plan), out, log=lambda _: None)
+    assert (out / "results" / "ite_0001" / "averages"
+            / "fmask_average_ref_001_ite_0001.em").exists()
+    with pytest.raises(ValueError, match=r"another plan .*\(iteration 1's sym\)"):
+        run_mra_project(first(_plan(export, symmetry="c2")), out, log=lambda _: None,
+                        resume=True)

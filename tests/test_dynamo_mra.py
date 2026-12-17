@@ -4,6 +4,8 @@ Behaviour only. Numerical parity with Dynamo is the replay's job, on a real
 Dynamo MRA project (benchmark DYNAMO_MRA.md).
 """
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 from test_wedge import _granular_phantom
@@ -297,3 +299,118 @@ def test_a_classification_mask_assigns_by_the_ccs_under_it_and_only_when_it_is_a
                                            np.zeros((6, 3)), [(-60, 60)] * 6, block)
         np.testing.assert_array_equal(classified.searches[k].classification, expected)
     assert (classified.searches[2].classification > classified.searches[1].classification).all()
+
+
+def _recording_search(seen):
+    """A search that leaves every particle at its start and keeps the reference it got."""
+
+    def search(particles, reference, mask, starts, tilts, settings, workers=1):
+        seen.append(reference)
+        return [(np.asarray(angles, float), np.asarray(shift, float), 0.5)
+                for angles, shift in starts]
+
+    return search
+
+
+def _wedge_coverage(box=BOX):
+    """A missing wedge about y, centred as Dynamo's fmasks are."""
+    z, _, x = np.indices((box,) * 3) - box // 2
+    return (np.abs(z) <= np.abs(x) * np.tan(np.radians(60))).astype(float)
+
+
+def test_a_symmetric_round_searches_each_reference_symmetrized_with_its_coverage():
+    rng = np.random.default_rng(5)
+    reference = _granular_phantom(BOX, seed=7).numpy().astype(float)
+    angles = random_angles(rng, 3)
+    particles = [particle(reference, pose, rng, 0.2) for pose in angles]
+    mask = soft_sphere()
+    coverage = _wedge_coverage()
+
+    def searched(settings, **options):
+        seen = []
+        mra.mra_iteration(particles, {1: reference}, {1: (angles, np.zeros((3, 3)))},
+                          [(-60, 60)] * 3, mask, settings, search=_recording_search(seen),
+                          **options)
+        return seen[0]
+
+    binary = (mask > 0.5).astype(float)
+    plain = searched(FAST)
+    np.testing.assert_array_equal(plain, mra.prepare_reference(reference, binary, FAST))
+    symmetric = searched(FAST, symmetry="c4")
+    np.testing.assert_array_equal(
+        symmetric, mra.prepare_reference(core.symmetrize(reference, "c4"), binary, FAST))
+    covered = searched(FAST, symmetry="c4", fmasks={1: coverage})
+    np.testing.assert_array_equal(
+        covered,
+        mra.prepare_reference(core.symmetrize(reference, "c4", fmask=coverage), binary, FAST))
+    assert not np.allclose(symmetric, plain) and not np.allclose(covered, symmetric)
+    # A c1 round reads no coverage; a channel left out of `fmasks` has a full one.
+    np.testing.assert_array_equal(searched(FAST, fmasks={1: coverage}), plain)
+    np.testing.assert_array_equal(searched(FAST, symmetry="c4", fmasks={2: coverage}),
+                                  symmetric)
+    # At a smaller box the reference and its coverage are both resized first.
+    half = replace(FAST, dim=16)
+    small = core.resize_box(reference, 16)
+    np.testing.assert_array_equal(
+        searched(half, symmetry="c4", fmasks={1: coverage}),
+        mra.prepare_reference(
+            core.symmetrize(small, "c4", fmask=core.resize_mask(coverage, 16)),
+            core.resize_mask(mask, 16), core.downsized(half, BOX)))
+
+
+def test_a_symmetric_round_classifies_against_the_symmetrized_reference_only():
+    rng = np.random.default_rng(3)
+    first = _granular_phantom(BOX, seed=7).numpy().astype(float)
+    second = np.roll(first, 2, axis=2)
+    angles = random_angles(rng, 6)
+    particles = [particle(second, pose, rng, 0.2) for pose in angles]
+    block = np.zeros((BOX,) * 3)
+    block[6:18, 6:18, 6:18] = 1
+    zeros = np.zeros((6, 3))
+    arguments = (particles, {1: first, 2: second}, {k: (angles, zeros) for k in (1, 2)},
+                 [(-60, 60)] * 6, soft_sphere(), FAST)
+
+    def iteration(symmetry, classification_mask=None):
+        return mra.mra_iteration(*arguments, search=_scripted_search([0.9, 0.1]),
+                                 classification_mask=classification_mask, symmetry=symmetry)
+
+    plain, symmetric = iteration("c1", block), iteration("c4", block)
+    for k in (1, 2):
+        expected = core.classification_ccs(particles, core.symmetrize(arguments[1][k], "c4"),
+                                           angles, zeros, [(-60, 60)] * 6, block)
+        np.testing.assert_array_equal(symmetric.searches[k].classification, expected)
+        assert not np.allclose(expected, plain.searches[k].classification)
+    # The class averages are the particles' at their found poses, not symmetrized: the
+    # plugin leaves them as they are.
+    by_search = {name: iteration(name) for name in ("c1", "c4")}
+    assert list(by_search["c4"].assignment) == list(by_search["c1"].assignment)
+    for k in by_search["c1"].surviving:
+        for field in ("average", "fmask"):
+            np.testing.assert_array_equal(getattr(by_search["c4"].averages[k], field),
+                                          getattr(by_search["c1"].averages[k], field))
+
+
+def test_run_mra_hands_each_average_its_coverage_for_the_next_round(monkeypatch):
+    rng = np.random.default_rng(6)
+    reference = _granular_phantom(BOX, seed=7).numpy().astype(float)
+    angles = random_angles(rng, 3)
+    particles = [particle(reference, pose, rng, 0.2) for pose in angles]
+    real, calls = mra.mra_iteration, []
+
+    def recording(*args, **kwargs):
+        calls.append(kwargs)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(mra, "mra_iteration", recording)
+    arguments = (particles, {1: reference}, angles, np.zeros((3, 3)), [(-60, 60)] * 3,
+                 soft_sphere(), FAST)
+    history = mra.run_mra(*arguments, iterations=2, search=_scripted_search([0.5, 0.5]),
+                          symmetry=["c1", "c4"])
+    assert [call["symmetry"] for call in calls] == ["c1", "c4"]
+    assert calls[0]["fmasks"] is None
+    assert calls[1]["fmasks"][1] is history[0].averages[1].fmask
+    with pytest.raises(ValueError, match="1 symmetries for 2 iterations"):
+        mra.run_mra(*arguments, iterations=2, symmetry=["c4"])
+    with pytest.raises(ValueError, match="dihedral"):
+        mra.mra_iteration(particles, {1: reference}, {1: (angles, np.zeros((3, 3)))},
+                          [(-60, 60)] * 3, soft_sphere(), FAST, symmetry="d2")
