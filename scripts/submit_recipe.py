@@ -61,6 +61,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import run_series  # noqa: E402
 import submit_lanes  # noqa: E402
+from terminal_colors import green, red, yellow  # noqa: E402
 
 # The sbatch options that say where a job runs, as opposed to how much it needs.
 _PLACEMENT = re.compile(r"^--(partition|qos|account|gres|gpus|constraint|reservation|clusters)=")
@@ -516,7 +517,8 @@ def main(argv: list[str] | None = None) -> int:
 
     for problem in problems:
         print(
-            f"{'would refuse' if args.dry_run else 'refused'}: {args.config}: {problem}",
+            red(f"{'would refuse' if args.dry_run else 'refused'}: {args.config}: {problem}",
+                sys.stderr),
             file=sys.stderr,
         )
     if any(not os.environ.get(key) for key in variables):
@@ -529,8 +531,8 @@ def main(argv: list[str] | None = None) -> int:
         why = submit_lanes.unshown(rows, record, who["user"], datetime.now(UTC))
         if why:
             print(
-                f"refused: {args.config}: {args.recipe}: {why}; dry-run it, show the dry run, "
-                "and submit after a yes",
+                red(f"refused: {args.config}: {args.recipe}: {why}; dry-run it, show the dry "
+                    "run, and submit after a yes", sys.stderr),
                 file=sys.stderr,
             )
             return 1
@@ -553,9 +555,10 @@ def main(argv: list[str] | None = None) -> int:
         journal: Path | None = submit_lanes.write_journal(project, entry)
     except OSError as error:
         if not args.dry_run:
-            print(f"refused: {args.config}: cannot write its journal: {error}", file=sys.stderr)
+            print(red(f"refused: {args.config}: cannot write its journal: {error}", sys.stderr),
+                  file=sys.stderr)
             return 1
-        print(f"not journaled: {error}", file=sys.stderr)
+        print(yellow(f"not journaled: {error}", sys.stderr), file=sys.stderr)
         journal = None
 
     # Through the environment, as for a lane: SERIES holds spaces.
@@ -563,7 +566,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.overwrite:
         env["OVERWRITE"] = "1"
     command = ["sbatch", "--parsable", "--export=ALL", *options, f"scripts/{recipe.script}"]
-    print(f"# {args.recipe} on {project}: {' '.join(series)}")
+    # Red with a refusal above, green without one.
+    print((red if problems else green)(f"# {args.recipe} on {project}: {' '.join(series)}"))
     print(f"  {recipe.what}")
     if args.dry_run:
         print(" ".join(f"{key}={value!r}" for key, value in env.items()) + " " + " ".join(command))
@@ -574,13 +578,13 @@ def main(argv: list[str] | None = None) -> int:
             job = submit(recipe, command, env)
         except submit_lanes.SubmitError as error:
             _close(project, closing, "submit-failed", jobs={}, error=str(error))
-            print(f"refused: {args.config}: {error}", file=sys.stderr)
+            print(red(f"refused: {args.config}: {error}", sys.stderr), file=sys.stderr)
             return 1
         _close(project, closing, "submitted", jobs={args.recipe: job}, series=list(series))
         print(f"  {args.recipe} {job}")
     if args.overwrite:
         if there:
-            print("  --overwrite may replace what is registered under its labels:")
+            print(yellow("  --overwrite may replace what is registered under its labels:"))
             for one in there:
                 print(f"    {one['kind']} under {one['label']}: {', '.join(one['series'])}")
         else:
@@ -592,7 +596,7 @@ def main(argv: list[str] | None = None) -> int:
         if journal is not None:
             print(f"recorded in {submit_lanes._repo_relative(journal)}")
         if who["assistant"]:
-            print(submit_lanes.next_step(bool(problems)))
+            print((red if problems else green)(submit_lanes.next_step(bool(problems))))
     else:
         print(f"journal: {submit_lanes._repo_relative(journal) if journal else '?'}")
         print(f"watch: squeue -u $USER   log: slurm-{Path(project).name}-{args.recipe}-{job}*.log")
@@ -632,7 +636,7 @@ def _close(project: str, closing: dict[str, Any], event: str, **fields: Any) -> 
         )
     except OSError as error:
         # The job is in the queue whether or not this is written.
-        print(f"not journaled: {error}", file=sys.stderr)
+        print(yellow(f"not journaled: {error}", sys.stderr), file=sys.stderr)
 
 
 if __name__ == "__main__":

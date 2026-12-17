@@ -146,6 +146,7 @@ from tomobear.runs import RunInput, completed, files_fingerprint, writing
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import run_series  # noqa: E402  (a lane config, read as submit_lanes.py reads it)
 import submit_lanes  # noqa: E402  (the journal and the dry-run gate of submissions)
+from terminal_colors import GREEN, RED, green, paint, red, wanted, yellow  # noqa: E402
 
 # Step version 2 (11 November 2026): halves balanced over the whole class.
 STEP, STEP_VERSION, BACKEND, BACKEND_VERSION = "export-relion", 3, "relion5", 1
@@ -1205,7 +1206,8 @@ def relion_check(plan: ExportPlan, relion: str, threads: int) -> bool:
         f"RELION's reconstruction against {against}: best "
         f"{ranked[0][0]} {ranked[0][1]:+.3f}, next {ranked[1][0]} {ranked[1][1]:+.3f}; "
         f"offset (z, y, x) {shift[0]:+.2f} {shift[1]:+.2f} {shift[2]:+.2f}: "
-        + ("pass" if outcome["passed"] else "FAIL: " + "; ".join(outcome["reasons"]))
+        + (paint("pass", GREEN, wanted()) if outcome["passed"]
+           else paint("FAIL: " + "; ".join(outcome["reasons"]), RED, wanted()))
     )
     return bool(outcome["passed"])
 
@@ -1846,7 +1848,7 @@ def submit_relion(args: argparse.Namespace, argv: list[str] | None) -> int:
     try:
         kind, project = relion_export_of(folder)
     except ValueError as error:
-        print(f"cannot submit: {error}", file=sys.stderr)
+        print(red(f"cannot submit: {error}", sys.stderr), file=sys.stderr)
         return 2
     text, cfg = run_series.read_config(args.config)
     lane = submit_lanes.plan(cfg, args.config)
@@ -1939,7 +1941,8 @@ def submit_relion(args: argparse.Namespace, argv: list[str] | None) -> int:
         problems.append(f"squeue failed ({said}), so it is unknown whether this RELION runs already")
         queued = []
     if queued is None:
-        print("not checked whether this RELION runs already: no squeue here", file=sys.stderr)
+        print(yellow("not checked whether this RELION runs already: no squeue here", sys.stderr),
+              file=sys.stderr)
     problems += relion_jobs(project, folder, queued or [])
 
     options = [
@@ -1980,7 +1983,8 @@ def submit_relion(args: argparse.Namespace, argv: list[str] | None) -> int:
         "env": {key: os.environ.get(key, "") for key in RELION_VARIABLES},
     }
 
-    print(f"# RELION in a job: {folder}")
+    # Red with a refusal below, green without one.
+    print((red if problems else green)(f"# RELION in a job: {folder}"))
     if args.before_after:
         if before_after is not None:
             print(
@@ -2034,7 +2038,8 @@ def submit_relion(args: argparse.Namespace, argv: list[str] | None) -> int:
     if said:
         print(f"  Slurm: {said}")
     for problem in problems:
-        print(f"{'would refuse' if args.dry_run else 'refused'}: {problem}", file=sys.stderr)
+        print(red(f"{'would refuse' if args.dry_run else 'refused'}: {problem}", sys.stderr),
+              file=sys.stderr)
     if problems and not args.dry_run:
         return 2
     who = submit_lanes._who()
@@ -2044,7 +2049,7 @@ def submit_relion(args: argparse.Namespace, argv: list[str] | None) -> int:
             what="a submission", then="submit",
         )
         if why:
-            print(f"refused: {why}", file=sys.stderr)
+            print(red(f"refused: {why}", sys.stderr), file=sys.stderr)
             return 2
 
     # Journaled before sbatch, as a lane is: one dry run stands for one submission.
@@ -2067,14 +2072,15 @@ def submit_relion(args: argparse.Namespace, argv: list[str] | None) -> int:
         journal = submit_lanes.write_journal(project, entry)
     except OSError as error:
         if not args.dry_run:
-            print(f"refused: cannot write the project's journal: {error}", file=sys.stderr)
+            print(red(f"refused: cannot write the project's journal: {error}", sys.stderr),
+                  file=sys.stderr)
             return 2
-        print(f"not journaled: {error}", file=sys.stderr)
+        print(yellow(f"not journaled: {error}", sys.stderr), file=sys.stderr)
     else:
         print(f"recorded in {submit_lanes._repo_relative(journal)}")
     if args.dry_run:
         if who["assistant"]:
-            print(submit_lanes.next_step(bool(problems)))
+            print((red if problems else green)(submit_lanes.next_step(bool(problems))))
         print("dry run: nothing submitted")
         return 0
 
@@ -2094,10 +2100,10 @@ def submit_relion(args: argparse.Namespace, argv: list[str] | None) -> int:
         if written is not None:
             shutil.rmtree(written)
         _close_relion(project, closing, "submit-failed", jobs={}, error=str(error))
-        print(f"refused: {error}", file=sys.stderr)
+        print(red(f"refused: {error}", sys.stderr), file=sys.stderr)
         return 2
     _close_relion(project, closing, "submitted", jobs={recipe: job})
-    print(f"submitted: job {job}")
+    print(green(f"submitted: job {job}"))
     print(f"log: {folder / f'slurm-{job}.out'}   watch: squeue -u $USER")
     if written is not None:
         print(f"once it has ended: python3 scripts/show_relion.py {folder}")
@@ -2111,7 +2117,8 @@ def _close_relion(project: str, closing: dict[str, Any], event: str, **fields: A
             project, {"at": submit_lanes._now(), "event": event, **closing, **fields}
         )
     except OSError as error:
-        print(f"not journaled: {error}", file=sys.stderr)  # the job is queued regardless
+        # The job is queued regardless.
+        print(yellow(f"not journaled: {error}", sys.stderr), file=sys.stderr)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -2251,12 +2258,13 @@ def main(argv: list[str] | None = None) -> int:
     try:
         plan = make_plan(args)
     except (KeyError, ValueError) as error:
-        print(f"cannot export: {error}", file=sys.stderr)
+        print(red(f"cannot export: {error}", sys.stderr), file=sys.stderr)
         return 2
     for line in describe(plan):
-        print(line)
+        print(yellow(line) if line.lstrip().startswith("note:") else line)
     if plan.out.exists():
-        print(f"{plan.out} is there already; an export is never written over", file=sys.stderr)
+        print(red(f"{plan.out} is there already; an export is never written over", sys.stderr),
+              file=sys.stderr)
         return 2
     record = plan_record(plan, args)
     who = submit_lanes._who()
@@ -2266,7 +2274,7 @@ def main(argv: list[str] | None = None) -> int:
             record, who, args.reason, submit_lanes.read_journal(project), datetime.now(UTC)
         )
         if why:
-            print(f"refused: {why}", file=sys.stderr)
+            print(red(f"refused: {why}", sys.stderr), file=sys.stderr)
             return 2
     # Journaled before anything is written, as a submission is before its sbatch: one
     # dry run stands for one export.
@@ -2292,19 +2300,21 @@ def main(argv: list[str] | None = None) -> int:
         journal = submit_lanes.write_journal(project, entry)
     except OSError as error:
         if not args.dry_run:
-            print(f"refused: cannot write the project's journal: {error}", file=sys.stderr)
+            print(red(f"refused: cannot write the project's journal: {error}", sys.stderr),
+                  file=sys.stderr)
             return 2
-        print(f"not journaled: {error}", file=sys.stderr)
+        print(yellow(f"not journaled: {error}", sys.stderr), file=sys.stderr)
     else:
         print(f"recorded in {journal}")
     if args.dry_run:
-        print("dry run: nothing written")
+        # Nothing refused it, or it would have stopped above.
+        print(green("dry run: nothing written"))
         return 0
     written = write(plan, args)
     for series in written["series"]:
         for note in series["notes"]:
-            print(f"note, {series['name']}: {note}")
-    print(f"wrote {plan.out}")
+            print(yellow(f"note, {series['name']}: {note}"))
+    print(green(f"wrote {plan.out}"))
     hint = (
         particles_submit_hint(plan.out)
         if isinstance(plan.chosen, ParticleSet)

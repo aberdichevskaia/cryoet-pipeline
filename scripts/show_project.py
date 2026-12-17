@@ -55,6 +55,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import run_series  # noqa: E402
+from terminal_colors import GREEN, RED, YELLOW, paint, wanted  # noqa: E402
 
 # The step each QC type belongs to, so that its verdict lands in that step's
 # column. A type not listed here (denoising, pick selections, averages) is reported
@@ -101,6 +102,13 @@ SHORT = {
 # How bad a state is, for the worst of several QC records of one step.
 _SEVERITY = {"none": 0, "ok": 1, "unknown": 2, "warning": 3, "fail": 4, "crashed": 5}
 _CELL = {"none": "·", "ok": "ok", "unknown": "?", "warning": "W", "fail": "F"}
+# Their colours on a terminal (terminal_colors.py); a QC record's status, a job's outcome
+# and its Slurm state take the same.
+_COLOUR = {"ok": GREEN, "pass": GREEN, "unknown": YELLOW, "warning": YELLOW, "fail": RED,
+           "crashed": RED, "finished": GREEN, "failed": RED, "COMPLETED": GREEN}
+# Slurm states of a job that did not end well; CANCELLED comes as "CANCELLED by <uid>".
+_SLURM_BAD = ("FAILED", "TIMEOUT", "OUT_OF_MEMORY", "NODE_FAIL", "CANCELLED", "BOOT_FAIL",
+              "DEADLINE", "PREEMPTED")
 
 # What lane.sbatch and run_series.py write into a job's log.
 _JOB = re.compile(r"^job\s+(?P<name>\S+) \((?P<id>\d+)\)")
@@ -486,22 +494,39 @@ def _cell(entry: dict[str, Any]) -> str:
     return _CELL[entry["state"]]
 
 
-def render(summary: dict[str, Any]) -> list[str]:
-    """The summary for a terminal: the table, then what needs reading."""
+def _slurm_colour(state: str) -> str | None:
+    if state.startswith(_SLURM_BAD):
+        return RED
+    return _COLOUR.get(state)
+
+
+def render(summary: dict[str, Any], color: bool = False) -> list[str]:
+    """The summary for a terminal: the table, then what needs reading. With `color`, a
+    failure or a crash is red, a warning or an unknown QC yellow, ok green."""
+    def paint_as(text: str, state: str | None) -> str:
+        return paint(text, _COLOUR.get(state or ""), color)
+
     steps = summary["steps"]
     lines = [
         f"{summary['project']}: lane {summary['lane']} (variant {summary['variant']}), "
         f"{len(summary['series'])} series"
     ]
-    table = [["series", *(SHORT.get(step, step) for step in steps)]]
-    table += [[row["id"], *(_cell(row["steps"][step]) for step in steps)]
+    # Each cell with the state that colours it; widths from the text alone, so that the
+    # columns line up with colour as without.
+    table: list[list[tuple[str, str | None]]] = [
+        [("series", None), *((SHORT.get(step, step), None) for step in steps)]
+    ]
+    table += [[(row["id"], None),
+               *((_cell(row["steps"][step]), row["steps"][step]["state"]) for step in steps)]
               for row in summary["series"]]
-    widths = [max(len(text) for text in column) for column in zip(*table, strict=True)]
+    widths = [max(len(text) for text, _ in column) for column in zip(*table, strict=True)]
     for row in table:
-        lines.append("  ".join(text.ljust(width) for text, width in zip(row, widths, strict=True))
+        lines.append("  ".join(paint_as(text, state) + " " * (width - len(text))
+                               for (text, state), width in zip(row, widths, strict=True))
                      .rstrip())
-    lines.append("· no record  ok  W warning  F QC failure  ? QC status unknown  "
-                 "X<n> exited with n")
+    lines.append(f"· no record  {paint_as('ok', 'ok')}  {paint_as('W', 'warning')} warning  "
+                 f"{paint_as('F', 'fail')} QC failure  {paint_as('?', 'unknown')} QC status "
+                 f"unknown  {paint_as('X<n>', 'crashed')} exited with n")
 
     labelled = set(summary["labelled"])
     failures = {(failure["series"], failure["step"]): job["log"]
@@ -511,10 +536,11 @@ def render(summary: dict[str, Any]) -> list[str]:
     crashed = [(row["id"], step, entry) for row in summary["series"]
                for step, entry in row["steps"].items() if entry["state"] == "crashed"]
     if crashed:
-        lines += ["", "crashed"]
+        lines += ["", paint_as("crashed", "crashed")]
         for series, step, entry in crashed:
             log = failures.get((series, step), "")
-            lines.append(f"  {series}  {step}  exit {entry.get('exit_code')}  "
+            exited = paint_as(f"exit {entry.get('exit_code')}", "crashed")
+            lines.append(f"  {series}  {step}  {exited}  "
                          f"{entry.get('finished_at') or ''}  {log}".rstrip())
 
     flagged = [(row["id"], record) for row in summary["series"]
@@ -524,8 +550,11 @@ def render(summary: dict[str, Any]) -> list[str]:
     if flagged:
         lines += ["", "QC not passed"]
         for series, record in flagged:
+            # A status the table has no colour for is as unknown.
+            status = record["status"]
             lines.append(f"  {series}  {record['step'] or record['qc_type']}  "
-                         f"{record['status']}  {record['path']}")
+                         f"{paint_as(status, status if status in _COLOUR else 'unknown')}  "
+                         f"{record['path']}")
             lines += [f"      {warning}" for warning in record["warnings"]]
 
     if summary["jobs"] or summary["waiting"]:
@@ -533,15 +562,18 @@ def render(summary: dict[str, Any]) -> list[str]:
         for job in summary["jobs"]:
             # Lanes of one project share job names: the lane says whose job it is.
             lane = f"  lane {job['lane']}" if "lane" in job else ""
-            text = f"  {job.get('name', '?')}  {job.get('id', '?')}{lane}  {job['outcome']}"
+            text = (f"  {job.get('name', '?')}  {job.get('id', '?')}{lane}  "
+                    f"{paint_as(job['outcome'], job['outcome'])}")
             if "slurm" in job:
                 slurm = job["slurm"]
-                text += f" (Slurm: {slurm['state']}, exit {slurm['exit_code']}, {slurm['elapsed']})"
+                state = paint(slurm["state"], _slurm_colour(slurm["state"]), color)
+                text += f" (Slurm: {state}, exit {slurm['exit_code']}, {slurm['elapsed']})"
             lines.append(f"{text}  {job['log']}")
             if "preflight" in job:
-                lines.append(f"      preflight: {job['preflight']}")
-            lines += [f"      FAILED at {failure['step']} for {failure['series']} "
-                      f"(exit {failure['exit_code']})" for failure in job["failed"]]
+                lines.append(paint_as(f"      preflight: {job['preflight']}", "fail"))
+            lines += [paint_as(f"      FAILED at {failure['step']} for {failure['series']} "
+                               f"(exit {failure['exit_code']})", "fail")
+                      for failure in job["failed"]]
         lines += [f"  {job['name']}  {job['id']}  {job['state']}  {job['reason']}"
                   for job in summary["waiting"]]
     return lines
@@ -568,7 +600,7 @@ def main() -> int:
     if args.json:
         print(json.dumps({"config": str(args.config), **summary}, indent=2))
     else:
-        print("\n".join(render(summary)))
+        print("\n".join(render(summary, color=wanted(sys.stdout))))
     return 0
 
 
