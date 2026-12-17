@@ -226,6 +226,25 @@ class RefineSettings:
         if self.cube_size < 16:
             raise ValueError("cube_size must be at least 16")
 
+    @property
+    def mixed_precision(self) -> bool:
+        """IsoNet2's float16 training, off only where its own refine crashes.
+
+        Method isonet2 applies the CTF filter (network or wiener) to the
+        network's float16 output before casting it to float32 (models/train.py,
+        2.0.0b and 2.1.0 alike), and torch's cuFFT takes float16 only on edges
+        that are powers of two: cube 96 failed on max with "cuFFT only supports
+        dimensions whose sizes are powers of two" (job 4188267). isonet2-n2n
+        casts first, so it keeps float16 at any cube.
+        """
+
+        cube = self.cube_size
+        return not (
+            self.method == "isonet2"
+            and self.ctf_mode in {"network", "wiener"}
+            and cube & (cube - 1) != 0
+        )
+
 
 def refine_command(
     executable: Path,
@@ -258,6 +277,8 @@ def refine_command(
         f"{settings.bfactor:g}",
         "--mw_weight",
         f"{settings.mw_weight:g}",
+        "--mixed_precision",
+        str(settings.mixed_precision),
     ]
     if settings.method == "isonet2":
         command += ["--input_column", INPUT_COLUMN]

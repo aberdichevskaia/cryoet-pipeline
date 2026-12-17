@@ -154,6 +154,20 @@ tomobear restore-tomogram \
 
 The full-tomogram mode stays as the permanent path for data without halves.
 
+## Float16 training and the cube size
+
+IsoNet2 trains in float16 by default (`--mixed_precision True`). In method
+`isonet2` its refine applies the CTF filter (CTF_mode network or wiener) to
+the network's float16 output before casting it to float32 (`models/train.py`,
+2.0.0b and 2.1.0 alike). torch's cuFFT takes float16 only on edges that are
+powers of two, so the default cube 96 crashed in the first epoch (max, job
+4188267: "cuFFT only supports dimensions whose sizes are powers of two when
+computing in half precision"). `isonet2-n2n` casts to float32 first and is not
+affected. So refine is always given `--mixed_precision`, False only for method
+`isonet2` with that CTF mode and a cube that is not a power of two, and the
+model records the value. The float32 run's memory and time on an A40 have not
+been measured; cube 64 or 128 keeps float16.
+
 ## Not done
 
 - Extraction and averaging should refuse a `denoised_tomogram`, since a

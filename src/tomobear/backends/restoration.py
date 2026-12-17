@@ -259,6 +259,7 @@ class IsoNet2Trainer:
                 "is_ctf_flipped": settings.is_ctf_flipped,
                 "bfactor": settings.bfactor,
                 "mw_weight": settings.mw_weight,
+                "mixed_precision": settings.mixed_precision,
                 "subtomos_per_tomogram": subtomos_per_tomogram,
                 "input_tomogram_ids": [item.tomogram.id for item in inputs],
                 "half_tomogram_ids": [

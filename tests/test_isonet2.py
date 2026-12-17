@@ -171,6 +171,33 @@ def test_refine_command_states_ctf_mode_flip_and_input_column(tmp_path: Path) ->
     )
 
 
+@pytest.mark.parametrize(
+    ("method", "ctf_mode", "cube", "expected"),
+    [
+        # refine FFTs the float16 network output, and cuFFT refuses float16 at 96
+        ("isonet2", "network", 96, "False"),
+        ("isonet2", "wiener", 96, "False"),
+        ("isonet2", "network", 64, "True"),
+        ("isonet2", "network", 128, "True"),
+        ("isonet2", "None", 96, "True"),
+        # n2n casts to float32 before the CTF filter
+        ("isonet2-n2n", "network", 96, "True"),
+    ],
+)
+def test_refine_command_keeps_float16_only_where_refine_can_run_it(
+    tmp_path: Path, method: str, ctf_mode: str, cube: int, expected: str
+) -> None:
+    settings = RefineSettings(
+        method=method, ctf_mode=ctf_mode, cube_size=cube, epochs=10, save_interval=10
+    )
+
+    command = refine_command(
+        tmp_path / "isonet.py", tmp_path / "t.star", tmp_path / "out", settings
+    )
+
+    assert _option(command, "--mixed_precision") == expected
+
+
 def test_predict_command_names_the_input_column_and_the_flip(tmp_path: Path) -> None:
     command = predict_command(
         tmp_path / "isonet.py",

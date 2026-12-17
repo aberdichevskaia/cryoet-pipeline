@@ -110,7 +110,7 @@ SECONDS=0
 echo "training took ${SECONDS} s"
 echo "== what IsoNet2 was given ($PROJECT/restoration_models/$NAME/tomograms.star)"
 cat "$PROJECT/restoration_models/$NAME/tomograms.star"
-grep -m 1 -o -E -- "--method [^ ]+|--CTF_mode [^ ]+|--isCTFflipped [^ ]+|--mw_weight [^ ]+|--cube_size [^ ]+" \
+grep -m 1 -o -E -- "--method [^ ]+|--CTF_mode [^ ]+|--isCTFflipped [^ ]+|--mw_weight [^ ]+|--cube_size [^ ]+|--mixed_precision [^ ]+" \
     "$PROJECT/restoration_models/$NAME/refine.log" || true
 
 echo "== restore"
