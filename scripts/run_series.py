@@ -67,6 +67,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from terminal_colors import red
+
 Command = list[str]
 # What a label may be: the pattern the steps themselves check a --variant against
 # (tomobear.backends.protocols), so that a lane file is refused by its dry
@@ -1353,9 +1355,11 @@ def main() -> int:
                 flush=True,
             )
             if result.returncode != 0:
+                # Plain in a job's log, which show_project.py reads.
                 print(
-                    f"\n# FAILED at {name} (exit {result.returncode}) for {series}."
-                    f"\n# Fix it, then resume with:"
+                    "\n" + red(f"# FAILED at {name} (exit {result.returncode}) for {series}.",
+                               sys.stderr)
+                    + "\n# Fix it, then resume with:"
                     f"\n#   --series {series} --from {name}",
                     file=sys.stderr,
                 )

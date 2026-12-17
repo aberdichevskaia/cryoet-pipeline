@@ -129,6 +129,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import run_series  # noqa: E402
 import show_project  # noqa: E402
+from terminal_colors import green, red, yellow  # noqa: E402
 
 LANE_SBATCH = ROOT / "scripts" / "lane.sbatch"
 # A stage that runs the step mra is one job of this script over all the lane's
@@ -905,8 +906,8 @@ def ctffind_problems(cfg: dict[str, Any], steps: set[str]) -> list[str]:
     # The backend's order (tomobear.backends.ctf._resolve_ctffind_executable).
     found = next((path for name in ("ctffind5", "ctffind") if (path := shutil.which(name))), None)
     if found is None:
-        print("not checked which CTFFIND estimate-ctf will run: neither ctffind5 nor ctffind "
-              "is on PATH here", file=sys.stderr)
+        print(yellow("not checked which CTFFIND estimate-ctf will run: neither ctffind5 nor "
+                     "ctffind is on PATH here", sys.stderr), file=sys.stderr)
         return []
     if (version := ctffind_before_5(found)) is None:
         return []
@@ -970,8 +971,8 @@ def ctffind_before_5(executable: str) -> str | None:
 
     version = ctffind_version(executable)
     if version is None:
-        print(f"not checked which CTFFIND {executable} is: it printed no version within "
-              f"{CTFFIND_PROBE_SECONDS:g} s", file=sys.stderr)
+        print(yellow(f"not checked which CTFFIND {executable} is: it printed no version "
+                     f"within {CTFFIND_PROBE_SECONDS:g} s", sys.stderr), file=sys.stderr)
         return None
     return version if int(version.split(".")[0]) < 5 else None
 
@@ -1641,7 +1642,8 @@ def queue_problems(
             for _ in targets
         ]
     if jobs is None:
-        print("not checked whether the series are free: no squeue here", file=sys.stderr)
+        print(yellow("not checked whether the series are free: no squeue here", sys.stderr),
+              file=sys.stderr)
     reading = reading or [None] * len(targets)
     writes = writes or [None] * len(targets)
     beside = beside if beside is not None else [[] for _ in targets]
@@ -1801,7 +1803,7 @@ def _close(one: Submission, event: str, **fields: Any) -> None:
         })
     except OSError as error:
         # The jobs already in the queue stay there whether or not this is written.
-        print(f"not journaled: {error}", file=sys.stderr)
+        print(yellow(f"not journaled: {error}", sys.stderr), file=sys.stderr)
 
 
 def _abandon(lanes: list[Submission], why: str) -> None:
@@ -1894,8 +1896,8 @@ def main(argv: list[str] | None = None) -> int:
             slurm_said=tuple(slurm[1]) if slurm else (),
         ))
     if no_sbatch:
-        print("not checked whether Slurm takes the stages' resources: no sbatch here",
-              file=sys.stderr)
+        print(yellow("not checked whether Slurm takes the stages' resources: no sbatch here",
+                     sys.stderr), file=sys.stderr)
 
     projects = [one.lane.project for one in lanes]
     if len(set(projects)) != len(projects):
@@ -1924,7 +1926,8 @@ def main(argv: list[str] | None = None) -> int:
 
     found = [f"{one.lane.config}: {problem}" for one in lanes for problem in one.problems]
     for problem in found:
-        print(f"{'would refuse' if args.dry_run else 'refused'}: {problem}", file=sys.stderr)
+        print(red(f"{'would refuse' if args.dry_run else 'refused'}: {problem}", sys.stderr),
+              file=sys.stderr)
     if any(unset_variables(one.stages) for one in lanes):
         print(UNSET_HINT, file=sys.stderr)
     if found and not args.dry_run:
@@ -1939,7 +1942,7 @@ def main(argv: list[str] | None = None) -> int:
             if (why := unshown(read_journal(one.lane.project), one.record, who["user"], now))
         ]
         for problem in refused:
-            print(f"refused: {problem}", file=sys.stderr)
+            print(red(f"refused: {problem}", sys.stderr), file=sys.stderr)
         if refused:
             return 1
 
@@ -1956,8 +1959,8 @@ def main(argv: list[str] | None = None) -> int:
             # A dry run that would refuse makes no project folder to hold its entry:
             # no submission may follow it, and the folder would stay behind, as
             # outputs/ryr1 did on cryoem.se on 24 November 2026 for a lane of MDC's.
-            print(f"not journaled: {one.lane.project} does not exist yet, and a dry run "
-                  "that would refuse does not make it", file=sys.stderr)
+            print(yellow(f"not journaled: {one.lane.project} does not exist yet, and a dry "
+                         "run that would refuse does not make it", sys.stderr), file=sys.stderr)
             continue
         if args.dry_run:
             entry |= {"event": "dry-run", "problems": one.problems}
@@ -1972,23 +1975,28 @@ def main(argv: list[str] | None = None) -> int:
             journaled.append(write_journal(one.lane.project, entry))
         except OSError as error:
             if args.dry_run:
-                print(f"not journaled: {error}", file=sys.stderr)
+                print(yellow(f"not journaled: {error}", sys.stderr), file=sys.stderr)
                 continue
             one.id = None
             _abandon(lanes[:index], f"not submitted: {one.lane.config} could not be journaled")
-            print(f"refused: {one.lane.config}: cannot write its journal: {error}", file=sys.stderr)
+            print(red(f"refused: {one.lane.config}: cannot write its journal: {error}",
+                      sys.stderr), file=sys.stderr)
             return 1
 
     for index, one in enumerate(lanes):
         cfg, lane, stages = one.cfg, one.lane, one.stages
-        print(f"# {lane.config}: {lane.project}, "
-              + (f"{len(lane.series)} series" if lane.series else "every series"))
+        # The lane's own line says how its dry run went: red with a refusal above, green
+        # without one.
+        print((red if one.problems else green)(
+            f"# {lane.config}: {lane.project}, "
+            + (f"{len(lane.series)} series" if lane.series else "every series")))
         combination = run_series.lane_combination(cfg, movie_formats(cfg))
         if combination not in run_series.RUN_ON_REAL_DATA:
-            print(f"  warning: {run_series.combination_text(combination)} has not run on real "
-                  "data yet, so this lane is the first: expect it to need fixing, and tell the "
-                  "maintainers what happened (docs/agent/pipeline_map.md, \"Which combinations "
-                  "have run on real data\")")
+            print(yellow(
+                f"  warning: {run_series.combination_text(combination)} has not run on real "
+                "data yet, so this lane is the first: expect it to need fixing, and tell the "
+                "maintainers what happened (docs/agent/pipeline_map.md, \"Which combinations "
+                "have run on real data\")"))
         init = init_command(cfg, lane)
         try:
             if init is not None:
@@ -2015,14 +2023,14 @@ def main(argv: list[str] | None = None) -> int:
         if why is not None:
             _close(one, "submit-failed", jobs=jobs, error=why)
             _abandon(lanes[index + 1 :], f"not submitted: {lane.config} failed before it")
-            print(f"refused: {lane.config}: {why}", file=sys.stderr)
+            print(red(f"refused: {lane.config}: {why}", sys.stderr), file=sys.stderr)
             if jobs:
-                print(
+                print(red(
                     "  already in the queue, without the stages after it: "
                     + ", ".join(f"{name} {job}" for name, job in jobs.items())
                     + f"; to take it back: scancel {' '.join(jobs.values())}",
-                    file=sys.stderr,
-                )
+                    sys.stderr,
+                ), file=sys.stderr)
             return 1
         print("  " + " -> ".join(f"{name} {job}" for name, job in jobs.items()))
         if one.beside:
@@ -2032,9 +2040,9 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"    {line}")
         against = set_against_rules(cfg)
         if against:
-            print("  set where the lab's rules leave the key unset "
-                  "(docs/agent/lane_questions.md, \"Every key\"); each needs its reason, "
-                  "a request or a comment in the lane:")
+            print(yellow("  set where the lab's rules leave the key unset "
+                         "(docs/agent/lane_questions.md, \"Every key\"); each needs its "
+                         "reason, a request or a comment in the lane:"))
             for line in against:
                 print(f"    {line}")
         if args.dry_run and one.slurm_said:
@@ -2043,10 +2051,10 @@ def main(argv: list[str] | None = None) -> int:
             for line in one.slurm_said:
                 print(f"    {line}")
         for line in mra_lines(lane, stages):
-            print(f"  {line}")
+            print(red(f"  {line}") if "would refuse" in line else f"  {line}")
         if args.overwrite:
             if one.replaces:
-                print("  --overwrite may replace what these recorded runs wrote:")
+                print(yellow("  --overwrite may replace what these recorded runs wrote:"))
                 for series, steps in one.replaces.items():
                     print(f"    {series}: {', '.join(steps)}")
             else:
@@ -2059,7 +2067,7 @@ def main(argv: list[str] | None = None) -> int:
         if journaled:
             print(f"recorded in {shown}")
         if who["assistant"]:
-            print(next_step(bool(found)))
+            print((red if found else green)(next_step(bool(found))))
     else:
         print(f"journal: {shown}")
         print("watch: squeue -u $USER   logs: slurm-<job name>-<id>.log")
