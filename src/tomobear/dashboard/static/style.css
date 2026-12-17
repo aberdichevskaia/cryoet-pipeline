@@ -298,3 +298,5 @@ details summary { cursor: pointer; font-weight: 600; color: var(--muted); }
 .chat-permission .answer.denied { color: var(--muted); }
 .chat-messages .tools li.failed code { text-decoration: none; opacity: 0.8; }
 .chat-messages .tools .tool-error { display: block; color: var(--error); }
+
+.tools .tool-time { margin-left: 0.5em; color: var(--muted); font-size: 0.85em; white-space: nowrap; }

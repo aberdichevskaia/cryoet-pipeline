@@ -41,6 +41,12 @@ the lane, the series or run, the figures on screen and where they come from, so
 the answer can name the figure and its source. The person's own words go on as
 they wrote them. Each chat is kept as JSON in the clone's outputs/.dashboard,
 readable by its owner only, like the server's record.
+
+Every event of a turn carries t, its seconds since the question, so a slow answer
+shows where its time went: `started` when the client is up and has the question
+(Claude Code's init, Codex's turn/start answered), each command's `tool`, then its
+`tool-done` or `tool-error`, the text, the end (17 December 2026: answers of 218 and
+274 s in Munich could not be taken apart, only the question having a time).
 """
 
 from __future__ import annotations
@@ -134,10 +140,14 @@ class Chat:
         self.changed = threading.Condition()
         self.questions: dict[str, Callable[[bool], None]] = {}
         """The client's permission questions the person has not answered yet."""
+        self.began: float | None = None
+        """time.monotonic() when the running turn's question came: its events carry t."""
 
     def emit(self, kind: str, **fields: Any) -> dict[str, Any]:
         with self.changed:
             event = {"n": len(self.events), "type": kind, **fields}
+            if self.began is not None:
+                event["t"] = round(time.monotonic() - self.began, 1)
             self.events.append(event)
             self.changed.notify_all()
             return event
@@ -455,6 +465,7 @@ class ClaudeCode:
             if event.get("session_id") and event["session_id"] != chat.session:
                 chat.session = event["session_id"]
                 store.save(chat)
+            chat.emit("started")
         elif kind == "stream_event":
             inner = event.get("event") or {}
             delta = inner.get("delta") or {}
@@ -471,7 +482,9 @@ class ClaudeCode:
             content = (event.get("message") or {}).get("content")
             for block in content if isinstance(content, list) else []:
                 if isinstance(block, dict) and block.get("type") == "tool_result" \
-                        and block.get("is_error"):
+                        and not block.get("is_error"):
+                    chat.emit("tool-done", tool=block.get("tool_use_id", ""))
+                elif isinstance(block, dict) and block.get("type") == "tool_result":
                     said = _result_text(block.get("content"))
                     if GUARD_SAID in said:
                         # The guard's refusal, said in the chat as Codex's is.
@@ -793,6 +806,8 @@ class Codex:
                     chat.emit("tool-error", tool=item.get("id", ""),
                               text="declined" if status == "declined"
                               else f"exit code {code}" if code not in (None, 0) else "failed")
+                else:
+                    chat.emit("tool-done", tool=item.get("id", ""))
         elif method == "error":
             error = params.get("error") or {}
             if not params.get("willRetry"):
@@ -881,6 +896,7 @@ class Codex:
                 "threadId": thread_id, "input": [{"type": "text", "text": prompt}]})
             with turn.lock:
                 turn.id = (started.get("turn") or {}).get("id") or ""
+                chat.emit("started")
                 for message in turn.backlog:
                     params = message.get("params") or {}
                     turn_id = params.get("turnId") or (params.get("turn") or {}).get("id")
@@ -1041,6 +1057,7 @@ class ChatService:
                 raise ChatError("this chat is still answering; stop it first")
             chat.running = True
             chat.stopping = False
+            chat.began = time.monotonic()
         if not chat.title:
             chat.title = _first_lines(text.splitlines()[0], 80)
         question = chat.emit("question", text=text, about=label, time=_now())
@@ -1049,7 +1066,7 @@ class ChatService:
         return chat, question["n"]
 
     def _turn(self, chat: Chat, prompt: str) -> None:
-        began = time.monotonic()
+        began = chat.began if chat.began is not None else time.monotonic()
         state = "failed"
         try:
             state = self.clients[chat.provider].run(chat, prompt, self.store)
@@ -1067,6 +1084,7 @@ class ChatService:
                 chat.running = False
                 chat.stopping = False
                 chat.emit("end", state=state, seconds=round(time.monotonic() - began, 1))
+                chat.began = None
             try:
                 self.store.save(chat)
             except OSError as exc:

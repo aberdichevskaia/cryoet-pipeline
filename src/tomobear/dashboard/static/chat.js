@@ -285,16 +285,22 @@ function apply(event) {
     countTools(turn.tools);
     const item = document.createElement("li");
     if (event.id) item.dataset.tool = event.id;
+    if (typeof event.t === "number") item.dataset.t = String(event.t);
     const code = document.createElement("code");
     code.textContent = event.detail ? `${event.name}: ${event.detail}` : event.name;
     item.append(code);
     turn.tools.querySelector("ul").append(item);
     turn.text = null; // text after a command starts a new paragraph block
+  } else if (event.type === "started") {
+    if (typeof event.t === "number") currentTurn().started = event.t;
+  } else if (event.type === "tool-done") {
+    const item = toolItem(messages, event.tool);
+    if (item) toolTime(item, event);
   } else if (event.type === "tool-error") {
     // A command that failed or was refused: said under it, in the list.
-    const item = [...messages.querySelectorAll(".tools li")]
-      .find((one) => one.dataset.tool && one.dataset.tool === event.tool);
+    const item = toolItem(messages, event.tool);
     if (item) {
+      toolTime(item, event);
       item.classList.add("failed");
       const said = document.createElement("span");
       said.className = "tool-error";
@@ -317,10 +323,26 @@ function apply(event) {
     if (chat.turn) chat.turn.text = null;
   } else if (event.type === "end") {
     const words = { done: "answered", stopped: "stopped", failed: "failed" };
-    line("end", `${words[event.state] || event.state} after ${event.seconds} s`);
+    const started = chat.turn && typeof chat.turn.started === "number"
+      ? `, ${chat.turn.started} s of them starting the client` : "";
+    line("end", `${words[event.state] || event.state} after ${event.seconds} s${started}`);
     chat.turn = null;
   }
   if (atEnd) messages.scrollTop = messages.scrollHeight;
+}
+
+function toolItem(messages, id) {
+  return [...messages.querySelectorAll(".tools li")]
+    .find((one) => one.dataset.tool && one.dataset.tool === id);
+}
+
+function toolTime(item, event) {
+  // How long the command took, from the events' seconds since the question.
+  if (typeof event.t !== "number" || !item.dataset.t || item.querySelector(".tool-time")) return;
+  const time = document.createElement("span");
+  time.className = "tool-time";
+  time.textContent = `${(event.t - Number(item.dataset.t)).toFixed(1)} s`;
+  item.querySelector("code").after(time);
 }
 
 function currentTurn() {

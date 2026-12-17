@@ -880,3 +880,41 @@ TIMEOUT 0:0 00:04:15, its time limit". Tests: tests/test_dashboard_launch.py 32
 (7 new, with a stand-in node that turns the tunnel away as pam_slurm_adopt does and
 a login node that hangs); 14 of 14 mutants caught, one of them only after the
 stand-in's hang was bounded (without the limit the test hung instead of failing).
+
+**2026-12-17: where a slow page and a slow answer spend their time (measured).**
+Anna found the page slow to come up and the assistant slow to answer. Every event of
+a chat turn now carries `t`, its seconds since the question, with two new events:
+`started` (the client is up and has the question: Claude Code's init, Codex's
+`turn/start` answered) and `tool-done` (a command finished; a failed one still ends
+in `tool-error`). The page shows each command's seconds beside it and, at the end,
+how much of the answer went on starting the client. Measured in Munich with a server
+of its own (job 45115354 on cpusrv82, gag-bin8, beside Anna's 45110467):
+
+- The page: the server's first reading took 167.7 s, 167.1 s of it importing
+  `tomobear.cli` (Anna's server that morning: 171.5 s and 171.4 s). On the same node
+  afterwards the import took 4.3 s (torch 2.4 s, alone): the time is the first read
+  of the environment's files from `/ictstr01`, not Python's work. Of the warm 3.9 s,
+  `tomobear.rotations` → torch is 1.9 s, reached through `backends.picking`,
+  `pick_spacing` and `pick_geometry`. What torch costs cold was not measured (it
+  needs a node the environment has not been read on). The first picture of a
+  tomogram then took 10.6 s, the next ones 0.2 to 0.4 s.
+- Claude Code, a first question ("which series, how far, any failed job"):
+  32.7 s: 8.1 s until the client was up, two commands of 7.8 and 2.0 s, the rest the
+  model. Run directly on the node, the same `show_project.py` took 0.17 s and the
+  guard hook 0.07 s, so a command's time in the chat is mostly the shell the client
+  starts for it. A follow-up in the same chat: 12.0 s, 1.1 s to start, one `ls` of
+  6.0 s.
+- Codex, the same question: 60.0 s: 9.3 s to start (app-server, the guard's trust,
+  the thread), seven commands of 1.0 to 2.4 s each (`pwd` 1.7 s) with model steps
+  between them, most of the time the model's.
+- A login shell on the node, `bash -lc true`, takes 1.6 s against 0.002 s for
+  `bash -c true`: about 1.45 s of it is the conda block of the person's `~/.bashrc`
+  (`conda shell.bash hook` and `conda activate base`, about 0.7 s each). How each
+  client starts its shell for a command, and whether that can skip the login
+  profile, is not checked yet.
+- Anna's own answers that morning (218 s with 10 commands and two permission
+  questions, 274 s with 3 commands) had no times but the question's, so they cannot
+  be taken apart.
+
+Tests: tests/test_dashboard_chat.py 34 (one new, two changed for the new events);
+6 of 6 mutants caught; 594 with the dashboard's other files and test_assistant.

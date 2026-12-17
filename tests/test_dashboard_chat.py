@@ -66,6 +66,8 @@ def interrupted(*_):
 signal.signal(signal.SIGINT, interrupted)
 resumed = "--resume" in sys.argv
 session = sys.argv[sys.argv.index("--resume") + 1] if resumed else "session-1"
+if mode == "timed":
+    time.sleep(0.3)  # the client starting, before its init
 say({"type": "system", "subtype": "init", "session_id": session,
      "apiKeySource": "ANTHROPIC_API_KEY" if mode == "apikey" else "none"})
 if mode == "apikey":
@@ -78,6 +80,12 @@ say({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1
      "name": "Bash", "input": {"command": "python3 scripts/show_project.py lane.toml"}}]}})
 say({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1",
      "is_error": True, "content": "Exit code 2\nls: outputs/hiv/mra: No such file"}]}})
+if mode == "timed":
+    say({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t3",
+         "name": "Bash", "input": {"command": "squeue --me"}}]}})
+    time.sleep(0.6)  # the command running
+    say({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t3",
+         "is_error": False, "content": "JOBID ..."}]}})
 if mode == "guard":
     say({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t2",
          "name": "Bash", "input": {"command": "echo echo probe-ok | bash"}}]}})
@@ -320,17 +328,55 @@ def _claude(tmp_path: Path, mode: str = "ok") -> tuple[ChatService, Path]:
     return service, calls
 
 
+def test_each_event_of_a_turn_says_its_seconds_since_the_question(tmp_path: Path) -> None:
+    # 17 December 2026: answers of 218 and 274 s in Munich, and only the question had
+    # a time, so the client starting, the model and the commands could not be told apart.
+    service, _ = _claude(tmp_path, "timed")
+    chat, _ = service.ask(None, "claude", "Where is TS_01?", "series/TS_01")
+    events = _finished(chat)
+    assert _kinds(events) == ["question", "started", "tool", "tool-error", "tool", "tool-done",
+                              "text", "text", "end"]
+    seconds = [event["t"] for event in events]
+    assert seconds[0] == 0.0 and seconds == sorted(seconds)
+    assert 0.3 <= events[1]["t"] < 3  # the client's start
+    command, done = events[4], events[5]
+    assert done["tool"] == command["id"] == "t3"
+    assert 0.5 <= round(done["t"] - command["t"], 1) < 3  # the command's 0.6 s, to 0.1 s
+    assert events[-1]["t"] == pytest.approx(events[-1]["seconds"], abs=0.2)
+    deadline = time.monotonic() + 10
+    kept = ChatStore(tmp_path / "chats").get(chat.id).events
+    while kept[-1]["type"] != "end" and time.monotonic() < deadline:  # saved after the end
+        time.sleep(0.05)
+        kept = ChatStore(tmp_path / "chats").get(chat.id).events
+    assert [event.get("t") for event in kept] == [event["t"] for event in _joined(events)]
+    service.ask(chat.id, "claude", "And its CTF?", "ctf/TS_01")
+    again = _finished(chat)[len(events):]
+    assert again[0]["type"] == "question" and again[0]["t"] == 0.0  # each turn from 0
+
+
+def _joined(events: list[dict]) -> list[dict]:
+    """The events as the store keeps them: a run of text joined into its first."""
+
+    joined: list[dict] = []
+    for event in events:
+        if event["type"] == "text" and joined and joined[-1]["type"] == "text":
+            continue
+        joined.append(event)
+    return joined
+
+
 def test_claude_answers_and_the_next_question_resumes_its_session(tmp_path: Path) -> None:
     service, calls = _claude(tmp_path)
     chat, first = service.ask(None, "claude", "Where is TS_01?", "series/TS_01")
     assert first == 0
     events = _finished(chat)
-    assert _kinds(events) == ["question", "tool", "tool-error", "text", "text", "end"]
+    assert _kinds(events) == ["question", "started", "tool", "tool-error", "text", "text",
+                              "end"]
     assert events[0]["about"] == "label series/TS_01"
-    assert events[1]["detail"] == "python3 scripts/show_project.py lane.toml"
+    assert events[2]["detail"] == "python3 scripts/show_project.py lane.toml"
     # A command that failed is said under it, not between the answer's lines.
-    assert events[2]["tool"] == events[1]["id"] == "t1"
-    assert events[2]["text"].startswith("Exit code 2")
+    assert events[3]["tool"] == events[2]["id"] == "t1"
+    assert events[3]["text"].startswith("Exit code 2")
     assert _text(events) == "TS_01 is at extract-particles."  # not the whole message again
     assert events[-1]["state"] == "done" and chat.session == "session-1"
     service.ask(chat.id, "claude", "And its CTF?", "ctf/TS_01")
@@ -508,7 +554,7 @@ def test_codex_trusts_the_guard_then_answers_in_a_read_only_thread(
     try:
         chat, _ = service.ask(None, "codex", "Where is TS_01?", "series/TS_01")
         events = _finished(chat)
-        assert _kinds(events) == ["question", "tool", "text", "text", "end"], events
+        assert _kinds(events) == ["question", "started", "tool", "text", "text", "end"], events
         assert _text(events) == "TS_01 is at extract-particles."
         assert events[-1]["state"] == "done" and chat.session == "thread-1"
         sent = _sent(log)
@@ -587,6 +633,12 @@ def test_codex_asking_to_leave_its_sandbox_asks_the_person(
         assert answer == {"id": 900, "result": {"decision": "accept" if allow else "decline"}}
         assert _text(events) == ("allowed." if allow else "declined.")
         assert events[-1]["state"] == "done"
+        # The allowed command's end is marked, with its seconds, as Claude Code's is.
+        done = [event for event in events if event["type"] == "tool-done"]
+        assert [event["tool"] for event in done] == (["c2"] if allow else [])
+        assert all(event["t"] >= 0 for event in events)
+        kinds = _kinds(events)  # the question may come first: it is not held back
+        assert kinds.count("started") == 1 and kinds.index("started") < kinds.index("tool")
     finally:
         client.close()
 
