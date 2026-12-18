@@ -181,6 +181,11 @@ INPUT_SECTIONS = {
     "picks": frozenset({"pick", "extract"}),
     "particles": frozenset({"pick"}),
 }
+# A tomograms lane with [lane] tomogram_variant imports nothing: its tomograms are the
+# ones another lane of the project reconstructed or imported under that label, with
+# that lane's membranes. So it reads the picking sections alone, and no [data].
+LANE_TOMOGRAM_SECTIONS = frozenset({"template", "pick", "membrane_filter", "extract",
+                                    "executables"})
 # [pick] and [executables] in those lanes: picks and particles are imported with
 # the particle's diameter only (the check that picks land on particles, and the
 # MRA's default), and a tomograms lane runs pytom alone.
@@ -255,7 +260,7 @@ RUN_ON_REAL_DATA = frozenset({
 LANE_KEYS: dict[str, frozenset[str]] = {
     # [run] and its [[run.stage]] tables are read by scripts/submit_lanes.py, and
     # the frames half of [data] by `tomobear init`; the rest by build_steps below.
-    "lane": frozenset({"name", "input", "variant", "alignment_variant"}),
+    "lane": frozenset({"name", "input", "variant", "alignment_variant", "tomogram_variant"}),
     "run": frozenset({"project", "series", "stage"}),
     "data": frozenset().union(*DATA_KEYS.values()),
     "motion": frozenset({"backend", "storage_policy", "gpu", "patch_x", "patch_y",
@@ -453,6 +458,9 @@ def lane_combination(
     those parts are empty.
     """
     source = lane_input(cfg)
+    if borrows_tomograms(cfg, source):
+        # Membranes, when its search uses them, are the other lane's.
+        return "tomograms of another lane", "", ""
     if source == "tomograms":
         return source, "", "membranes" if "segment" in cfg else "no membranes"
     if source in IMPORTED_INPUTS:
@@ -488,12 +496,22 @@ def lane_input(cfg: dict[str, Any]) -> str:
     return value
 
 
+def borrows_tomograms(cfg: dict[str, Any], source: str) -> bool:
+    """Whether a lane picks in another lane's tomograms ([lane] tomogram_variant)."""
+    lane = cfg.get("lane")
+    return source == "tomograms" and isinstance(lane, dict) and "tomogram_variant" in lane
+
+
 def input_problems(cfg: dict[str, Any], source: str) -> list[str]:
     """The sections and keys that a lane of input `source` does not read."""
 
     found = []
+    borrowed = borrows_tomograms(cfg, source)
     data = cfg.get("data")
-    if isinstance(data, dict):
+    if isinstance(data, dict) and borrowed:
+        found += [f"[data] {key}, read when a tomograms lane imports files; this one's "
+                  "are another lane's ([lane] tomogram_variant)" for key in sorted(data)]
+    elif isinstance(data, dict):
         for key in sorted(set(data) - DATA_KEYS[source]):
             homes = " or ".join(repr(name) for name, keys in DATA_KEYS.items() if key in keys)
             found.append(f"[data] {key}, read with input {homes}")
@@ -504,7 +522,8 @@ def input_problems(cfg: dict[str, Any], source: str) -> list[str]:
                 homes = " or ".join(name for name, keys in FORMAT_KEYS.items() if key in keys)
                 found.append(f"[data] {key}, read with picks_format {homes}")
     if source in INPUT_SECTIONS:
-        read = INPUT_SECTIONS[source] | {"lane", "run", "data", "mra"}
+        sections = LANE_TOMOGRAM_SECTIONS if borrowed else INPUT_SECTIONS[source]
+        read = sections | {"lane", "run", "data", "mra"}
         found += [f"[{section}]" for section in sorted(set(cfg) - read)]
         for (name, section), keys in INPUT_KEYS.items():
             values = cfg.get(section)
@@ -518,7 +537,12 @@ def check_input_keys(cfg: dict[str, Any], source: str) -> None:
 
     found = input_problems(cfg, source)
     if found:
-        why = f"; its series enter as {ENTERS_AS[source]}" if source in ENTERS_AS else ""
+        enters = ENTERS_AS.get(source)
+        if borrows_tomograms(cfg, source):
+            enters = (f"the tomograms the project holds under "
+                      f"{cfg['lane']['tomogram_variant']!r}, with that lane's membranes, and "
+                      "no step before picking runs")
+        why = f"; its series enter as {enters}" if enters else ""
         raise SystemExit(
             f"a lane of input {source!r} does not read these, so they would be ignored{why}:"
             "\n  " + "\n  ".join(found)
@@ -548,6 +572,35 @@ def alignment_variant(cfg: dict[str, Any], source: str, variant: str) -> str | N
             "one label they would be one result"
         )
     return own
+
+
+def tomogram_variant(cfg: dict[str, Any], source: str, variant: str) -> str | None:
+    """[lane] tomogram_variant, checked, or None: the label of the tomograms this lane
+    picks in, another lane's of the same project, for another particle in the same
+    tomograms. That lane reconstructed (or imported) them; this one prepares its own
+    template and picks, filters and extracts under its own label."""
+    theirs = cfg.get("lane", {}).get("tomogram_variant")
+    if theirs is None:
+        return None
+    if source != "tomograms":
+        raise SystemExit(
+            "[lane] tomogram_variant picks in tomograms the project already holds, so the "
+            f"lane's series enter as tomograms: set [lane] input = \"tomograms\", not "
+            f"{source!r}; the dry run then names the sections of the steps before picking, "
+            "which belong to the lane that made the tomograms"
+        )
+    if not isinstance(theirs, str) or not LABEL.fullmatch(theirs):
+        raise SystemExit(
+            "[lane] tomogram_variant must be a label of letters, digits, '.', '_' and "
+            f"'-' that starts with a letter or a digit, not {theirs!r}"
+        )
+    if theirs == variant:
+        raise SystemExit(
+            "[lane] tomogram_variant must differ from [lane] variant: it is the label of "
+            "the lane whose tomograms this one picks in, and this lane's template, picks "
+            "and particles carry its own label beside that lane's"
+        )
+    return theirs
 
 
 def step_label(command: Command) -> str | None:
@@ -605,8 +658,11 @@ def build_steps(cfg: dict[str, Any], project: Path, series: str) -> list[tuple[s
     # label, and its steps from the final aligned stack on read that alignment and
     # CTF fit by it. Unset, they are the shared ones.
     own = alignment_variant(cfg, source, lane)
+    # Set, the lane picks in tomograms another lane of the project made, under that
+    # lane's label: its chain begins at its template.
+    tomograms = tomogram_variant(cfg, source, lane)
     if source in IMPORTED_INPUTS:
-        return _imported_steps(cfg, project, series, source, common, lane)
+        return _imported_steps(cfg, project, series, source, common, lane, tomograms)
     binning = _require(cfg, "binning", ("ctf_fit", "tomogram"), "every lane that reconstructs")
     align = _require(cfg, "align", ("binning", "min_std_ratio"), "every lane that reconstructs")
     qc = _require(cfg, "qc_coarse", ("preview_binning", "residual_warning_px"),
@@ -907,8 +963,12 @@ def _check_picking(
     pick: dict[str, Any],
     seg: dict[str, Any] | None,
     membrane_filter: dict[str, Any] | None = None,
+    membranes_elsewhere: bool = False,
 ) -> None:
-    """The choices of a picking lane that contradict each other."""
+    """The choices of a picking lane that contradict each other. With
+    `membranes_elsewhere` the lane picks in another lane's tomograms, whose
+    membranes, if that lane segmented them, are the ones its search can use: the
+    dry run looks for them in the registry (submit_lanes.borrowed_problems)."""
     if ("emdb_id" in tmpl) == ("source_map" in tmpl):
         raise SystemExit(
             "[template] needs exactly one of emdb_id (fetched from EMDB) and "
@@ -921,7 +981,7 @@ def _check_picking(
             "alternatives: cut_off = 0 keeps the best number_of_particles peaks with "
             "no score floor, number_of_false_positives sets a floor from the noise"
         )
-    if pick.get("use_segmentation_mask") and seg is None:
+    if pick.get("use_segmentation_mask") and seg is None and not membranes_elsewhere:
         raise SystemExit(
             "[pick] use_segmentation_mask needs membranes, but there is no [segment] section"
         )
@@ -1029,9 +1089,22 @@ def _segmentation_steps(
 
 
 def _picking_steps(
-    tmpl: dict[str, Any], pick: dict[str, Any], exe: dict[str, Any], common: Command, lane: str
+    tmpl: dict[str, Any], pick: dict[str, Any], exe: dict[str, Any], common: Command, lane: str,
+    tomograms: str | None = None,
 ) -> list[tuple[str, Command]]:
-    """The template, then template matching."""
+    """The template, then template matching. `tomograms` is the label of another
+    lane's tomograms to pick in ([lane] tomogram_variant): both steps then read the
+    tomogram, and the search its membranes, by that label, and write under the
+    lane's own."""
+    # Read by the other lane's label, written under this one's.
+    reads = [*flag("variant", tomograms), *flag("output-variant", lane)] if tomograms else [
+        *flag("variant", lane)]
+    mask = pick.get("use_segmentation_mask")
+    if tomograms is not None and mask is None:
+        # pick-particles restricts the search to whatever membranes the tomogram has
+        # unless told not to. Here they are another lane's, segmented for its own
+        # particle: they bound this search only when this lane says so.
+        mask = False
     return [
         (
             "prepare-template",
@@ -1048,7 +1121,7 @@ def _picking_steps(
              *flag("template-box-size-px", tmpl.get("box_size_px")),
              *flag("pytom-create-template-executable", exe["pytom_create_template"]),
              *flag("pytom-create-mask-executable", exe["pytom_create_mask"]),
-             *flag("variant", lane)],
+             *reads],
         ),
         (
             "pick-particles",
@@ -1080,14 +1153,15 @@ def _picking_steps(
              *flag("pytom-spectral-whitening", pick.get("spectral_whitening")),
              *flag("pytom-gpu-ids", pick["gpu_ids"]),
              *flag("pytom-volume-split", pick.get("volume_split")),
-             *([] if pick.get("use_segmentation_mask") is None else [
-                 "--use-segmentation-mask" if pick["use_segmentation_mask"]
-                 else "--no-use-segmentation-mask"
+             *([] if mask is None else [
+                 "--use-segmentation-mask" if mask else "--no-use-segmentation-mask"
              ]),
              *flag("segmentation-mask-dilation-px", pick.get("segmentation_mask_dilation_px")),
              *flag("pytom-match-template-executable", exe["pytom_match_template"]),
              *flag("pytom-extract-candidates-executable", exe["pytom_extract_candidates"]),
-             *flag("variant", lane)],
+             *reads,
+             # The template is this lane's own, prepared under its label above.
+             *flag("template-variant", lane if tomograms else None)],
         ),
     ]
 
@@ -1146,7 +1220,8 @@ def _listed(value: Any, where: str) -> str:
 
 
 def _imported_steps(
-    cfg: dict[str, Any], project: Path, series: str, source: str, common: Command, lane: str
+    cfg: dict[str, Any], project: Path, series: str, source: str, common: Command, lane: str,
+    tomograms: str | None = None,
 ) -> list[tuple[str, Command]]:
     """The chain of a lane whose series enter as files made elsewhere
     (docs/entry_and_exit.md): their import, then the steps from there.
@@ -1159,6 +1234,16 @@ def _imported_steps(
 
     def sub(template: str) -> str:
         return template.format(series=series)
+
+    if tomograms is not None:
+        # Another lane's tomograms ([lane] tomogram_variant): nothing to import, and
+        # their low-pass and CTF are whatever that lane's are, which pick-particles
+        # reads through the tomogram's own lineage.
+        tmpl, pick, extract, exe = _picking_sections(cfg)
+        _check_picking(tmpl, pick, None, cfg.get("membrane_filter"), membranes_elsewhere=True)
+        return [*_picking_steps(tmpl, pick, exe, common, lane, tomograms),
+                *_filter_steps(cfg.get("membrane_filter"), common, lane),
+                *_extraction_steps(extract, common, lane, picks_label(cfg, lane))]
 
     if source == "particles":
         data = _require(cfg, "data", ("particles_folder", "particles_table", "particles_series"),

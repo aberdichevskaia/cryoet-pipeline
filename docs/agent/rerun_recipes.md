@@ -186,7 +186,8 @@ code or in the lane template and stops being an experiment.
 ## D. A new lane on the same project
 
 **When:** a different binning, template, or picking set-up for the whole
-dataset, while keeping the existing lane for comparison.
+dataset, while keeping the existing lane for comparison. For another particle
+in the tomograms the lane has, with nothing before picking redone, see D′.
 
 1. Copy the lane file within `configs/lanes/`, with a new `[lane] name` and a new
    `variant`. Keep the same `[run] project`.
@@ -195,6 +196,29 @@ dataset, while keeping the existing lane for comparison.
    and with it would replace what the first lane uses.
 3. Dry run, get a yes, submit. No `--overwrite` is needed: the labels differ, so
    nothing is replaced.
+
+## D′. Another particle in the same tomograms
+
+**When:** the tomograms hold a second species (ribosomes beside the lane's
+particle, a third template months later), to be picked in the tomograms the
+project already has. Recipe D would reconstruct them again under a new label;
+this reads them as they are.
+
+1. A new lane file in `configs/lanes/` with the same `[run] project`, a new
+   `[lane] name` and `variant`, `input = "tomograms"`, and `tomogram_variant`
+   set to the `[lane] variant` of the lane that made the tomograms.
+2. Its own `[template]`, `[pick]`, `[extract]`, pytom's four `[executables]`,
+   and `[mra]` if it classifies. The dry run refuses every other section and
+   names them all at once, so a copy of the first lane's file can be cut down
+   from that list.
+3. `[pick] use_segmentation_mask = true` only to keep the search to the first
+   lane's membranes: left out, they do not bound it.
+4. Stages start at `prepare-template` (a GPU stage) and may end with the `mra`
+   stage. Dry run, get a yes, submit. The dry run checks the registry for a
+   tomogram under the label on every series, and for membranes when asked.
+   Nothing is replaced, so no `--overwrite`.
+
+Not run on real data yet (pipeline_map, `[lane] tomogram_variant`).
 
 ## E. Picks only
 

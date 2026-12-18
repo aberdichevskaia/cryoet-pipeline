@@ -94,6 +94,37 @@ lane TOML
   - It must differ from `[lane] variant`, and a lane of imported input refuses
     it. The RyR1 tutorial's branch is
     `docs/tutorials/ryr1/ryr1-tutorial-161-aretomo.toml`, not run yet.
+- **`[lane] tomogram_variant`**, set, picks another particle in tomograms the
+  project already holds: the ones another lane reconstructed or imported under
+  that label, such as a second species beside the ribosomes (since
+  18 December 2026). Nothing before picking is run again.
+  - It needs `[lane] input = "tomograms"` and its own `[lane] variant`. It
+    reads `[template]`, `[pick]`, `[membrane_filter]`, `[extract]`,
+    `[executables]` (pytom's four) and `[mra]`. `[data]`, `[segment]` and the
+    sections of the steps before picking are refused: they belong to the lane
+    that made the tomograms. A copy of that lane's file is told all of them at
+    once.
+  - Its chain is `prepare-template`, `pick-particles`, `[membrane_filter]` if
+    present, `visualize-picks`, `extract-particles`, and its stages start at
+    `prepare-template`. The template and the search read the tomogram (and the
+    search its membranes) with `--variant <tomogram_variant>` and write with
+    `--output-variant <variant>`; the search takes its own template by
+    `--template-variant <variant>`. The steps after them find the tomogram from
+    the picks' own record. Every output carries the lane's own label, and its
+    MRA reads its particles as any lane's.
+  - The other lane's membranes bound the search only with `[pick]
+    use_segmentation_mask = true`; left out, it renders
+    `--no-use-segmentation-mask`, since they were segmented for that lane's
+    particle. Without `[segment]` of its own, that is the one way it uses
+    membranes.
+  - `submit_lanes.py` looks in the registry before the queue: a series with no
+    full tomogram under the label, membranes asked for and none under the label,
+    and, for tomograms that lane imported, a missing `[pick] low_pass_angstrom`
+    or `ctf_weighting = true` are refused. Without `[run] series` the lane takes
+    every series that has a tomogram under the label. A job of the other lane
+    on the same series is busy for it, as any job is.
+  - Its combination is "tomograms of another lane", which has not run on real
+    data.
 
 ### Which combinations have run on real data
 
@@ -119,7 +150,8 @@ real data:
   series' tomogram as IMOD's tilt wrote it, turned by `clip rotx` as etomo hands
   one over; it came from this pipeline, so no colleague's volume has run yet.
 
-`tomograms, no membranes`, `picks` and `particles` have not. `import-picks` has
+`tomograms, no membranes`, `picks` and `particles` have not, nor has a lane in
+another lane's tomograms (`[lane] tomogram_variant`). `import-picks` has
 run by hand on the Mac (EMPIAR-10164 TS_01 and its Gag picks), and
 `import-particles` only on synthetic particles.
 
@@ -442,7 +474,9 @@ checks the files and the answers on the imports' lists before the queue.
   `box_size_px` → `--template-mask-radius-px`, `--template-mask-sigma-px`,
   `--template-box-size-px`; `[executables] pytom_create_template`*,
   `pytom_create_mask`* → the `--pytom-create-*-executable` flags; `[lane]
-  variant` → `--variant`.
+  variant` → `--variant`. With `[lane] tomogram_variant`, that label →
+  `--variant`, which the tomogram is read by, and `[lane] variant` →
+  `--output-variant`.
 - Mask and box follow from the particle diameter at its widest: the mask radius
   is half of it plus 3 px, with a 1 px soft edge, and the box is twice the
   diameter.
@@ -480,11 +514,15 @@ checks the files and the answers on the imports' lists before the queue.
   - `gpu_ids`* → `--pytom-gpu-ids`;
   - `volume_split` → `--pytom-volume-split` (e.g. `"2,2,1"`);
   - `use_segmentation_mask` → `--use-segmentation-mask` or its `--no-` form.
-    It needs `[segment]`;
+    It needs `[segment]`, except with `[lane] tomogram_variant`, where it
+    means the other lane's membranes and, left out, renders the `--no-` form;
   - `segmentation_mask_dilation_px` → `--segmentation-mask-dilation-px`;
   - `[executables] pytom_match_template`*, `pytom_extract_candidates`* → the
     executable flags;
-  - `[lane] variant` → `--variant`.
+  - `[lane] variant` → `--variant`. With `[lane] tomogram_variant`, that
+    label → `--variant`, which the tomogram and membranes are read by, and
+    `[lane] variant` → `--output-variant` and `--template-variant`, the
+    template prepared under it.
 - `--device cuda` is always added.
 - Writes: `picks/<TS>/`, pytom's own list beside the picks as
   `*_pytom_candidates.star`; QC in `qc/<TS>/picking/`.

@@ -376,6 +376,194 @@ def test_the_dry_run_holds_the_table_to_the_particles_series(tmp_path, particles
     ]
 
 
+# --- Another particle in another lane's tomograms ([lane] tomogram_variant) ----------
+
+
+def borrowed_lane(**sections: Any) -> dict[str, Any]:
+    """A second particle, ribosomes, in the tomograms the project holds under bin8."""
+    return {"lane": {"name": "ribo-bin8", "input": "tomograms", "variant": "ribo-bin8",
+                     "tomogram_variant": "bin8"},
+            "run": {"project": "outputs/ext", "series": ["TS_01"]},
+            "template": {"emdb_id": "EMD-1234", "low_pass_angstrom": 20.0},
+            "pick": {"particle_diameter_angstrom": 250.0, "gpu_ids": "0"},
+            "extract": {"box_size_px": 48}, "executables": dict(PYTOM), **sections}
+
+
+def _reads(command: list[str]) -> dict[str, str]:
+    return {part: command[index + 1] for index, part in enumerate(command)
+            if part.endswith("variant")}
+
+
+def test_a_lane_in_another_lanes_tomograms_begins_at_its_template():
+    assert _assert_valid_commands(borrowed_lane(), "borrowed") == [
+        "prepare-template", "pick-particles", "visualize-picks", "extract-particles"]
+    filtered = borrowed_lane(membrane_filter={"normal_angle_deg": 0})
+    filtered["pick"]["use_segmentation_mask"] = True
+    assert _assert_valid_commands(filtered, "borrowed+filter") == [
+        "prepare-template", "pick-particles", "filter-picks", "visualize-picks",
+        "extract-particles"]
+
+
+def test_it_reads_the_tomograms_by_their_label_and_writes_under_its_own():
+    steps = dict(run_series.build_steps(borrowed_lane(), Path("p"), "TS_01"))
+    assert _reads(steps["prepare-template"]) == {"--variant": "bin8",
+                                                 "--output-variant": "ribo-bin8"}
+    # Its own template, not the one the tomograms' lane prepared under bin8.
+    assert _reads(steps["pick-particles"]) == {"--variant": "bin8",
+                                               "--output-variant": "ribo-bin8",
+                                               "--template-variant": "ribo-bin8"}
+    assert _reads(steps["visualize-picks"]) == {"--variant": "ribo-bin8"}
+    assert _reads(steps["extract-particles"]) == {"--variant": "ribo-bin8"}
+    for name, command in steps.items():
+        assert run_series.step_label(command) == "ribo-bin8", name
+
+    filtered = borrowed_lane(membrane_filter={"normal_angle_deg": 0})
+    filtered["pick"]["use_segmentation_mask"] = True
+    steps = dict(run_series.build_steps(filtered, Path("p"), "TS_01"))
+    assert _reads(steps["filter-picks"]) == {"--variant": "ribo-bin8",
+                                             "--output-variant": "ribo-bin8-membrane"}
+    assert _reads(steps["extract-particles"]) == {"--variant": "ribo-bin8",
+                                                  "--picks-variant": "ribo-bin8-membrane"}
+
+
+@pytest.mark.parametrize(("value", "option"), [
+    (None, "--no-use-segmentation-mask"), (False, "--no-use-segmentation-mask"),
+    (True, "--use-segmentation-mask")])
+def test_the_other_lanes_membranes_bound_the_search_only_when_asked(value, option):
+    # pick-particles keeps to whatever membranes the tomogram has unless told not
+    # to, and these were segmented for the other lane's particle.
+    config = borrowed_lane()
+    if value is not None:
+        config["pick"]["use_segmentation_mask"] = value
+    pick = dict(run_series.build_steps(config, Path("p"), "TS_01"))["pick-particles"]
+    [other] = {"--use-segmentation-mask", "--no-use-segmentation-mask"} - {option}
+    assert option in pick and other not in pick
+
+
+@pytest.mark.parametrize(("change", "message"), [
+    ({"input": "frames"}, 'set \\[lane\\] input = "tomograms", not \'frames\''),
+    ({"tomogram_variant": "ribo-bin8"}, "must differ from \\[lane\\] variant"),
+    ({"tomogram_variant": "two words"}, "must be a label"),
+    ({"tomogram_variant": 8}, "must be a label"),
+], ids=["frames", "own label", "spaces", "number"])
+def test_a_tomogram_variant_that_cannot_work_is_refused(change, message):
+    config = borrowed_lane()
+    config["lane"].update(change)
+    with pytest.raises(SystemExit, match=message):
+        run_series.build_steps(config, Path("p"), "TS_01")
+
+
+def test_a_copy_of_the_lane_that_made_the_tomograms_is_told_what_it_does_not_read():
+    config = tomllib.loads((ROOT / "configs" / "lanes" / "example.toml").read_text())
+    config["lane"].update(input="tomograms", tomogram_variant="bin8", variant="ribo-bin8")
+    with pytest.raises(SystemExit) as refused:
+        run_series.build_steps(config, Path("p"), "TS_01")
+    message = str(refused.value)
+    assert "its series enter as the tomograms the project holds under 'bin8'" in message
+    for named in ("[align]", "[binning]", "[ctf]", "[fiducials]", "[motion]", "[segment]",
+                  "[data] frames, read when a tomograms lane imports files",
+                  "[data] mdocs, read when a tomograms lane imports files",
+                  "[executables] motioncor3"):
+        assert f"\n  {named}" in message, named
+    for kept in ("[template]", "[pick]", "[extract]"):
+        assert f"\n  {kept}\n" not in message + "\n", kept
+
+
+def test_a_lane_in_another_lanes_tomograms_is_a_combination_of_its_own():
+    combination = run_series.lane_combination(borrowed_lane())
+    assert run_series.combination_text(combination) == "tomograms of another lane"
+    assert combination not in run_series.RUN_ON_REAL_DATA
+
+
+def _registry(project: Path, *artifacts: tuple[str, str, str]) -> None:
+    """(kind, series, label) artifacts, a label ending in '!' imported."""
+    from tomobear.models import Artifact, Provenance
+
+    registry = ArtifactRegistry.empty()
+    for kind, series, label in artifacts:
+        imported = label.endswith("!")
+        label = label.rstrip("!")
+        registry.add(Artifact(
+            id=f"{series}:{kind}:x:{label}", variant=label, kind=ArtifactKind(kind),
+            path=project / f"{series}-{kind}-{label}",
+            provenance=Provenance.IMPORTED if imported else Provenance.DERIVED,
+            parameters={"tilt_series_id": series, "tomogram_branch": "full"}))
+    project.mkdir(parents=True, exist_ok=True)
+    registry.write(project / "artifacts.json")
+
+
+def _borrowed_problems(tmp_path: Path, config: dict[str, Any],
+                       series: tuple[str, ...]) -> list[str]:
+    lane = submit_lanes.Plan(config=tmp_path / "lane.toml", project=str(tmp_path / "project"),
+                             series=series, stages=())
+    return submit_lanes.borrowed_problems(config, lane)
+
+
+def test_without_series_it_takes_every_series_the_other_lane_has_tomograms_for(tmp_path):
+    project = tmp_path / "project"
+    config = borrowed_lane()
+    config["run"] = {"project": str(project)}
+    with pytest.raises(SystemExit, match="holds none: run the lane of that label"):
+        submit_lanes.every_series(config, tmp_path / "lane.toml")
+    _registry(project, ("tomogram", "TS_02", "bin8"), ("tomogram", "TS_01", "bin8"),
+              ("tomogram", "TS_03", "bin4"), ("segmentation", "TS_04", "bin8"))
+    assert submit_lanes.every_series(config, tmp_path / "lane.toml") == ("TS_01", "TS_02")
+
+
+def test_the_dry_run_names_what_the_other_lane_has_not_made(tmp_path):
+    project = tmp_path / "project"
+    config = borrowed_lane()
+    assert _borrowed_problems(tmp_path, config, ("TS_01",)) == [
+        f"{project} holds no tomogram under 'bin8', the lane's [lane] tomogram_variant: run "
+        "the lane of that label to its tomograms first, or check the label"]
+
+    _registry(project, ("tomogram", "TS_01", "bin8"), ("tomogram", "TS_02", "bin8"),
+              ("tomogram", "TS_03", "bin4"), ("segmentation", "TS_01", "bin8"),
+              ("segmentation", "TS_02", "bin4"))
+    assert _borrowed_problems(tmp_path, config, ("TS_01", "TS_02")) == []
+    assert _borrowed_problems(tmp_path, config, ("TS_01", "TS_03")) == [
+        "no tomogram under 'bin8' for TS_03: run the lane of that label to its tomograms on "
+        "them first, or leave them out of [run] series"]
+    config["pick"]["use_segmentation_mask"] = True
+    assert _borrowed_problems(tmp_path, config, ("TS_01", "TS_02")) == [
+        "[pick] use_segmentation_mask: no membranes under 'bin8' for TS_02, so the search "
+        "would not be kept to them; segment them in the lane of that label, or set it to false"]
+
+
+def test_imported_tomograms_need_the_low_pass_and_have_no_ctf_to_weight_by(tmp_path):
+    _registry(tmp_path / "project", ("tomogram", "TS_01", "bin8!"),
+              ("tomogram", "TS_02", "bin8"))
+    config = borrowed_lane()
+    found = _borrowed_problems(tmp_path, config, ("TS_01", "TS_02"))
+    assert found == [
+        "[pick] low_pass_angstrom must be set: the tomograms under 'bin8' of TS_01 were "
+        "imported, aligned elsewhere, so pick-particles has no fine alignment to derive it "
+        "from"]
+    config["pick"].update(low_pass_angstrom=30.0, ctf_weighting=True)
+    assert _borrowed_problems(tmp_path, config, ("TS_01", "TS_02")) == [
+        "[pick] ctf_weighting = true cannot apply: the tomograms under 'bin8' of TS_01 were "
+        "imported without a CTF fit"]
+    assert _borrowed_problems(tmp_path, config, ("TS_02",)) == []
+
+
+def test_the_dry_run_of_its_steps_looks_for_the_tomograms_and_of_its_mra_alone_not(tmp_path):
+    config = borrowed_lane()
+    steps = submit_lanes.Stage("gpu", "prepare-template", "extract-particles", "1:00:00", (),
+                               frozenset())
+    lane = submit_lanes.Plan(config=tmp_path / "lane.toml", project=str(tmp_path / "project"),
+                             series=("TS_01",), stages=(steps,))
+    assert any("holds no tomogram under 'bin8'" in one
+               for one in submit_lanes.problems(config, lane, (steps,)))
+    # The MRA reads the particles, whatever became of the tomograms since.
+    assert not any("tomogram under" in one for one in submit_lanes.problems(config, lane, ()))
+
+
+def test_its_particles_descend_from_the_other_lanes_tomograms(tmp_path):
+    config = borrowed_lane()
+    assert submit_lanes.particles_lineage(config, "outputs/ext", ["TS_01"]) == frozenset(
+        {"ribo-bin8", "bin8"})
+
+
 # --- Lanes run from their files ------------------------------------------------------
 
 

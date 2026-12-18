@@ -240,8 +240,9 @@ def plan(cfg: dict[str, Any], config: Path) -> Plan:
         raise SystemExit(f"{config}: [run] project must be a path")
     if run.get("series") is None:
         # Every series. A stack, tomograms or picks lane finds them now, in its file
-        # paths, and a particles lane in [data] particles_series; a frames lane only
-        # once init has run (see project_series).
+        # paths, a particles lane in [data] particles_series, and a lane that picks in
+        # another lane's tomograms in the registry; a frames lane only once init has
+        # run (see project_series).
         series = every_series(cfg, config)
     else:
         series = _string_list(run.get("series"), f"{config}: [run] series")
@@ -344,6 +345,18 @@ def every_series(cfg: dict[str, Any], config: Path) -> tuple[str, ...]:
     empty for a frames lane, whose series init finds."""
 
     source = run_series.lane_input(cfg)
+    if run_series.borrows_tomograms(cfg, source):
+        label = cfg["lane"]["tomogram_variant"]
+        project = str(cfg["run"]["project"])
+        held = tuple(sorted(borrowed_tomograms(project, label)))
+        if not held:
+            raise SystemExit(
+                f"{config}: without [run] series, the lane takes every series with a "
+                f"tomogram under {label!r}, its [lane] tomogram_variant, and {project} "
+                "holds none: run the lane of that label to its tomograms first, or check "
+                "the label"
+            )
+        return held
     if source == "stack":
         return stack_series(cfg, config)
     if source in ("tomograms", "picks"):
@@ -351,6 +364,80 @@ def every_series(cfg: dict[str, Any], config: Path) -> tuple[str, ...]:
     if source == "particles":
         return tuple(sorted(run_series.particles_series(cfg)))
     return ()
+
+
+def _registered(project: str, kind: str, label: str) -> dict[str, list[Any]]:
+    """The project's artifacts of one kind that carry `label`, by series, as the
+    steps' lookups match a label (an artifact's own, or the end of an older one's id).
+    The steps fall back to an unlabelled artifact; these do not, so a misspelt label
+    is not mistaken for one."""
+    path = ROOT / project / "artifacts.json"
+    if not path.is_file():
+        return {}
+    # Here, not at the top: only a lane that picks in another lane's tomograms needs it.
+    from tomobear.artifacts import ArtifactRegistry
+    from tomobear.models import ArtifactKind
+
+    found: dict[str, list[Any]] = {}
+    for artifact in ArtifactRegistry.load(path).by_kind(ArtifactKind(kind)):
+        if artifact.parameters.get("tomogram_branch", "full") != "full":
+            continue
+        if artifact.variant != label and not (
+            artifact.variant is None and artifact.id.endswith(f":{label}")
+        ):
+            continue
+        for series in artifact.tilt_series_ids:
+            found.setdefault(series, []).append(artifact)
+    return found
+
+
+def borrowed_tomograms(project: str, label: str) -> dict[str, list[Any]]:
+    """The full tomograms the project holds under `label`, by series: the ones a lane
+    with that [lane] tomogram_variant would pick in."""
+    return _registered(project, "tomogram", label)
+
+
+def borrowed_problems(cfg: dict[str, Any], lane: Plan) -> list[str]:
+    """What would stop a lane that picks in another lane's tomograms ([lane]
+    tomogram_variant) at its first steps, found in the project's registry: a series
+    with no tomogram under that label; a search kept to membranes that lane did not
+    segment, which pick-particles would run unmasked; and, for tomograms that lane
+    imported, the low-pass and CTF weighting a tomograms lane of files must state."""
+
+    label = cfg["lane"]["tomogram_variant"]
+    held = borrowed_tomograms(lane.project, label)
+    series = lane.series or tuple(sorted(held))
+    if not held:
+        return [f"{lane.project} holds no tomogram under {label!r}, the lane's [lane] "
+                "tomogram_variant: run the lane of that label to its tomograms first, or "
+                "check the label"]
+    found = []
+    absent = [one for one in series if one not in held]
+    if absent:
+        found.append(f"no tomogram under {label!r} for {', '.join(absent)}: run the lane of "
+                     "that label to its tomograms on them first, or leave them out of [run] "
+                     "series")
+    present = [one for one in series if one in held]
+    pick = cfg.get("pick", {})
+    if pick.get("use_segmentation_mask"):
+        segmented = _registered(lane.project, "segmentation", label)
+        bare = [one for one in present if one not in segmented]
+        if bare:
+            found.append(f"[pick] use_segmentation_mask: no membranes under {label!r} for "
+                         f"{', '.join(bare)}, so the search would not be kept to them; "
+                         "segment them in the lane of that label, or set it to false")
+    from tomobear.models import Provenance
+
+    imported = [one for one in present
+                if any(tomogram.provenance == Provenance.IMPORTED for tomogram in held[one])]
+    if imported and "low_pass_angstrom" not in pick:
+        found.append(f"[pick] low_pass_angstrom must be set: the tomograms under {label!r} of "
+                     f"{', '.join(imported)} were imported, aligned elsewhere, so "
+                     "pick-particles has no fine alignment to derive it from")
+    if imported and pick.get("ctf_weighting"):
+        found.append(f"[pick] ctf_weighting = true cannot apply: the tomograms under {label!r} "
+                     f"of {', '.join(imported)} were imported without a CTF fit")
+    return found
 
 
 def stack_series(cfg: dict[str, Any], config: Path, key: str = "stack") -> tuple[str, ...]:
@@ -505,6 +592,9 @@ def problems(cfg: dict[str, Any], lane: Plan, stages: tuple[Stage, ...]) -> list
                     f"stage {stage.name!r} runs fine-align-tilt-series with AreTomo2, "
                     "which needs a GPU; give that stage --partition=gpu and --gres=gpu:..."
                 )
+    if run_series.borrows_tomograms(cfg, run_series.lane_input(cfg)):
+        # Its steps read the other lane's tomograms; an MRA-only submission reads none.
+        return found + (borrowed_problems(cfg, lane) if steps else [])
     if run_series.lane_input(cfg) in run_series.IMPORTED_INPUTS:
         return found + import_problems(cfg, lane)
     if run_series.lane_input(cfg) != "frames":
@@ -1416,17 +1506,20 @@ def particles_lineage(
     cfg: dict[str, Any], project: str, series: Sequence[str]
 ) -> frozenset[str] | None:
     """The labels a lane's MRA reads its particles under or that they descend
-    from: the particles' own ([lane] variant) and every other label the lane's
-    steps carry, its alignment_variant among them. What else they descend from is
-    shared, unlabelled. None when the MRA reads decoys too, which another lane
-    made, or when the config cannot say."""
-    label = (cfg.get("lane") or {}).get("variant")
+    from: the particles' own ([lane] variant), every other label the lane's
+    steps carry, its alignment_variant among them, and the tomograms' of the lane
+    it picks in, its tomogram_variant. What else they descend from is shared,
+    unlabelled. None when the MRA reads decoys too, which another lane made, or
+    when the config cannot say."""
+    lane = cfg.get("lane") or {}
+    label = lane.get("variant")
     if not isinstance(label, str) or (cfg.get("mra") or {}).get("decoy_label") is not None:
         return None
     steps = _chain(cfg, project, series)
     if steps is None:
         return None
-    return frozenset({label} | {
+    tomograms = lane.get("tomogram_variant")
+    return frozenset({label} | ({tomograms} if isinstance(tomograms, str) else set()) | {
         one for _, command in steps if (one := run_series.step_label(command)) is not None
     })
 

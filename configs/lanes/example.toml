@@ -27,6 +27,12 @@ variant = "bin8"          # label on every output from the tomogram on; keep it 
 # and CTF fit then carry this label beside the shared ones, and its stages start
 # at its alignment (docs/agent/pipeline_map.md, [lane] alignment_variant).
 # alignment_variant = "aretomo"
+# Only for another particle in tomograms this project already holds: the variant
+# of the lane that made them. Set input = "tomograms" and a variant of this lane's
+# own, and keep only [run], [template], [pick], [extract], [executables] (pytom),
+# [membrane_filter] and [mra]: the chain starts at prepare-template
+# (docs/agent/pipeline_map.md, [lane] tomogram_variant).
+# tomogram_variant = "bin8"
 
 [run]
 # EDIT: where the outputs go (a new folder per project), and the tilt-series

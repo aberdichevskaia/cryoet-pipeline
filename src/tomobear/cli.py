@@ -3499,6 +3499,16 @@ def pick_particles(
             "or overwrites what it is being compared against."
         ),
     ] = None,
+    template_variant: Annotated[
+        str | None,
+        typer.Option(
+            help="Select the registered template and its mask by this label instead of "
+            "--variant. For a lane that picks another particle in another lane's "
+            "tomograms ([lane] tomogram_variant): the tomogram and its membranes are "
+            "read by that lane's label, the template by this lane's own. Without it "
+            "the search would take the other lane's template."
+        ),
+    ] = None,
     pytom_keep_score_volume: Annotated[
         bool,
         typer.Option(
@@ -3540,13 +3550,22 @@ def pick_particles(
         )
         if segmentation is not None:
             supporting_artifacts.append(segmentation)
+    if template_variant is not None and pytom_template is not None and (
+        pytom_template_mask is not None
+    ):
+        raise typer.BadParameter(
+            "selects a registered template, which --pytom-template with "
+            "--pytom-template-mask replaces",
+            param_hint="template-variant",
+        )
     if pytom_template is None or pytom_template_mask is None:
         # Looked up only when a file is missing: with both given, a template
         # registered for this series under another label is not an error. It
         # was one, and refused the null-decoy pick on a tomogram whose label no
         # template carries.
         registered_template = _template_artifacts(
-            artifact_registry, tilt_series_manifest, variant=variant
+            artifact_registry, tilt_series_manifest,
+            variant=variant if template_variant is None else template_variant,
         )
         if registered_template is None:
             raise typer.BadParameter(

@@ -1463,6 +1463,80 @@ def test_pick_particles_hands_the_volume_split_to_the_backend(
     assert "pytom_volume_split" not in unsplit
 
 
+def test_pick_particles_takes_the_template_of_the_label_it_is_told(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    """A lane picking another particle in another lane's tomograms ([lane]
+    tomogram_variant) reads the tomogram by that lane's label and its own template
+    by its own: --template-variant. Without it the other lane's template is taken."""
+    tomogram_path = tmp_path / "tomogram.zarr"
+    zarr.save(tomogram_path, np.ones((2, 3, 4), dtype=np.float32))
+    registry_path = tmp_path / "artifacts.json"
+    registry = ArtifactRegistry.empty()
+    registry.add(
+        Artifact(
+            id="TS_TEST:tomogram:imod:bin8",
+            variant="bin8",
+            kind=ArtifactKind.TOMOGRAM,
+            path=tomogram_path,
+            shape=(2, 3, 4),
+            dtype="float32",
+            axis_order=AxisOrder.ZYX,
+            pixel_spacing_angstrom=13.5,
+            parameters={"tilt_series_id": "TS_TEST", "tomogram_branch": "full"},
+        )
+    )
+    for label in ("bin8", "ribo-bin8"):
+        template = Artifact(
+            id=f"TS_TEST:template:pytom:{label}", variant=label, kind=ArtifactKind.TEMPLATE,
+            path=tmp_path / f"template-{label}.mrc",
+            parameters={"tilt_series_id": "TS_TEST"},
+        )
+        registry.add(template)
+        registry.add(Artifact(
+            id=f"TS_TEST:template_mask:pytom:{label}", variant=label,
+            kind=ArtifactKind.TEMPLATE_MASK, path=tmp_path / f"mask-{label}.mrc",
+            parameters={"tilt_series_id": "TS_TEST", "template_id": template.id},
+        ))
+    registry.write(registry_path)
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(_manifest(tmp_path / "movie.mrc").model_dump_json())
+    handed: list[tuple[str, dict[str, object]]] = []
+
+    class StopAtTheBackend:
+        name = "pytom-match-pick"
+
+        def pick(self, tomogram, manifest, context, supporting_artifacts=()):
+            handed.append((tomogram.id, dict(context.parameters)))
+            raise RuntimeError("stop once the backend has its inputs")
+
+    monkeypatch.setattr(cli, "_picking_backend", lambda name: StopAtTheBackend())
+    base = [
+        "pick-particles", "--manifest", str(manifest_path), "--registry", str(registry_path),
+        "--out", str(tmp_path / "outputs"), "--pytom-particle-diameter", "250",
+        "--pytom-low-pass", "30", "--no-pytom-ctf-weighting", "--no-use-segmentation-mask",
+        "--device", "cuda", "--variant", "bin8", "--output-variant", "ribo-bin8",
+    ]
+    for extra in (["--template-variant", "ribo-bin8"], []):
+        result = CliRunner().invoke(cli.app, [*base, *extra])
+        assert isinstance(result.exception, RuntimeError), result.output
+
+    (own_tomogram, own), (their_tomogram, theirs) = handed
+    assert own_tomogram == their_tomogram == "TS_TEST:tomogram:imod:bin8"
+    assert Path(str(own["pytom_template"])).name == "template-ribo-bin8.mrc"
+    assert Path(str(own["pytom_template_mask"])).name == "mask-ribo-bin8.mrc"
+    assert own["variant"] == theirs["variant"] == "ribo-bin8"
+    assert Path(str(theirs["pytom_template"])).name == "template-bin8.mrc"
+
+    # Both files given, no registered template is read, so the label would do nothing.
+    refused = CliRunner().invoke(cli.app, [
+        *base, "--template-variant", "ribo-bin8", "--pytom-template", str(tmp_path / "t.mrc"),
+        "--pytom-template-mask", str(tmp_path / "m.mrc")])
+    assert refused.exit_code == 2
+    assert "selects a registered template" in " ".join(refused.output.split())
+
+
 def _manifest(movie_path: Path) -> TiltSeriesManifest:
     return _manifest_from_movies([(movie_path, 0, 0.0)])
 
