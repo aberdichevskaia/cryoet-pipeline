@@ -24,12 +24,18 @@ sections and central views, the maps in Mol*, and the FSC between half runs.
 Run it from the clone's root, like every command: the registry names files from
 there. Read-only: it reads the registry, never locks it, and writes only its cache of
 pictures (by default <project>/results_cache). It listens at once and prints the
-link, then reads the project once, as the page's first request would, and says what
-it found and how long that took: the first reading imports the pipeline's commands,
-torch, scipy and matplotlib among them (7 s on a Mac). A page opened meanwhile says
-it is reading the project and fills in when the reading is done. The first look at a
-series cuts its slabs, a few seconds for a bin8 tomogram; later looks read the
-cache, until the tomogram or the picks are newer than it. Each answer is logged with
+link, then reads the project's overview once, as the page's first request would, and
+says what it found and how long that took. A page opened meanwhile says it is reading
+the project and fills in when the reading is done. Then, while the page is in use, it
+reads what pictures and classification runs need: the modules that cut slabs
+(matplotlib), those that draw the picks' tiles (torch) and the classification runs
+(scipy too), and says that as well. On nodes that had not read the environment
+the overview had waited 109 and 222 s for them, in two measurements (Munich, 17
+December 2026; docs/dashboard.md, Status); until the runs are read the page names
+them as being read. The first look at a series cuts its slabs: a few seconds for a
+bin8 tomogram once its file and the slabs' modules have been read, 22 and 98 s the
+first time on such a node. Later looks read the cache, until the tomogram or the
+picks are newer than it. Each answer is logged with
 the time it took.
 
 A lane whose first step has not run yet has no registry: given by --lane, with a
@@ -182,53 +188,70 @@ def access_lines(host: str, port: int, token: str, *, node: str, user: str,
     return [*lines, "then open:", link]
 
 
-def read_once(project: ResultsProject, classification: ClassificationRuns) -> str:
-    """Read the project as the page's first request will, and say what was found and
-    how long each part took.
+def _lap(since: float) -> str:
+    return f"{time.monotonic() - since:.1f} s"
 
-    The page's first request resolves each series' results through the pipeline's
-    commands (tomobear.cli), whose first import brings in torch, scipy and
-    matplotlib, and reads every classification run's records. In Munich on 27 November
-    2026 a page whose scripts had arrived stayed empty, with no answer to that request
-    in the log yet. Read here, before the link is printed, the wait is in the terminal
-    with its time, and a page opened from the link is answered at once. A failure is
-    said, not raised: the page says the same.
+
+def read_once(project: ResultsProject) -> str:
+    """Read the overview as the page's first request will, and say what was found and
+    how long it took.
+
+    In Munich on 27 November 2026 a page whose scripts had arrived stayed empty, with
+    no answer to that request in the log yet. Read here, the wait is in the log with
+    its time, and a page that asked meanwhile is answered when it is done. A failure
+    is said, not raised: the page says the same.
     """
 
     began = time.monotonic()
-    parts: list[str] = []
-
-    def lap(since: float) -> str:
-        return f"{time.monotonic() - since:.1f} s"
-
     try:
-        importlib.import_module("tomobear.cli")
-        parts.append(f"the pipeline's modules {lap(began)}")
-        mark = time.monotonic()
         overview = project.overview()
-        series = overview["series"]
-        with_picks = sum(1 for one in series if one["picks"])
-        if "waiting" in overview:
-            parts.append(f"no registry yet, {lap(mark)}")
-        else:
-            parts.append(f"{len(series)} series, {with_picks} with picks, {lap(mark)}")
+    except Exception as exc:  # noqa: BLE001 - the page says the same failure
+        return f"reading the project took {_lap(began)}: then failed: {type(exc).__name__}: {exc}"
+    series = overview["series"]
+    if "waiting" in overview:
+        return f"read in {_lap(began)}: no registry yet"
+    with_picks = sum(1 for one in series if one["picks"])
+    return f"read in {_lap(began)}: {len(series)} series, {with_picks} with picks"
+
+
+PICTURE_MODULES = (
+    ("the slabs' modules", "tomobear.reports.sections.tomogram"),
+    ("the picks' tiles' modules", "tomobear.reports.sections.gallery"),
+)
+"""Imported after the overview, before a page asks for a picture that needs them."""
+
+
+def read_later(classification: ClassificationRuns) -> str:
+    """After the overview: import what the pictures need and read every classification
+    run, in the order a page is likely to want them, and say how long each took. Sets
+    classification.read at the end, whatever happened, so that a listing reads the
+    runs from then on. A failure is said, not raised."""
+
+    began = time.monotonic()
+    parts: list[str] = []
+    try:
+        for label, module in PICTURE_MODULES:
+            mark = time.monotonic()
+            importlib.import_module(module)
+            parts.append(f"{label} {_lap(mark)}")
         mark = time.monotonic()
         if classification.folder.is_dir():
-            listing = classification.listing()
+            listing = classification.listing(read=True)
             runs = listing["runs"]
             unread = sum(1 for one in runs if "problem" in one)
             parts.append(
                 f"{len(runs)} classification run{'' if len(runs) == 1 else 's'}"
                 + (f" ({unread} could not be read)" if unread else "")
                 + ("" if runs else " (a run is listed by its plan.json; Dynamo's layout is not)")
-                + f" and {len(listing['fsc'])} FSC in {classification.folder}, {lap(mark)}"
+                + f" and {len(listing['fsc'])} FSC in {classification.folder}, {_lap(mark)}"
             )
         else:
             parts.append(f"no classification runs: no folder {classification.folder}")
-    except Exception as exc:  # noqa: BLE001 - the page says the same failure
+    except Exception as exc:  # noqa: BLE001 - the page says the same failure when it asks
         parts.append(f"then failed: {type(exc).__name__}: {exc}")
-        return f"reading the project took {lap(began)}: " + "; ".join(parts)
-    return f"read in {lap(began)}: " + "; ".join(parts)
+    finally:
+        classification.read.set()
+    return f"then in {_lap(began)}: " + "; ".join(parts)
 
 
 def arguments() -> argparse.ArgumentParser:
@@ -291,15 +314,17 @@ def now() -> str:
 
 def warm_up(server: ResultsServer, project: ResultsProject,
             classification: ClassificationRuns) -> None:
-    """Read the project once, as the page's first request would, say so, and let the
-    requests that wait for it through. In a thread: the server answers meanwhile."""
+    """Read the overview once, as the page's first request would, say so, and let the
+    requests that wait for it through; then read what pictures and classification
+    runs need (read_later). In a thread: the server answers meanwhile."""
 
     try:
-        note = read_once(project, classification)
+        note = read_once(project)
         server.read_note = note
         print(f"  {note}", flush=True)
     finally:
         server.read.set()
+    print(f"  {read_later(classification)}", flush=True)
 
 
 def stop_on_sigterm() -> None:
@@ -340,6 +365,7 @@ def main(argv: list[str] | None = None) -> int:
                            status=LaneStatus(ROOT, args.lane if args.lane else None),
                            chat=chat)
     server.read.clear()
+    classification.read.clear()  # until read_later has read the runs
     node = socket.gethostname()
     user = getpass.getuser()
     record = None

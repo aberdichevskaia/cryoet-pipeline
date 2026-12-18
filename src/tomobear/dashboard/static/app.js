@@ -154,9 +154,12 @@ function fillChoices(overview) {
         : series.problems.length ? " · could not be read" : " · no tomogram")]));
   const classification = overview.classification;
   if (classification) {
+    // A run marked reading is named before the server has read it (its first reading
+    // reads the runs after the series): the page asks again when they are read.
     group("Classification", classification.runs.map((run) => [`mra/${run.name}`, run.name + (
-      run.problem ? " · could not be read"
-        : ` · ${run.finished} of ${run.planned ?? "?"} iterations`)]));
+      run.reading ? " · being read"
+        : run.problem ? " · could not be read"
+          : ` · ${run.finished} of ${run.planned ?? "?"} iterations`)]));
     group("Resolution", classification.fsc.map((one) => [`fsc/${one.name}`, `${one.name} · FSC`]));
   }
   const values = [...select.options].map((option) => option.value);

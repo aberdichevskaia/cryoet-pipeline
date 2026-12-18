@@ -20,6 +20,13 @@ are standard MRCs already and are served as they are.
 
 Nothing here writes to the runs: everything written goes into the cache, under a key
 made from the times their records were written, so a run that goes on is read again.
+
+The reader brings in torch, scipy and matplotlib (through the classification report
+and Dynamo's search): with tomobear.cli, 109 and 222 s in two measurements on nodes
+that had not read the environment (Munich, 17 December 2026). A server clears `read`
+before it starts and reads the runs after the page has its overview; until then the
+listing names the runs without reading them, each marked `reading`, and the revision
+says so, so that a page asks again once they are read.
 """
 
 from __future__ import annotations
@@ -128,6 +135,10 @@ class ClassificationRuns:
         self.cache_dir = cache_dir
         self._runs: dict[str, _Run] = {}
         self._guard = threading.Lock()
+        self.read = threading.Event()
+        """Set once the runs may be read for a listing: at once, unless a server clears
+        it until its first reading has read them (scripts/serve_results.py)."""
+        self.read.set()
 
     # ---- what there is ----------------------------------------------------------------
 
@@ -151,10 +162,19 @@ class ClassificationRuns:
     def fsc_names(self) -> list[str]:
         return self._fsc_names()
 
-    def listing(self) -> dict[str, Any]:
+    def listing(self, *, read: bool | None = None) -> dict[str, Any]:
+        """The runs, each with how far it got, and the FSC curves. read=False, or the
+        default while `read` is clear, names the runs without reading them."""
+
+        if read is None:
+            read = self.read.is_set()
         runs = []
         for name in self._run_names():
             entry: dict[str, Any] = {"name": name}
+            if not read:
+                entry["reading"] = True
+                runs.append(entry)
+                continue
             try:
                 document = self.run(name)
                 entry.update(finished=document["finished"], planned=document["planned"])
@@ -174,6 +194,7 @@ class ClassificationRuns:
             records += [self.folder / name / PLAN, *(self.folder / name).glob("*/run.json")]
         records += [self.folder / f"{name}{FSC_SUFFIX}" for name in self._fsc_names()]
         source = [[str(path), path.stat().st_mtime_ns] for path in records if path.is_file()]
+        source.append(["read", self.read.is_set()])
         return hashlib.sha1(json.dumps(source).encode()).hexdigest()[:16]
 
     # ---- runs ----------------------------------------------------------------------------

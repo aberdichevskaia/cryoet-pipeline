@@ -10,7 +10,11 @@ voxel. The slabs tile the axis, each as thick as the step between them, so every
 particle lies whole in at least one.
 
 The series' tomogram, picks and template are found as `tomobear report` finds them
-(`cli._report_artifacts`), so a page and the PDF show the same files.
+(`artifact_lookups._report_artifacts`), so a page and the PDF show the same files.
+Nothing the page reads first imports tomobear.cli or the modules that draw pictures:
+those bring in torch, scipy and matplotlib, 109 and 222 s in two measurements on
+nodes that had not read the environment (Munich, 17 December 2026); the server
+reads them after the page has its overview (scripts/serve_results.py).
 
 Nothing here writes to the project but the cache, and the registry is read,
 never locked. A series is cut again when its tomogram or its picks are newer
@@ -40,6 +44,7 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
+from tomobear.artifact_lookups import _report_artifacts
 from tomobear.artifacts import ArtifactRegistry
 from tomobear.models import Artifact, TiltSeriesManifest
 from tomobear.reports.collect import (
@@ -516,8 +521,6 @@ class ResultsProject:
 
     def _resolve(self, registry: ArtifactRegistry, manifest: TiltSeriesManifest
                  ) -> SeriesArtifacts:
-        from tomobear.cli import _report_artifacts
-
         return _report_artifacts(registry, manifest, variant=self.variant)
 
     def revision(self) -> str | None:

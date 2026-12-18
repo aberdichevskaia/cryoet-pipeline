@@ -14,14 +14,17 @@ import io
 import json
 import os
 import re
+import subprocess
 import sys
 import threading
+import time
 import tomllib
 import urllib.error
 import urllib.request
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -458,7 +461,33 @@ def test_a_wide_server_also_offers_the_tunnel_to_the_node_and_warns_of_vs_code()
         "127.0.0.1", 8765, "t0k", node="mac", user="someone", login=None, environ={}))
 
 
-def test_the_project_is_read_once_before_the_link_with_what_it_holds(
+def test_the_overview_is_read_once_without_the_modules_that_draw(tmp_path: Path) -> None:
+    # 17 December 2026, Munich, nodes that had not read the environment: the page's
+    # first reading imported tomobear.cli, and with it torch, scipy and matplotlib,
+    # and waited 109 and 222 s for them in two measurements. A fresh interpreter,
+    # since this one has imported them for other tests.
+    results = _results(tmp_path)
+    script = (
+        "import sys\n"
+        "from pathlib import Path\n"
+        "import serve_results\n"
+        "from tomobear.dashboard.data import ResultsProject\n"
+        f"project = ResultsProject(Path({str(results.project)!r}), "
+        f"cache_dir=Path({str(tmp_path / 'cache')!r}))\n"
+        "print(serve_results.read_once(project))\n"
+        "print(sorted(name for name in ('torch', 'scipy', 'matplotlib', 'tomobear.cli')\n"
+        "             if name in sys.modules))\n"
+    )
+    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True,
+                          cwd=ROOT, env={**os.environ, "PYTHONPATH": os.pathsep.join(
+                              [str(ROOT / "src"), str(ROOT / "scripts")])}, timeout=300)
+    assert done.returncode == 0, done.stderr
+    line, imported = done.stdout.splitlines()
+    assert re.fullmatch(r"read in \d+\.\d s: 3 series, 1 with picks", line), line
+    assert imported == "[]"
+
+
+def test_after_the_overview_the_pictures_modules_and_the_runs_are_read(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     imported: list[str] = []
     real_import = serve_results.importlib.import_module
@@ -467,29 +496,47 @@ def test_the_project_is_read_once_before_the_link_with_what_it_holds(
         imported.append(name)
         return real_import(name)
 
-    # The pipeline's modules are timed on their own, apart from reading the project.
     monkeypatch.setattr(serve_results.importlib, "import_module", recorded)
-    results = _results(tmp_path)
     missing = ClassificationRuns(tmp_path / "no-mra", cache_dir=tmp_path / "cache")
-    line = serve_results.read_once(results, missing)
-    assert imported == ["tomobear.cli"]
+    missing.read.clear()
+    line = serve_results.read_later(missing)
+    # The slabs' first, as a page shows a series first, then the picks' tiles.
+    assert imported == ["tomobear.reports.sections.tomogram", "tomobear.reports.sections.gallery"]
     assert re.fullmatch(
-        r"read in \d+\.\d s: the pipeline's modules \d+\.\d s; 3 series, 1 with picks, "
+        r"then in \d+\.\d s: the slabs' modules \d+\.\d s; the picks' tiles' modules "
         rf"\d+\.\d s; no classification runs: no folder {re.escape(str(tmp_path / 'no-mra'))}",
         line,
     ), line
+    assert missing.read.is_set()
 
     empty = tmp_path / "mra"
     empty.mkdir()
-    line = serve_results.read_once(results, ClassificationRuns(empty, cache_dir=tmp_path / "c"))
+    line = serve_results.read_later(ClassificationRuns(empty, cache_dir=tmp_path / "c"))
     assert (f"0 classification runs (a run is listed by its plan.json; Dynamo's layout is not)"
             f" and 0 FSC in {empty}, ") in line
 
     broken = empty / "run_a"
     broken.mkdir()
     (broken / "plan.json").write_text("{")
-    line = serve_results.read_once(results, ClassificationRuns(empty, cache_dir=tmp_path / "c"))
+    runs = ClassificationRuns(empty, cache_dir=tmp_path / "c")
+    runs.read.clear()
+    line = serve_results.read_later(runs)
     assert f"1 classification run (1 could not be read) and 0 FSC in {empty}, " in line
+    assert runs.read.is_set() and "problem" in runs.listing()["runs"][0]
+
+
+def test_a_failure_after_the_overview_is_said_and_the_runs_are_then_read_when_asked(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def failing(name: str) -> object:
+        raise ImportError(f"no {name} here")
+
+    monkeypatch.setattr(serve_results.importlib, "import_module", failing)
+    runs = ClassificationRuns(tmp_path / "mra", cache_dir=tmp_path / "cache")
+    runs.read.clear()
+    line = serve_results.read_later(runs)
+    assert re.fullmatch(r"then in \d+\.\d s: then failed: ImportError: no "
+                        r"tomobear\.reports\.sections\.tomogram here", line), line
+    assert runs.read.is_set()
 
 
 def test_the_link_is_printed_at_once_and_the_reading_said_after_it(
@@ -503,6 +550,8 @@ def test_the_link_is_printed_at_once_and_the_reading_said_after_it(
 
     def stop(self: ResultsServer) -> None:
         seen["read before serving"] = self.read.is_set()
+        assert self.classification is not None
+        seen["runs read before serving"] = self.classification.read.is_set()
         assert self.read.wait(60)
         raise KeyboardInterrupt
 
@@ -516,6 +565,31 @@ def test_the_link_is_printed_at_once_and_the_reading_said_after_it(
     assert len(read) == 1 and len(link) == 1 and link[0] < read[0], printed
     assert "3 series, 1 with picks" in printed[read[0]]
     assert seen["read before serving"] is False
+    assert seen["runs read before serving"] is False  # a listing named them, unread
+    # The pictures' modules and the runs after the overview, in the same thread: the
+    # page is answered before they are read.
+    deadline = time.monotonic() + 120
+    later = [line for line in printed if line.startswith("  then in ")]
+    while not later and time.monotonic() < deadline:
+        time.sleep(0.2)
+        printed += capsys.readouterr().out.splitlines()
+        later = [line for line in printed if line.startswith("  then in ")]
+    assert len(later) == 1 and "the slabs' modules" in later[0], printed
+
+
+def test_the_overview_is_let_through_before_the_pictures_modules_and_the_runs(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    # Those took 109 and 222 s on nodes that had not read the environment (Munich,
+    # 17 December 2026); the page's first request waits only for the overview.
+    server = SimpleNamespace(read=threading.Event(), read_note=None)
+    let_through: list[bool] = []
+    monkeypatch.setattr(serve_results, "read_once",
+                        lambda project: "read in 0.0 s: 1 series, 0 with picks")
+    monkeypatch.setattr(serve_results, "read_later", lambda runs: (
+        let_through.append(server.read.is_set()), "then in 0.0 s: nothing")[1])
+    serve_results.warm_up(server, None, None)  # type: ignore[arg-type]
+    assert let_through == [True]
+    assert server.read_note == "read in 0.0 s: 1 series, 0 with picks"
 
 
 def test_the_project_waits_for_the_first_reading_and_healthz_does_not(
@@ -549,12 +623,9 @@ def test_a_project_that_cannot_be_read_is_said_not_raised(tmp_path: Path) -> Non
     project = tmp_path / "project"
     project.mkdir()
     (project / "artifacts.json").write_text("{")
-    line = serve_results.read_once(
-        ResultsProject(project, cache_dir=tmp_path / "cache"),
-        ClassificationRuns(project / "mra", cache_dir=tmp_path / "cache"),
-    )
-    assert re.fullmatch(r"reading the project took \d+\.\d s: the pipeline's modules \d+\.\d s; "
-                        r"then failed: \w+: .+", line, re.DOTALL), line
+    line = serve_results.read_once(ResultsProject(project, cache_dir=tmp_path / "cache"))
+    assert re.fullmatch(r"reading the project took \d+\.\d s: then failed: \w+: .+", line,
+                        re.DOTALL), line
 
 
 def test_each_answer_is_logged_with_the_time_it_took(

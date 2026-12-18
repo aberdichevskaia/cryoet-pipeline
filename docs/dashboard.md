@@ -319,7 +319,8 @@ stepped through by score or clicked, each shown as the PDF gallery's tile, besid
 the template's. No library: plain JS and canvas.
 
 The tomogram, picks and template are resolved by the report command's own
-`_report_artifacts`, a private function of `cli.py` imported as it is; an
+`_report_artifacts`, a private function of `cli.py` imported as it is (since
+2026-12-17 in `artifact_lookups.py`, moved there unchanged); an
 unlabelled registry with two tomograms (dev-ts01: coarse and fine) is refused as
 the PDF refuses it.
 
@@ -536,7 +537,8 @@ Munich, from this Mac, in a copy of the clone in the agreed scratch
   `/ictstr01`), 0.3 s reading two series. On the Mac it is 2 s. This is the
   likely cause of 27 November's empty page; the page now says it is reading. torch
   is imported at the top of 13 modules the reading reaches (`reports/sections/
-  gallery.py` among them), so no small change removes it.
+  gallery.py` among them), so no small change removes it. (2026-12-17: the
+  overview no longer reaches them; the pictures still do, after it.)
 - The page opened in the app's browser: TS_01's slabs with the Gag VLPs and the
   picks. The tunnel's ssh killed: reopened on the same port 2 s later, the page
   carried on. Stopped with SIGTERM: no tunnel or ssh left on the Mac, the server
@@ -896,7 +898,8 @@ of its own (job 45115354 on cpusrv82, gag-bin8, beside Anna's 45110467):
   of the environment's files from `/ictstr01`, not Python's work. Of the warm 3.9 s,
   `tomobear.rotations` → torch is 1.9 s, reached through `backends.picking`,
   `pick_spacing` and `pick_geometry`. What torch costs cold was not measured (it
-  needs a node the environment has not been read on). The first picture of a
+  needs a node the environment has not been read on). (Measured the same day, two
+  entries below: 140.8 s.) The first picture of a
   tomogram then took 10.6 s, the next ones 0.2 to 0.4 s.
 - Claude Code, a first question ("which series, how far, any failed job"):
   32.7 s: 8.1 s until the client was up, two commands of 7.8 and 2.0 s, the rest the
@@ -970,3 +973,85 @@ Tests: tests/test_dashboard_chat.py 38 (the stand-in answers each question on it
 stdin and says when it ended; four new: the waiting time, the limit, a process gone
 while it waited, closing; the stop test and the resume test changed); 8 of 8
 mutants caught; 598 with the dashboard's other files and test_assistant.
+
+**2026-12-17: the page's overview without the modules that draw.** Anna chose the
+page's load next. Measured first with `python -X importtime` on two Munich nodes
+where the environment had not been read in 30 days (cpusrv11 and cpusrv12, at the
+same time and with the same times, so one measurement under one load on the file
+server):
+
+- Python and `import serve_results`: 48.3 s; numpy 7.1 s, tomobear 6.5 s, zarr and
+  what it imports 14.8 s (from `reports/collect.py`, which uses it in one function,
+  to read a tomogram's size), pydantic 3.3 s.
+- What the server's first reading imported next: 213 s for the modules that draw
+  and read classification runs, 8.5 s more for `tomobear.cli`. Of it torch 140.8 s
+  (`reports/sections/gallery.py`, which turns the picks' tiles, and the backends),
+  scipy 13.6 s (`backends/__init__.py` imports every backend; picking →
+  `pick_spacing` → `scipy.spatial`), matplotlib 10.2 s and fontTools 9.1 s
+  (`reports/sections/tomogram.py`, which cuts the slabs).
+- The same imports once more on those nodes: 3.8 to 4.5 s.
+
+Changes:
+
+- The lookups `tomobear report` finds a series' results with (`_report_artifacts`
+  and the ten functions it calls) moved unchanged from `cli.py` to
+  `src/tomobear/artifact_lookups.py`. `cli.py` imports them, so
+  `cli._report_artifacts` and the rest are the same functions; `dashboard/data.py`
+  takes them from there and does not import `tomobear.cli`.
+- `scripts/serve_results.py`: `read_once` reads the overview only. Then
+  `read_later`, in the same thread, imports the slabs' modules, then the picks'
+  tiles' modules, then reads the classification runs, and says how long each took
+  (`then in 193.5 s: the slabs' modules 17.0 s; ...`). Until then
+  `ClassificationRuns.read` is clear: the listing names each run, marked `reading`,
+  without reading it (the page shows "· being read"), and the revision changes
+  once they are read, so the page asks again.
+
+Munich, after the change: one server per node, from two copies of the code in the
+scratch folder (the old one as cf7743f, the new one the same but for the changed
+files), `--project` hiv (two series, no picks under the default label, one
+classification run), `--no-chat`, the cache in the scratch folder. A client on the
+node asked as a page would; times from when Python started, after the environment
+was activated. Two nodes the environment had not been read on in 30 days, the new
+code first, then the old, one at a time:
+
+| | new, cpusrv48 | old, cpusrv58 |
+|---|---|---|
+| activating the environment | 41.6 s | 4.4 s |
+| Python up, the server listening | 55.4 s | 33.5 s |
+| the overview answered | 55.4 s (read in 0.2 s) | 142.7 s (read in 109.4 s: `tomobear.cli` 72.3 s, the run 37.1 s) |
+| the first series, its slabs cut | 152.9 s (the request 97.5 s) | 164.8 s (the request 22.0 s) |
+| the classification run read | 249.2 s | 142.7 s |
+
+- The overview no longer waits for torch, scipy, matplotlib and `tomobear.cli`: it
+  was answered 0.2 s after the server listened, against 109.4 s in the old code's
+  run. That holds however warm the file server was.
+- The two runs were not alike otherwise: activating the environment took 41.6 s in
+  the first and 4.4 s in the second, so the file server was slower for the first or
+  had the environment's files at hand for the second. Absolute times cannot be
+  compared between the runs, nor with cpusrv11 and cpusrv12 (where the old first
+  reading's imports took 222 s, against 109 s here).
+- These runs do not show the first slabs coming earlier (152.9 s against 164.8 s,
+  the new run the colder). A series request needs only the slabs' modules (checked
+  on the Mac in a fresh process: matplotlib, no torch or scipy), which were in after
+  17 s; it then ran while torch was imported beside it, on two CPUs. Whether that
+  import slowed it, or the time went on reading the tomogram the first time, was
+  not measured. The old run's 22.0 s came with every module in and the tomogram
+  read before, by the new run.
+- The picks' tiles were not timed: under the default label the hiv project shows no
+  picks (they are labelled bin8).
+- "listening after 0.2 s" in the server's log counts from its `main`, not from
+  Python's start, so the imports before it (33.5 and 55.4 s here) are not in it.
+
+Left as they are: `reports/collect.py` imports zarr at the top for one function
+(14.8 s of the 48.3 s start on cpusrv11 and cpusrv12), and activating the
+environment took 4.4 to 41.6 s, before any of the dashboard's code.
+
+Tests: tests/test_dashboard.py, the reading test replaced by three (the overview in a
+fresh interpreter imports none of torch, scipy, matplotlib or `tomobear.cli`; the
+modules and runs after it, in order, and its line; a failure after it), one new (the
+overview is let through before the pictures' modules are imported) and the link test
+also checks that the runs are not read before the server serves;
+tests/test_dashboard_mra.py one new (the listing and the revision before the runs are
+read). 8 of 8 mutants caught, two of them only after the last two checks were added;
+699 with test_cli, test_report, test_resolution, the dashboard's other files and
+test_assistant.

@@ -101,6 +101,23 @@ def test_the_listing_holds_the_runs_and_the_fsc_curves(folder: Path, tmp_path: P
     assert ClassificationRuns(folder / "absent", cache_dir=tmp_path).listing()["runs"] == []
 
 
+def test_before_its_runs_are_read_the_listing_names_them_and_its_revision_says_so(
+        folder: Path, tmp_path: Path) -> None:
+    # A server reads the runs after the page has its overview: the reader brings in
+    # torch, scipy and matplotlib (with tomobear.cli, 109 and 222 s on nodes that had
+    # not read them, Munich, 17 December 2026).
+    runs = _runs(folder, tmp_path)
+    read = runs.revision()
+    runs.read.clear()
+    listing = runs.listing()
+    assert listing["runs"] == [{"name": RUN, "reading": True}]
+    assert listing["fsc"] == [{"name": FSC}]
+    assert runs.revision() != read  # a page that polls asks for the overview again
+    assert runs.listing(read=True)["runs"][0]["finished"] == 3
+    runs.read.set()
+    assert runs.revision() == read and runs.listing()["runs"][0]["finished"] == 3
+
+
 def test_a_run_reads_as_the_classification_report_reads_it(folder: Path, tmp_path: Path) -> None:
     document = _runs(folder, tmp_path).run(RUN)
     run = read_classification(folder / RUN, compute_initial_average=False)
